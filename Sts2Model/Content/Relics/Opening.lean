@@ -326,6 +326,13 @@ def openingRelicEntries : List (String × (CombatState → HookBehavior)) :=
   , ("VENERABLE_TEA_SET", fun _ => venerableTeaSetBehavior)
   , ("GAMBLING_CHIP", fun _ => gamblingChipBehavior)
   , ("GIRYA", fun _ => giryaBehavior)
+  , ("BOOMING_CONCH", fun cs =>
+      if cs.roomType != .elite then {}
+      else
+        { openingRelicEffect (fun pid => .gainEnergy pid 1) with
+          modifyHandDraw := fun ctx player count =>
+            if ctx.playerId == some player.playerId && player.combatState.any (·.turnNumber ≤ 1)
+            then count.add (Dec.ofNat 2) else count })
   ]
 
 end Sts2Model.Content

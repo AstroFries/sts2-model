@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见下方 Track A；下一棒为 **Wave 4A**（Track C 的剩余古神及配套遗物）。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。下一棒为 **Wave 4B**：分批补齐池外遗物，先核对战斗和局外注册表的并集，再区分已实现钩子与可完整领取的遗物。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -54,7 +54,8 @@ Wave 3 的逐幕覆盖见下方 Track A；下一棒为 **Wave 4A**（Track C 的
   - **Act 3 `Glory`**：27 只怪物与 [18 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Glory.lean) 已覆盖。`gloryEncounterRoster_exact` 与 `gloryRosterIds` 双向核对。`Expedition.startGloryEncounter` 仅启动单人战斗；多人房间数与 Blitz 在 `generateActRooms` 处理。古神抽签只选 ID，不表示其选项和遗物已实现。
   - 完整多 Agent 并行认领表、文件所有权矩阵与 Codex / GPT 任务卡派发模板见 [collaboration.md](./collaboration.md)。
 
-### Track B — 补齐剩余事件/古神遗物（316 中已注册 151 战斗钩子 + 69 局外 `runRelicEntries`，48/48 职业遗物 100%，118/118 共享池 100%）与能力（304 中已实现 161）
+### Track B — 补齐剩余事件/古神遗物与能力
+- **Wave 4A 后的遗物基线**：`relicEntries` 154 项，`runRelicEntries` 78 项；两表按 ID 去重共 201 项。注册不等于已完整建模，例如 Snecko Eye 有战斗钩子，但 Darv 领取时的 `AfterObtained` 仍需补齐。4B 按 [任务卡](collaboration.md) 每批 15–20 件。
 - **能力（Powers）**：多数未实现能力对应尚未建模的怪物或事件/古神遗物机制，按 `Content/Powers/{Core,Combat,Character}.lean` 分类补全并注册入 `powerEntries`。
   - **重要技巧**：`powerEntries` 长度已达 139，直接 `by decide` 会触发 Lean 内核 `maxRecDepth`；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 按 `corePowerEntries` / `combatPowerEntries` / `characterPowerEntries` 三段调用 `nodup_of_sortStr _ (by decide)` 再以 `nodup_append_of_check` 归并（全过程纯内核 `decide`，勿用 `native_decide` 或 `List.mergeSort`）。
 - **遗物（Relics）**：战斗遗物钩子放在 `Content/Relics/{Opening,Combat,CardFlow}.lean` 与 `Content/Registry.lean` `poolRelicEntries`（`relicEntries_nodup` 已使用 `nodup_of_sortStr`）；局外遗物策略统一注册在 [Content/Relics/Run.lean](../Sts2Model/Content/Relics/Run.lean) 并经由 [Hook/RunBehavior.lean](../Sts2Model/Hook/RunBehavior.lean) 与 [Run/Acquisition.lean](../Sts2Model/Run/Acquisition.lean) / [Run/Rooms.lean](../Sts2Model/Run/Rooms.lean) 通用派发。全 6 名角色 48 个职业遗物、6 个初始遗物及 **118 个共享遗物池已 100% 完备**（均经纯内核定理核证），后续仅余事件/古神池外专属遗物。
@@ -62,7 +63,7 @@ Wave 3 的逐幕覆盖见下方 Track A；下一棒为 **Wave 4A**（Track C 的
 
 ### Track C — 更多古神与事件（全 6 名角色局外模板已 6/6 完成 100%）
 - 6 个角色的**战斗内生成池**（[CombatPools.lean](../Sts2Model/Content/CombatPools.lean)）与**局外角色模板 / 解锁 / 遗物袋 / 商店报价池**（[Ironclad.lean](../Sts2Model/Content/Characters/Ironclad.lean)、[Silent.lean](../Sts2Model/Content/Characters/Silent.lean)、[Defect.lean](../Sts2Model/Content/Characters/Defect.lean)、[Necrobinder.lean](../Sts2Model/Content/Characters/Necrobinder.lean)、[Regent.lean](../Sts2Model/Content/Characters/Regent.lean)、[Fool.lean](../Sts2Model/Content/Characters/Fool.lean)，经 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 内核核证）已全部 100% 就绪。
-- 后续扩展更多古神（Neow、Orobas 等）与事件（Events）时，按 [Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean) 的 `AncientSpec` 模式继续外置到 `Sts2Model/Content/Encounters/`，切勿写进 `Sts2Model/Run/`。
+- **Wave 4A**：[八位古神](../Sts2Model/Content/Encounters/Ancients.lean)均可经 `Expedition.enterResolvedAncient` 校验标准单人已解析选项。新增 13 件可领取遗物：Neow（Booming Conch、Golden Pearl、Nutritious Oyster、Silken Tress、Silver Crucible），Darv（Runic Pyramid、二幕限定 Ectoplasm），Orobas（Radiant Pearl），Tezcatara（Very Hot Cocoa），Tanx（Sai、Spiked Gauntlets、Tri-Boomerang），Vakuu（Fiddle）。加上 Pael、Nonupeipe 共 19 件。尚未覆盖所有拾取效果或事件选项 RNG；不支持的选择显式报错。新增行为见 [13 项回归](../Sts2Tests/AncientWave4ATests.lean)。
 
 ### Track D — 最后 5 张任务牌（`712 → 717`）
 

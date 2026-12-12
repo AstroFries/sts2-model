@@ -713,3 +713,9 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `ActModel.cs:261–268,339–395,430–441`、`RunManager.cs:808–831`：单人 13 间、多人 12 间；Blitz 将前两场弱战改为一场。Reflections 受 `Event2Epoch` 限制。幕内三位古神均无解锁条件，另加本幕共享子集。先应用首领发现顺序，再抽不同的第二首领。
 - `EncounterModel.cs:255–267`、`ScrollsOfBitingWeak.cs:18–31`、`ScrollsOfBitingNormal.cs:16–33`、`ScrollOfBiting.cs:93–101`：一次遭遇随机抽取轮转前三只的 Chomp、Chew、More Teeth；第四只固定 More Teeth。`QueenBoss.cs` 的成员清单以 Queen 开头，但 `GenerateMonsters` 先放 Amalgam。`FabricatorNormal.cs` 只生成本体。`AxebotsNormal.cs` 使用 `front`，`KnightsElite.cs` 依次为 `first`、`second`、`third`。
 - `Aeonglass.cs:58,145–165`：Dread 的 Increasing Intensity 改为向抽牌堆随机插入 2 张 Wither，A9 起为 3 张。[14 项回归](../Sts2Tests/GloryWave3C3Tests.lean) 包含全部 18 场的首次敌方行动、随机流、首领发现与双首领、末幕奖励拒收及非法入口。
+
+### Wave 4A：标准单人古神访问
+
+- `AncientEventModel.cs:165–185,259–276,299–357`、`Neow.cs:219–293`：Neow 先清零再治疗；正面选项排除冲突的诅咒和互斥对子。`Kaleidoscope.cs:24–31`、`ScrollBoxes.cs:50–61`、`MassiveScroll.cs:19–22` 对应角色池解锁、基础牌池下界 `scrollBoxes_basePools_sufficient` 和多人限制。`ancient_reset_missing_hp` 与 `ancient_entry_hp_bounds` 位于 [RoomInvariants](../Sts2Proofs/RoomInvariants.lean)。
+- `RunManager.cs:808–817`、`ModelDb.cs:192`、`Darv.cs:151–202`：共享古神仅在首幕后，选项受当前幕限制。`Orobas.cs:86–120,214–235`、`TouchOfOrobas.cs:119–122`、`ArchaicTooth.cs:29–50,148–151` 对应第三槽是否锁定。`Tezcatara.cs:55–108,202–210`、`Tanx.cs:30–45,138–146`、`Vakuu.cs:41–95,245–248` 对应原版池位与牌组条件。见 [Ancients](../Sts2Model/Content/Encounters/Ancients.lean) 的 `ancientSpecsForAct_exact` 和 `ancientPickups_registered`。
+- `TriBoomerang.cs:23–28`：领取时传入永久牌选择。`NutritiousOyster.AfterObtained`、`BoomingConch.ModifyHandDraw/AfterSideTurnStart`、`Ectoplasm.ModifyGoldGained/ModifyMaxEnergy`、`SpikedGauntlets.ModifyMaxEnergy/TryModifyEnergyCostInCombat` 对应生命上限、精英首回合、战斗内外金币禁令与能力牌费用。[13 项回归](../Sts2Tests/AncientWave4ATests.lean)覆盖 6 位新增古神的 13 件可领取遗物与错误路径。

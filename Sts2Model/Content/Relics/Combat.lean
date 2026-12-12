@@ -525,6 +525,10 @@ def dragonFruitBehavior : HookBehavior :=
         [.gainMaxHp player.creatureId Dec.one]
       else [] }
 
+private def ancientEnergyBonus : HookBehavior :=
+  { modifyMaxEnergy := fun ctx player amount =>
+      if ctx.playerId == some player.playerId then amount.add Dec.one else amount }
+
 def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("SELF_FORMING_CLAY", fun _ => selfFormingClayBehavior)
   , ("LAVA_LAMP", fun _ => lavaLampBehavior)
@@ -583,6 +587,14 @@ def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
   , ("STONE_CALENDAR", fun _ => stoneCalendarBehavior)
   , ("BOWLER_HAT", fun _ => bowlerHatBehavior)
   , ("DRAGON_FRUIT", fun _ => dragonFruitBehavior)
+  , ("ECTOPLASM", fun _ =>
+      { ancientEnergyBonus with
+        modifyGoldGained := fun ctx player amount =>
+          if ctx.playerId == some player.playerId then Dec.zero else amount })
+  , ("SPIKED_GAUNTLETS", fun _ =>
+      { ancientEnergyBonus with
+        modifyEnergyCostInCombat := fun ctx card amount =>
+          if ctx.playerId == some card.ownerId && card.cardType == .power then amount.add Dec.one else amount })
   ]
 
 end Sts2Model.Content
