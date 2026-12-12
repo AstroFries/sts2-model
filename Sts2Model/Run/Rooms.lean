@@ -211,7 +211,7 @@ def prepareEncounterEnemies (env : EffectEnv) (members : List EncounterMember) (
 -- Generic Ancient Room Specification
 -- ============================================================================
 
-/-- Standard, non-Neow Ancient healing. Weary Traveler heals 80% of missing HP;
+/-- Weary Traveler heals 80% of missing HP;
     `HealInternal` caps and truncates the resulting decimal HP. -/
 def ancientEntryHp (ascension hp maxHp : Nat) : Nat :=
   if ascension < 2 then maxHp else min maxHp (hp + (maxHp - hp) * 4 / 5)
@@ -230,6 +230,11 @@ structure AncientSpec where
   actIndex         : Nat
   validOffers      : Player → List ModelId → Bool
   supportedPickups : List ModelId
+  resetHpBeforeHeal : Bool := false
+
+/-- `AncientEventModel.BeforeEventStarted`: apply any HP reset before computing missing HP. -/
+def AncientSpec.entryHp (spec : AncientSpec) (ascension hp maxHp : Nat) : Nat :=
+  ancientEntryHp ascension (if spec.resetHpBeforeHeal then 0 else hp) maxHp
 
 -- ============================================================================
 -- Encounter Spawning & Generic Act Room Drawing (`GrabBag`, `RoomSet`, `ActModel`)
