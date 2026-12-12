@@ -1,7 +1,7 @@
 /-
   Concrete Act 1–3 resolved encounter setups moved out of `Sts2Model/Run/`.
 -/
-import Sts2Model.Run.Expedition
+import Sts2Model.Content.Encounters.Glory
 
 namespace Sts2Model.Content
 
@@ -116,9 +116,6 @@ def Expedition.startAeonglassBoss (s : Expedition) (env : EffectEnv) : Except St
     throw "unmodeled Aeonglass run modifier"
   if p.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "WONGOS_MYSTERY_TICKET") then
     throw "unmodeled Aeonglass reward hook: WONGOS_MYSTERY_TICKET"
-  let hp := if rs.ascensionLevel >= 8 then 535 else 512
-  let (enemies, niche) ← prepareEncounterEnemies env [⟨"AEONGLASS", hp, hp⟩] rs.rngSet.niche (p.creatureId + 1)
-  let run := { s with nav.runState.rngSet.niche := niche }
-  run.step env (.startEncounter { id := ⟨"ENCOUNTER", "AEONGLASS_BOSS"⟩, enemies })
+  s.startGloryEncounter env "AEONGLASS_BOSS"
 
 end Sts2Model.Run

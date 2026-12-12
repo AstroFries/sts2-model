@@ -142,7 +142,10 @@ def act3MonsterDefs : List MonsterDef := [
       { moveId := "EYE_LASERS_MOVE", effect := (EffectM.attackAsc .allAllies { threshold := 9, baseVal := 11, ascVal := 12 } 2 DamageProps.monsterMove true) },
       { moveId := "INCREASING_INTENSITY_MOVE", requiresShuffleRng := true, effect := (do
         EffectM.escalateCardDamage (ModelId.mkCard "WITHER") (Dec.ofNat 3)
-        EffectM.addGeneratedCardsToPlayers "WITHER" [(.discard, .random, { threshold := 9, baseVal := 1, ascVal := 2 })]
+        let dread ← EffectM.isDreadMode
+        let count : AscensionVal := if dread then { threshold := 9, baseVal := 2, ascVal := 3 }
+          else { threshold := 9, baseVal := 1, ascVal := 2 }
+        EffectM.addGeneratedCardsToPlayers "WITHER" [(if dread then .draw else .discard, .random, count)]
         let base ← EffectM.evalAscensionVal { threshold := 9, baseVal := 3, ascVal := 4 }
         let esc ← EffectM.getActorEscalation
         EffectM.applyPower .self (mkStrengthPower 0) (base.add (Dec.ofNat (esc - 1)))) } ]

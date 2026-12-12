@@ -706,3 +706,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `FlailKnight.cs:42–64`、`SpectralKnight.cs:42–68`、`MagiKnight.cs:57–112`：三骑士分别从 Ram、Hex、Power Shield 开始。`HexPower.cs` 只对 Hexed 牌提供虚无，施加者死亡后清除；`DampenPower.cs` 记录原升级等级，最后一个施加者死亡后恢复。`GlobeHead.cs:43–89`、`GalvanicPower.cs` 对应开战及新入场能力牌的 Galvanized，出牌后的无动力伤害仍受格挡。
 - `ScrollOfBiting.cs:73–125`、`PaperCutsPower.cs:16–23`、`CreatureCmd.cs:955–971`：仅来自持有者、穿透格挡的动力攻击按命中降低玩家生命上限。`OwlMagistrate.cs:95–146`、`SoarPower.cs` 仅将持有者受到的动力攻击减半，Verdict 后移除。
 - `Queen.cs:129–168,175–256`、`TorchHeadAmalgam.cs:32–65`：Dread 合并两次开场减益；随从死亡仅打断已预告的 Burn Bright for Me。`ChainsOfBindingPower.cs:33–98` 在抽牌后施加 Bound，手动和自动出牌共享每回合一次的限制。相关行为见 [GloryWave3C2Tests](../Sts2Tests/GloryWave3C2Tests.lean)。
+
+### Glory Wave 3C-3
+
+- [Glory.lean](../Sts2Model/Content/Encounters/Glory.lean) 按 `Acts/Glory.cs:16–49,69–98` 的原序列出 3 弱、9 普通、3 精英和 3 首领遭遇。`gloryEncounters_nodup`、`gloryEncounterCounts`、`allGloryEncounterMonsters_modeled`、`gloryEncounterRoster_exact`、`gloryEncounterHp_complete` 核证 ID、分组、与 27 只怪物的双向覆盖及两档生命值资料。
+- `ActModel.cs:261–268,339–395,430–441`、`RunManager.cs:808–831`：单人 13 间、多人 12 间；Blitz 将前两场弱战改为一场。Reflections 受 `Event2Epoch` 限制。幕内三位古神均无解锁条件，另加本幕共享子集。先应用首领发现顺序，再抽不同的第二首领。
+- `EncounterModel.cs:255–267`、`ScrollsOfBitingWeak.cs:18–31`、`ScrollsOfBitingNormal.cs:16–33`、`ScrollOfBiting.cs:93–101`：一次遭遇随机抽取轮转前三只的 Chomp、Chew、More Teeth；第四只固定 More Teeth。`QueenBoss.cs` 的成员清单以 Queen 开头，但 `GenerateMonsters` 先放 Amalgam。`FabricatorNormal.cs` 只生成本体。`AxebotsNormal.cs` 使用 `front`，`KnightsElite.cs` 依次为 `first`、`second`、`third`。
+- `Aeonglass.cs:58,145–165`：Dread 的 Increasing Intensity 改为向抽牌堆随机插入 2 张 Wither，A9 起为 3 张。[14 项回归](../Sts2Tests/GloryWave3C3Tests.lean) 包含全部 18 场的首次敌方行动、随机流、首领发现与双首领、末幕奖励拒收及非法入口。

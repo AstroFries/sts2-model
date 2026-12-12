@@ -116,6 +116,7 @@ import Sts2Model.Content.Encounters.Overgrowth
 import Sts2Model.Catalog.Verify
 import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
+import Sts2Model.Content.Encounters.Glory
 
 namespace Sts2Model
 

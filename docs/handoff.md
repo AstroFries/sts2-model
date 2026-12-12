@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见下方 Track A；接力从 **Wave 3C-3** 开始。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见下方 Track A；下一棒为 **Wave 4A**（Track C 的剩余古神及配套遗物）。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -45,13 +45,13 @@ Wave 3 的逐幕覆盖见下方 Track A；接力从 **Wave 3C-3** 开始。以�
 
 ## 2. 接力工作拆解（Tracks A–E）
 
-### Track A — 补齐第三幕遭遇与幕抽签
+### Track A — 四个幕选项的怪物、遭遇与幕抽签已覆盖
 - **药水（68/68 已完成 100%）**：[Common.lean](../Sts2Model/Content/Potions/Common.lean)（50）与 [Character.lean](../Sts2Model/Content/Potions/Character.lean)（18）已全量覆盖并经 [Potions/Verify.lean](../Sts2Model/Content/Potions/Verify.lean) 纯内核 `Nodup` 核证；`FAIRY_IN_A_BOTTLE` 钩子位于 [Potions/Hooks.lean](../Sts2Model/Content/Potions/Hooks.lean)。
 - **四幕进度与防冲突并行拆解**：
   - **Act 1A `Overgrowth`**：`29/29` 怪物（[Act1.lean](../Sts2Model/Content/Monsters/Act1.lean)）与 `22/22` 遭遇及 `overgrowthActSpec` 抽签（[Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean)）已 **100% 完成**。
   - **Act 1B `Underdocks`**：22 只怪物与 [20 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Underdocks.lean) 已覆盖。
   - **Act 2 `Hive`**：26 只怪物与 [20 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Hive.lean) 已覆盖，Knowledge Demon 的 5 张选择牌已接入。
-  - **Act 3 `Glory`**：`allGloryMonsters_modeled` 已核对 27 只怪物。[Act3.lean](../Sts2Model/Content/Monsters/Act3.lean) 定义其中 25 只，另两只构装体跨幕共用。**下一步 Wave 3C-3**：按 `Acts/Glory.cs:69–91` 装配 18 个遭遇和 `gloryActSpec`，复用 `gloryRosterIds` 校验名单。注意 Scroll of Biting 的开场索引、Axebot 的 `front` 槽和 Queen 的随从。
+  - **Act 3 `Glory`**：27 只怪物与 [18 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Glory.lean) 已覆盖。`gloryEncounterRoster_exact` 与 `gloryRosterIds` 双向核对。`Expedition.startGloryEncounter` 仅启动单人战斗；多人房间数与 Blitz 在 `generateActRooms` 处理。古神抽签只选 ID，不表示其选项和遗物已实现。
   - 完整多 Agent 并行认领表、文件所有权矩阵与 Codex / GPT 任务卡派发模板见 [collaboration.md](./collaboration.md)。
 
 ### Track B — 补齐剩余事件/古神遗物（316 中已注册 151 战斗钩子 + 69 局外 `runRelicEntries`，48/48 职业遗物 100%，118/118 共享池 100%）与能力（304 中已实现 161）
