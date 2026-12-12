@@ -10,6 +10,22 @@ namespace Sts2Proofs
 
 open Sts2Model.Core Sts2Model.Model Sts2Model.Hook Sts2Model.Run Sts2Model.Content
 
+/-- At Weary Traveler a reset visit leaves exactly one fifth of max HP missing,
+    rounded up, independently of the incoming HP. -/
+theorem ancient_reset_missing_hp (spec : AncientSpec) (asc hp cap : Nat)
+    (reset : spec.resetHpBeforeHeal = true) (weary : 2 ≤ asc) :
+    cap - spec.entryHp asc hp cap = (cap + 4) / 5 := by
+  simp [AncientSpec.entryHp, reset, ancientEntryHp, Nat.not_lt.mpr weary]
+  omega
+
+/-- Keeping existing HP cannot make the player worse off than resetting it. -/
+theorem ancient_entry_hp_bounds (spec : AncientSpec) (asc hp cap : Nat) :
+    cap * 4 / 5 ≤ spec.entryHp asc hp cap ∧ spec.entryHp asc hp cap ≤ cap := by
+  constructor
+  · unfold AncientSpec.entryHp ancientEntryHp
+    split <;> omega
+  · exact ancientEntryHp_le_maxHp _ _ _
+
 theorem merchantRemovalPrice_step (ascension times : Nat) :
     merchantRemovalPrice ascension (times + 1) =
       merchantRemovalPrice ascension times + (if ascension ≥ 6 then 50 else 25) := by

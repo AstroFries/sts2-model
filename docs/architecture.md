@@ -75,6 +75,7 @@ flowchart TD
    - [第三幕怪物](../Sts2Model/Content/Monsters/Act3.lean) 区分死亡替换与原位复活：Axebot 重新分配实例和生命值，Test Subject 则保留实例、打断原意图并在敌方行动时复活。`allGloryMonsters_modeled` 以统一目录核对第三幕名单，跨幕构装体不重复注册。
    - [第三幕遭遇](../Sts2Model/Content/Encounters/Glory.lean) 用 `gloryActSpec` 驱动 `generateActRooms`。`gloryEncounterRoster_exact` 核对所有可能成员（含召唤物），并不要求它们全部开场。幕抽签用 UpFront，卷轴开场用遭遇独立流，逐只生命值用 Niche，三个流互不替代。
    - [SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean) 与 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 提供通用 `CharacterTemplate` / `CharacterPoolData` 范式，已全量覆盖 6 名角色（Ironclad / Silent / Defect / Necrobinder / Regent / Fool）；[Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean)、[Acts.lean](../Sts2Model/Content/Encounters/Acts.lean) 与 [Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 分别承载 `AncientSpec`、幕遭遇构造与 Act 1 Overgrowth 全量 22/22 遭遇及 `overgrowthActSpec` 抽签。
+   - `ActRoomSet.ancient` 是抽中的 ID。`ancientSpecsForAct` 将其映射到八位古神的标准单人规则（Darv 跨二、三幕）。`Expedition.enterResolvedAncient` 验证外部给出的三个显示槽，不重复采样。`AncientSpec.entryHp` 可在治疗前重置生命；`chooseAncientRelic` 将可选的永久牌 ID 交给通用拾取流程。`ancient_reset_missing_hp` 和 `ancient_entry_hp_bounds` 核证取整与生命边界。
 
 ---
 

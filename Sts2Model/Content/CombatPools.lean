@@ -234,6 +234,10 @@ private def isEpochRevealed (owner : Player) (epoch : String) : Bool :=
   | none => true
   | some unlocked => unlocked.contains epoch
 
+/-- `Kaleidoscope.IsAllowedAtNeow` requires all character pools, not all card epochs. -/
+def allCharacterPoolsUnlocked (owner : Player) : Bool :=
+  characterCardPoolOrder.all fun ch => (characterUnlockEpoch ch).all (isEpochRevealed owner)
+
 private def getUnlockedPoolCards (owner : Player) (isMultiplayer : Bool) (cards : List String) :
     List String :=
   cards.filter fun entry =>

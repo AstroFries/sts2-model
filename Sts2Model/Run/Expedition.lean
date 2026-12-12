@@ -100,7 +100,7 @@ inductive ExpeditionCombatInput where
 
 inductive ExpeditionAction where
   | enterPoint (coord : MapCoord) (resolvedRoom : RoomType)
-  | chooseAncientRelic (slot : Nat)
+  | chooseAncientRelic (slot : Nat) (selectedCardIds : Option (List CardInstanceId) := none)
   | enterSubroom (room : RoomType)
   /-- An already resolved room pickup; includes confirmed deck choices when required. -/
   | obtainRelic (modelId : ModelId) (selectedCardIds : Option (List CardInstanceId) := none)
@@ -655,11 +655,12 @@ def enterAncient (s : Expedition) (spec : AncientSpec) (offers : List ModelId)
       (s.nav.actMap.getPoint start).any (·.pointType == .ancient) do
     throw "ancient must be entered at the start of its act"
   checkStandardRun s
+  if s.isBlitz then throw "unsupported Blitz ancient options"
   let entered ← enterPoint runRelics s start .event
   let p ← entered.singlePlayer
   unless spec.validOffers p offers do throw "invalid resolved ancient offers"
   pure { entered with
-    currentHp := ancientEntryHp s.nav.runState.ascensionLevel entered.currentHp entered.maxHp
+    currentHp := spec.entryHp s.nav.runState.ascensionLevel entered.currentHp entered.maxHp
     phase := .ancient (.choosing spec.id offers spec.supportedPickups) }
 
 private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
@@ -746,19 +747,11 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
   | .terminal _, _ => throw "expedition already ended"
   | _, .abandon => pure { s with phase := .terminal .abandoned, combat := none, rewards := [], pendingCard := none }
   | .map, .enterPoint coord room => enterPoint env.runRelic s coord room
-  | .ancient (.choosing _ offers supported), .chooseAncientRelic slot =>
+  | .ancient (.choosing _ offers supported), .chooseAncientRelic slot selected =>
       let some mid := offers[slot]? | throw "ancient relic slot out of range"
       unless supported.contains mid do throw s!"unsupported ancient relic effect: {mid.entry}"
       let p ← s.singlePlayer
-      let (nav, nextHp, nextMaxHp, nextCardId) ←
-        obtainRunRelicWithState env.runRelic env.upgradeSpec s.nav s.currentHp s.maxHp s.nextInstanceId p.playerId mid
-      pure
-        { s with
-          nav := nav
-          currentHp := nextHp
-          maxHp := nextMaxHp
-          nextInstanceId := nextCardId
-          phase := .ancient .settled }
+      applyRelicPickupWithCustomRewards env { s with phase := .ancient .settled } p.playerId mid selected false
   | .ancient .settled, .leaveRoom => pure s.resolved
   | .room, .enterSubroom room =>
       unless s.nav.runState.currentRoom == .event && isCombatRoom room do throw "invalid combat subroom"

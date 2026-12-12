@@ -107,7 +107,7 @@
 | **Wave 3C-1** | Track G | Glory 前半怪物（扩展 `Monsters/Act3.lean` 约 10–12 只）+ 所需怪物能力 | 无 | `8–14` | `Acts/Glory.cs`, `Monsters/*.cs` |
 | **Wave 3C-2** | Track G | 已完成：Glory 27/27 怪物与 `allGloryMonsters_modeled` 内核证明 | Wave 3C-1 | `8–14` | 同上 |
 | **Wave 3C-3** | Track G | 已完成：[18 个遭遇](../Sts2Model/Content/Encounters/Glory.lean)、`gloryActSpec`、`Expedition.startGloryEncounter` 与名单核证 | Wave 3C-2 | `12–16` | `Acts/Glory.cs`, `Encounters/*.cs` |
-| **Wave 4A** | Track R | 补充剩余 `6` 名古神（`NEOW`/`DARV`/`OROBAS`/`TEZCATARA`/`TANX`/`VAKUU`）的 `AncientSpec` 与对应高优先级古神遗物（每批 ≤15 件） | 无（若需 `Neow` 选项抽样先小增量定接口） | `10–16` | `Models.Events/{Neow,Darv,Orobas,Tezcatara,Tanx,Vakuu}.cs`, `Relics/*.cs` |
+| **Wave 4A** | Track R | 已完成：剩余 6 位古神的 [AncientSpec](../Sts2Model/Content/Encounters/Ancients.lean)、`enterResolvedAncient` 与 13 件可领取遗物；未覆盖效果留在 4B | 标准单人、已解析选项 | `10–16` | `Models.Events/{Neow,Darv,Orobas,Tezcatara,Tanx,Vakuu}.cs`, `Relics/*.cs` |
 | **Wave 4B** | Track R | 分批补齐剩余事件专属/池外遗物（每波 15–20 件，直至 `316/316` 全部行为注册表归位） | 按需分批 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
 | **Wave 5** | Track E | 通用 `EventSpec` 抽象 + 各幕普通/共享事件 + 最后 5 张 Quest 牌（[Special.lean](../Sts2Model/Content/Cards/Special.lean) 推至 **`717/717` = 100%**） | 先锁定 `EventSpec` 接口 | `12–18` | `EventModel.cs`, `Events/*.cs`, `Cards/{ByrdonisEgg,Dowsing,Guilty,LanternKey,SpoilsMap}.cs` |
 

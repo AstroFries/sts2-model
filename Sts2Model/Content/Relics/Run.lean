@@ -26,7 +26,7 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
   , starterStd "DIVINE_RIGHT"
   , starterStd "SONG_BOW"
   , starterStd "RING_OF_THE_SNAKE"
-  -- 11 Existing Ancient / Run relics
+  -- Ancient and run-specific relics
   , ("PAELS_CLAW",
       { rarity := some .ancient
       , pickup := .enchantDeck .goopy 1 .all
@@ -34,7 +34,9 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("TRI_BOOMERANG",
       { rarity := some .ancient
-      , pickup := .enchantDeck .instinct 1 (.range 3 3) })
+      , pickup := .enchantDeck .instinct 1 (.range 3 3)
+      , modeledInStandardRoom := true
+      , modeledInStandardReward := true })
   , ("BEAUTIFUL_BRACELET",
       { rarity := some .ancient
       , pickup := .enchantDeck .swift 2 (.random 4)
@@ -52,12 +54,16 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
   , ("SILKEN_TRESS",
       { rarity := some .ancient
       , pickup := .setGoldZero
-      , cardModifier := .consumeRewardEnchant .glam 1 1 })
+      , cardModifier := .consumeRewardEnchant .glam 1 1
+      , modeledInStandardRoom := true
+      , modeledInStandardReward := true })
   , ("SILVER_CRUCIBLE",
       { rarity := some .ancient
       , roomEntered := [.incrementInternalNatOnRoom .treasure InternalKey.treasureRoomsEntered]
       , suppressTreasureMaxVisits := some 1
-      , cardModifier := .consumeRewardUpgrade 3 })
+      , cardModifier := .consumeRewardUpgrade 3
+      , modeledInStandardRoom := true
+      , modeledInStandardReward := true })
   , ("LAVA_LAMP",
       { rarity := some .shop
       , initialCounter := 0
@@ -66,6 +72,23 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
   , combatRunStd "PAELS_BLOOD" .ancient
   , combatRunStd "BLESSED_ANTLER" .ancient
   , combatRunStd "DIAMOND_DIADEM" .ancient
+  , combatRunStd "BOOMING_CONCH" .ancient
+  , ("ECTOPLASM",
+      { rarity := some .ancient
+      , goldGainMultiplier := Dec.zero
+      , modeledInStandardRoom := true
+      , modeledInStandardReward := true })
+  , combatRunStd "FIDDLE" .ancient
+  , ("NUTRITIOUS_OYSTER",
+      { rarity := some .ancient
+      , pickup := .gainMaxHp 11
+      , modeledInStandardRoom := true
+      , modeledInStandardReward := true })
+  , combatRunStd "RADIANT_PEARL" .ancient
+  , combatRunStd "RUNIC_PYRAMID" .ancient
+  , combatRunStd "SAI" .ancient
+  , combatRunStd "SPIKED_GAUNTLETS" .ancient
+  , combatRunStd "VERY_HOT_COCOA" .ancient
   -- 9 Migrated existing shared run relics
   , ("FRESNEL_LENS",
       { rarity := some .event

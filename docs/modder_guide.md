@@ -229,6 +229,10 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 `Expedition.startShrinkerBeetleWeak` 消耗 Niche 流抽取甲虫生命。甲虫首招施加无限 Shrink，再交替 Chomp 和 Stomp；Beetle Juice 对敌人施加 4 层。Shrink 只影响持有者的动力攻击，有限层数在持有者一侧回合结束时减少；真实死亡的非玩家施加者会移除其 Shrink。回放需要有效的层数和施加者 ID，不猜来源。
 
+从 `generateActRooms` 取得 `ancient` 后，在幕起点调用 `s.enterResolvedAncient id offers`。这是标准单人入口，不代抽选项，也不支持 Blitz、修改器或多人。`offers` 依显示顺序传三个 `ModelId.mkRelic`；只有 Orobas 在没有可升级的初始遗物和初始卡时，第三槽传 `orobasLockedOption`。Neow 前两槽为正面选项，最后一槽为诅咒选项，治疗从零生命起算。Darv 仅二幕可提供 Ectoplasm 和 Sozu，Dusty Tome 只能在最后一槽。
+
+用 `s.step vanillaEffectEnv (.chooseAncientRelic slot)` 领取，槽位从 0 开始。`AncientSpec.supportedPickups` 列出可领取项，拒绝未实现效果。Tanx 的 Tri-Boomerang 若有超过三张可附魔攻击牌，必须提交三张不同的永久牌实例，例如 `.chooseAncientRelic 2 (some [8, 1, 4])`；恰好三张时省略选择。成功后 `.leaveRoom`。
+
 二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。入场先结算治疗；选中已建模的 Pael’s Claw 或 Pael’s Blood 后才可 `.leaveRoom`。这不生成古神或候选，也不把未建模的遗物当成无效果领取。
 
 三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet 与 Glitter。
