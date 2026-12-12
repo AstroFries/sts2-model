@@ -690,10 +690,19 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 
 ### Glory Wave 3C-1
 
-- `Acts/Glory.cs:69–91` 列出 18 个遭遇。逐个检查 `Models.Encounters/*.cs`，直接引用 23 个怪物 ID。`FabricatorNormal.cs:19–43` 还合并了 `Fabricator.cs:24–35` 中的两组机器人，去重后共 27 个。已有 Aeonglass、Devoted Sculptor、Turret Operator、Cubex Construct 和 Punch Construct。[本波目录证明](../Sts2Model/Content/Monsters/Verify.lean) `allGloryWave3C1Monsters_modeled` 核对前 17 个 ID 的覆盖、顺序与 Act 3 列表长度。
+- `Acts/Glory.cs:69–91` 列出 18 个遭遇。逐个检查 `Models.Encounters/*.cs`，直接引用 23 个怪物 ID。`FabricatorNormal.cs:19–43` 还合并了 `Fabricator.cs:24–35` 中的两组机器人，去重后共 27 个。已有 Aeonglass、Devoted Sculptor、Turret Operator、Cubex Construct 和 Punch Construct。首批覆盖 17 个 ID，完整目录证明见 3C-2。
 - [Fabricator 与四种机器人](../Sts2Model/Content/Monsters/Act3.lean) 对照 `Fabricator.cs:41–118`、`MonsterModel.cs:420–422`、`EncounterModel.cs:241–244`。敌方存活数含自身，少于 4 时等权选择召唤两只或攻击后召唤一只。每次召唤用 MonsterAi 从候选池排除上次种类后抽取，使用首个空槽。`CreatureCmd.cs:624–643`、`CombatState.cs:240–253`、`Creature.cs:371–391`、`MultiplayerScalingModel.cs:32–45` 对应死亡移除、Niche 去重抽取生命和多人缩放。
 - `Guardbot.cs:40–54` 提供 15 点无动力格挡。`Noisebot.cs:44–64` 和 `CardPileCmd.cs:511` 对应每名玩家弃牌堆一张 Dazed、抽牌堆用 Shuffle 随机插入一张。`Stabbot.cs:25–53` 攻击后施加脆弱。`Zapbot.cs:25–51` 与 `HighVoltagePower.cs:18–27` 按回合参与者给自身加力量。
 - `FrogKnight.cs:37–43,63–119` 的冲锋只在强化后、当前生命严格小于最大生命整数除二且尚未冲锋时触发。`LivingShield.cs:30–78` 独存时转入连续 Smash。`RampartPower.cs:18–35` 和 `PowerModel.cs:510–513` 规定多人缩放和普通玩家回合开始时只给 Turret Operator 格挡。
 - `MechaKnight.cs:48–56,78–140` 的 Charge 仅开场一次，Flamethrower 往手牌加入四张 Burn。`SlimedBerserker.cs:45–95` 对应十张 Slimed、四连击、无施加者的虚弱和自身力量、Smother。`SoulNexus.cs:26–32,78–116` 固定以 Soul Burn 开场，后续三招等权且不能连用同一招。
 - `TheLost.cs:21–60`、`TheForgotten.cs:20–67` 和 [Possess 能力](../Sts2Model/Content/Powers/Glory.lean) 对照 `PossessStrengthPower.cs:31–67`、`PossessSpeedPower.cs:31–67` 与 `PowerCmd.cs:129–161,233–252`。按施加者、玩家和属性记录修正后的负变化，叠加归零时先通知再移除，神器抵消时不记账。持有者确认死亡后无施加者返还。Dread 伤害取当前敏捷。
 - [PowerSystem](../Sts2Proofs/PowerSystem.lean) 的 `possess_records_loss`、`possess_ignores_other_applier`、`possess_refund_backed` 证明累计量、施加者隔离和返还依据。[12 项行为测试](../Sts2Tests/GloryWave3C1Tests.lean) 覆盖进阶、出招、多人、缺流拒绝，以及 [TraceCodec](../Sts2Model/Replay/TraceCodec/Wire.lean) 往返后保留召唤记录、MonsterAi、Shuffle、Niche 和按玩家累计的属性返还量。
+
+### Glory Wave 3C-2
+
+- [完整目录](../Sts2Model/Content/Monsters/Verify.lean) `allGloryMonsters_modeled` 核对 27 个原版 ID 的严格顺序与覆盖，并证明去除共享的 `CUBEX_CONSTRUCT` 和 `PUNCH_CONSTRUCT` 后与 [Act3](../Sts2Model/Content/Monsters/Act3.lean) 逐项相等。遭遇装配另属 3C-3。
+- `Axebot.cs:40–55,84–136`、`StockPower.cs:17–40`：本体先用 Hammer Uppercut。两次替换都在原槽创建新实例，固定生命也消耗 Niche，剩余库存为零时不再施加 Stock。Boot Up 力量按已替换次数计算。`Creature.cs:748–755`、`MultiplayerScalingModel.cs:32–46`：第三幕多人生命乘人数及普通战 1.2 / Boss 战 1.3。
+- `TestSubject.cs:81–113,172–188,201–230,263–349`、`AdaptablePower.cs:24–60`：前两次死亡保留实例、阻止结算与受击；`CombatManager.cs:1506–1518` 让仍在场的怪物执行强制复活行动。第二形态按爪击次数递增连击，并由 `PainfulStabsPower.cs` 按未格挡命中生成 Wound；第三形态移除 Adaptable 和 Painful Stabs，`NemesisPower.cs` 仅在自身参与的回合结束时交替施加或移除 Intangible。[复活与替换测试](../Sts2Tests/GloryWave3C2RevivalTests.lean) 覆盖多人生命缩放、缺失 Niche 拒绝及 `TraceCodec` 往返后的 Dread 与各阶段 Doom 消失标记。
+- `FlailKnight.cs:42–64`、`SpectralKnight.cs:42–68`、`MagiKnight.cs:57–112`：三骑士分别从 Ram、Hex、Power Shield 开始。`HexPower.cs` 只对 Hexed 牌提供虚无，施加者死亡后清除；`DampenPower.cs` 记录原升级等级，最后一个施加者死亡后恢复。`GlobeHead.cs:43–89`、`GalvanicPower.cs` 对应开战及新入场能力牌的 Galvanized，出牌后的无动力伤害仍受格挡。
+- `ScrollOfBiting.cs:73–125`、`PaperCutsPower.cs:16–23`、`CreatureCmd.cs:955–971`：仅来自持有者、穿透格挡的动力攻击按命中降低玩家生命上限。`OwlMagistrate.cs:95–146`、`SoarPower.cs` 仅将持有者受到的动力攻击减半，Verdict 后移除。
+- `Queen.cs:129–168,175–256`、`TorchHeadAmalgam.cs:32–65`：Dread 合并两次开场减益；随从死亡仅打断已预告的 Burn Bright for Me。`ChainsOfBindingPower.cs:33–98` 在抽牌后施加 Bound，手动和自动出牌共享每回合一次的限制。相关行为见 [GloryWave3C2Tests](../Sts2Tests/GloryWave3C2Tests.lean)。

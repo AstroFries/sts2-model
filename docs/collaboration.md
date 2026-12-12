@@ -94,7 +94,7 @@
 
 ## 5. 可认领任务卡路线图（Ready-to-Claim Waves）
 
-建议外部协作者按以下拆分依次或跨轨道并行认领（每个编号对应 1 个独立分支与 PR）：
+按以下拆分认领，每个编号对应 1 个独立分支与 PR。串行轮换时先检查主仓库的 Open / Draft PR，有未完工作先接力；否则按最新已合并 PR 的交接和 [路线图](./handoff.md) 续做。中断时推送专题分支，在 Draft PR 留下基线、已完成范围、实际验证结果、未解问题与下一步。并行时遵守上方文件所有权矩阵。
 
 | 任务卡编号 | 所属轨道 | 交付范围与目标 | 前置依赖 | 测试上限 | C# 参考依据（`reference/sts2/`） |
 |---|---|---|---|---:|---|
@@ -105,7 +105,7 @@
 | **Wave 3B-2** | Track H | Hive 剩余怪物收官 + `allHiveMonsters_modeled` 内核证明 | Wave 3B-1 | `8–14` | 同上 |
 | **Wave 3B-3** | Track H | Hive 全 `20` 遭遇 + `hiveActSpec` + `KnowledgeDemon` 5 张状态牌（[Tokens.lean](../Sts2Model/Content/Cards/Tokens.lean)，推至 `712/717`） | Wave 3B-2 | `12–18` | `Acts/Hive.cs`, `Encounters/KnowledgeDemonBoss.cs`, `Cards/{Amnesia,Disintegration,MindRot,Sloth,WasteAway}.cs` |
 | **Wave 3C-1** | Track G | Glory 前半怪物（扩展 `Monsters/Act3.lean` 约 10–12 只）+ 所需怪物能力 | 无 | `8–14` | `Acts/Glory.cs`, `Monsters/*.cs` |
-| **Wave 3C-2** | Track G | Glory 剩余怪物收官 + `allGloryMonsters_modeled` 内核证明 | Wave 3C-1 | `8–14` | 同上 |
+| **Wave 3C-2** | Track G | Glory 27/27 怪物与 `allGloryMonsters_modeled` 内核证明已完成；下一波复用 `gloryRosterIds` | Wave 3C-1 | `8–14` | 同上 |
 | **Wave 3C-3** | Track G | Glory 全 `18` 遭遇 + `gloryActSpec` | Wave 3C-2 | `12–16` | `Acts/Glory.cs`, `Encounters/*.cs` |
 | **Wave 4A** | Track R | 补充剩余 `6` 名古神（`NEOW`/`DARV`/`OROBAS`/`TEZCATARA`/`TANX`/`VAKUU`）的 `AncientSpec` 与对应高优先级古神遗物（每批 ≤15 件） | 无（若需 `Neow` 选项抽样先小增量定接口） | `10–16` | `Models.Events/{Neow,Darv,Orobas,Tezcatara,Tanx,Vakuu}.cs`, `Relics/*.cs` |
 | **Wave 4B** | Track R | 分批补齐剩余事件专属/池外遗物（每波 15–20 件，直至 `316/316` 全部行为注册表归位） | 按需分批 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |

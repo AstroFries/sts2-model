@@ -1,5 +1,5 @@
-/- Glory monster powers. See Models.Powers/{HighVoltage,Rampart,PossessSpeed,PossessStrength}Power.cs. -/
-import Sts2Model.Content.Types
+/- Glory monster powers. -/
+import Sts2Model.Content.Powers.GloryCards
 
 namespace Sts2Model.Content
 
@@ -39,10 +39,75 @@ def possessBehavior (stat : PowerInstance) : HookBehavior :=
         let lost ← ctx.internalData.getDec? (toString c.id)
         return .applyPower c.id stat lost none }
 
+/-- StockPower.cs:17–34 creates a new Axebot, even when the new stock is zero. -/
+private def stockBehavior : HookBehavior :=
+  { shouldStopCombatFromEnding := fun _ => true
+  , afterDeath := fun ctx _ dead prevented _ =>
+      match ctx.ref, dead.monster with
+      | .power owner iid _, some m =>
+          if prevented || owner != dead.id || ctx.amount ≤ 0 then [] else
+          let remaining := ctx.amount.toNat - 1
+          let hp := 70 + 10 * (2 - remaining)
+          let spec : SpawnMonsterSpec :=
+            { modelId := dead.modelId, slotName := m.slotName, initialMoveId := "BOOT_UP_MOVE"
+            , minHpBase := hp, maxHpBase := hp, minHpAsc := hp + 10, maxHpAsc := hp + 10 }
+          let power := if remaining == 0 then none else
+            some (mkGenPower "STOCK_POWER" .buff .counter .none false, remaining)
+          [.spawnRolled spec (Dec.ofScaled 12 1) power, .removePower owner iid]
+      | _, _ => [] }
+
+def adaptableBehavior : HookBehavior :=
+  { shouldStopCombatFromEnding := fun _ => true
+  , shouldCreatureBeRemovedFromCombatAfterDeath := fun ctx c => ctx.ownerId != some c.id
+  , shouldPowerBeRemovedOnDeath := fun _ _ => false
+  , shouldAllowHitting := fun ctx c =>
+      !(ctx.ownerId == some c.id && ctx.internalData.getBoolD InternalKey.adaptableReviving)
+  , afterDeath := fun ctx _ dead prevented _ =>
+      match ctx.ref with
+      | .power owner iid _ =>
+          if !prevented && owner == dead.id && dead.modelId == ModelId.mkMonster "TEST_SUBJECT" then
+            [.updatePowerData owner iid [(InternalKey.adaptableReviving, some (.bool true))],
+             .setMonsterMove owner "RESPAWN_MOVE"]
+          else []
+      | _ => [] }
+
+/-- Nemesis alternates on participation, independently of any other source of Intangible. -/
+private def nemesisBehavior : HookBehavior :=
+  { afterSideTurnEnd := fun ctx cs _ participants =>
+      match ctx.ref with
+      | .power owner iid _ =>
+          if !participants.contains owner then [] else
+          let enable := !ctx.internalData.getBoolD InternalKey.nemesisIntangible
+          let mid := ModelId.mkPower "INTANGIBLE_POWER"
+          .updatePowerData owner iid [(InternalKey.nemesisIntangible, some (.bool enable))] ::
+            (if enable then [.applyPowerById owner mid 1] else
+              match (cs.findCreature owner).bind (·.getPower mid) with
+              | some p => [.removePower owner p.instanceId]
+              | none => [])
+      | _ => [] }
+
+def paperCutsBehavior : HookBehavior :=
+  { afterDamageGiven := fun ctx cs result dealer _ =>
+      if dealer.isSome && dealer == ctx.ownerId && result.props.isPoweredAttack &&
+          result.unblockedDamage > 0 && (cs.findCreature result.receiverId).any Creature.isPlayer then
+        some (.loseMaxHp ctx.amount.toNat)
+      else none }
+
+private def soarBehavior : HookBehavior :=
+  { modifyDamageMultiplicative := fun ctx target _ props _ _ =>
+      if target.any (fun t => ctx.ownerId == some t.id) && props.isPoweredAttack then
+        Dec.ofScaled 5 1
+      else Dec.one }
+
 def gloryPowerEntries : List (String × (CombatState → HookBehavior)) :=
-  [ ("HIGH_VOLTAGE_POWER", fun _ => highVoltageBehavior)
+  [ ("ADAPTABLE_POWER", fun _ => adaptableBehavior)
+  , ("HIGH_VOLTAGE_POWER", fun _ => highVoltageBehavior)
+  , ("NEMESIS_POWER", fun _ => nemesisBehavior)
+  , ("PAPER_CUTS_POWER", fun _ => paperCutsBehavior)
   , ("POSSESS_SPEED_POWER", fun _ => possessBehavior (mkDexterityPower 1))
   , ("POSSESS_STRENGTH_POWER", fun _ => possessBehavior (mkStrengthPower 1))
-  , ("RAMPART_POWER", fun _ => rampartBehavior) ]
+  , ("RAMPART_POWER", fun _ => rampartBehavior)
+  , ("SOAR_POWER", fun _ => soarBehavior)
+  , ("STOCK_POWER", fun _ => stockBehavior) ] ++ gloryCardPowerEntries
 
 end Sts2Model.Content

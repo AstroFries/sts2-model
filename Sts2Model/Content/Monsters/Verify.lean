@@ -1,5 +1,5 @@
 /-
-  Kernel-verified Monster catalog & blueprint well-formedness proofs (99 monsters).
+  Kernel-verified Monster catalog & blueprint well-formedness proofs (109 monsters).
 -/
 import Sts2Model.Core.SortedList
 import Sts2Model.Content.Monsters.Act1
@@ -25,7 +25,7 @@ private theorem genericMonsters_sorted : isStrictlySorted (genericMonsterDefs.ma
 
 private theorem underdocksMonsters_sorted : isStrictlySorted (underdocksMonsterDefs.map (·.id)) = true := by decide
 
-theorem allMonsterDefs_length : allMonsterDefs.length = 99 := by decide
+theorem allMonsterDefs_length : allMonsterDefs.length = 109 := by decide
 
 theorem allMonsterDefs_nodup : (allMonsterDefs.map (·.id)).Nodup := by
   have h := nodup_flatten_of_sortedDisjoint (monsterGroups.map (fun g => g.map (·.id)))
@@ -155,16 +155,19 @@ theorem allUnderdocksMonsters_modeled :
     underdocksRosterIds.length = 22 ∧ isStrictlySorted underdocksRosterIds = true ∧
     underdocksRosterIds.all (fun id => allMonsterDefs.any (·.id == id)) = true := by decide
 
-/-- First Glory cohort, including the two shared constructs and Fabricator's four bots. -/
-def gloryWave3C1RosterIds : List String :=
-  [ "AEONGLASS", "CUBEX_CONSTRUCT", "DEVOTED_SCULPTOR", "FABRICATOR", "FROG_KNIGHT"
-  , "GUARDBOT", "LIVING_SHIELD", "MECHA_KNIGHT", "NOISEBOT", "PUNCH_CONSTRUCT"
-  , "SLIMED_BERSERKER", "SOUL_NEXUS", "STABBOT", "THE_FORGOTTEN", "THE_LOST"
+/-- Glory.cs:69–91 and FabricatorNormal.cs:19–43, including the two shared constructs. -/
+def gloryRosterIds : List String :=
+  [ "AEONGLASS", "AXEBOT", "CUBEX_CONSTRUCT", "DEVOTED_SCULPTOR", "FABRICATOR"
+  , "FLAIL_KNIGHT", "FROG_KNIGHT", "GLOBE_HEAD", "GUARDBOT", "LIVING_SHIELD"
+  , "MAGI_KNIGHT", "MECHA_KNIGHT", "NOISEBOT", "OWL_MAGISTRATE", "PUNCH_CONSTRUCT"
+  , "QUEEN", "SCROLL_OF_BITING", "SLIMED_BERSERKER", "SOUL_NEXUS", "SPECTRAL_KNIGHT"
+  , "STABBOT", "TEST_SUBJECT", "THE_FORGOTTEN", "THE_LOST", "TORCH_HEAD_AMALGAM"
   , "TURRET_OPERATOR", "ZAPBOT" ]
 
-theorem allGloryWave3C1Monsters_modeled :
-    act3MonsterDefs.length = 15 ∧ gloryWave3C1RosterIds.length = 17 ∧
-    isStrictlySorted gloryWave3C1RosterIds = true ∧
-    gloryWave3C1RosterIds.all (fun id => allMonsterDefs.any (·.id == id)) = true := by decide
+theorem allGloryMonsters_modeled :
+    gloryRosterIds.length = 27 ∧ isStrictlySorted gloryRosterIds = true ∧
+    gloryRosterIds.all (fun id => allMonsterDefs.any (·.id == id)) = true ∧
+    act3MonsterDefs.map (·.id) =
+      gloryRosterIds.filter (fun id => id != "CUBEX_CONSTRUCT" && id != "PUNCH_CONSTRUCT") := by decide
 
 end Sts2Model.Content

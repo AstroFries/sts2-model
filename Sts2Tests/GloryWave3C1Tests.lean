@@ -1,5 +1,5 @@
 /- Glory Wave 3C-1 behavior through headless card play, intent, and enemy turns. -/
-import Sts2Model
+import Sts2Tests.Fixtures.GloryFixture
 
 namespace Sts2Tests.GloryWave3C1Tests
 
@@ -11,47 +11,7 @@ open Sts2Model.Combat
 open Sts2Model.Content
 open Sts2Model.Replay
 
-private def enemy (id : CreatureId) (entry : String) (hp : Nat)
-    (move : String := "") (slot : String := "") : Creature :=
-  let mid := ModelId.mkMonster entry
-  { id, modelId := mid, side := .enemy, currentHp := hp, maxHp := hp
-  , monster := some { modelId := mid, currentMoveId := move, slotName := slot } }
-
-private def combat (enemies : List Creature) (asc : Nat := 0) (seed : UInt64 := 0)
-    (multiplayer : Bool := false) : CombatState :=
-  let model := ModelId.mkCharacter "IRONCLAD"
-  let ids := if multiplayer then [1, 2] else [1]
-  runMonsterRoomEntry vanillaEffectEnv
-    { ascensionLevel := asc, enemies, monsterAiRng := some (Rng.ofSeed seed)
-    , nicheRng := some (Rng.ofSeed 13), shuffleRng := some (Rng.ofSeed 27)
-    , allies := ids.map fun pid =>
-        { id := 100 + pid, modelId := model, side := .player, playerId := some pid
-        , currentHp := 400, maxHp := 400 }
-    , players := ids.map fun pid =>
-        let draw := (List.range 45).filterMap fun i => instantiateCard "STRIKE_IRONCLAD" pid (50 * pid + i)
-        { playerId := pid, creatureId := 100 + pid, characterId := model,
-          combatState := some { phase := .play, energy := 3, piles := { draw } } } }
-
-private def turn (cs : CombatState) : Option CombatState :=
-  (execEnemyTurnHeadless vanillaEffectEnv cs).toOption.map Prod.fst
-
-private def hp (cs : CombatState) (value : Nat) : Bool :=
-  (cs.findCreature 101).any (·.currentHp == value)
-
-private def power (cs : CombatState) (id : CreatureId) (entry : String) (amount : Int) : Bool :=
-  (cs.findCreature id).any fun c => c.getPowerAmount (ModelId.mkPower entry) == amount
-
-private def moveIs (cs : CombatState) (id : CreatureId) (move : String) : Bool :=
-  ((cs.findCreature id).bind (·.monster)).any (·.currentMoveId == move)
-
-private def piles (cs : CombatState) : Option PlayerPiles :=
-  ((cs.findPlayer 1).bind (·.combatState)).map (·.piles)
-
-private def hit (cs : CombatState) (amount : Nat) (target : CreatureId := 200) : CombatState :=
-  (damage cs (vanillaBehaviorRegistry cs) [target] (Dec.ofNat amount) DamageProps.nonCardUnpowered (some 101)).1
-
-private def intent (cs : CombatState) (move : String) : Bool :=
-  ((cs.findCreature 200).bind (·.monster)).any (·.nextMoveId == move)
+open Sts2Tests.Fixtures.GloryFixture
 
 private def fabricator := enemy 200 "FABRICATOR" 155 "" "fabricator"
 

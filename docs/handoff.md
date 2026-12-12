@@ -7,7 +7,9 @@
 
 ---
 
-## 1. 当前进度快照（Verified Baseline）
+## 1. Wave 2C 验收基线
+
+Wave 3 的逐幕覆盖见下方 Track A；接力从 **Wave 3C-3** 开始。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -43,13 +45,13 @@
 
 ## 2. 接力工作拆解（Tracks A–E）
 
-### Track A — 补齐后续幕怪物与遭遇（剩余 75/122；Act 1A Overgrowth 29/29 怪物 + 22/22 遭遇与药水 68/68 均已完成 100%）
+### Track A — 补齐第三幕遭遇与幕抽签
 - **药水（68/68 已完成 100%）**：[Common.lean](../Sts2Model/Content/Potions/Common.lean)（50）与 [Character.lean](../Sts2Model/Content/Potions/Character.lean)（18）已全量覆盖并经 [Potions/Verify.lean](../Sts2Model/Content/Potions/Verify.lean) 纯内核 `Nodup` 核证；`FAIRY_IN_A_BOTTLE` 钩子位于 [Potions/Hooks.lean](../Sts2Model/Content/Potions/Hooks.lean)。
 - **四幕进度与防冲突并行拆解**：
   - **Act 1A `Overgrowth`**：`29/29` 怪物（[Act1.lean](../Sts2Model/Content/Monsters/Act1.lean)）与 `22/22` 遭遇及 `overgrowthActSpec` 抽签（[Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean)）已 **100% 完成**。
-  - **Act 1B `Underdocks`**（`20` 遭遇）：[Act1.lean](../Sts2Model/Content/Monsters/Act1.lean) 已含 `CALCIFIED_CULTIST` / `DAMP_CULTIST` / `FAT_GREMLIN` / `SEAPUNK` 4 只相关怪物；建议新建 `Monsters/Underdocks.lean` 与 `Encounters/Underdocks.lean` 按 Wave 3A-1..3 推进，避免修改 Overgrowth 区域。
-  - **Act 2 `Hive`**（`20` 遭遇）：[Act2.lean](../Sts2Model/Content/Monsters/Act2.lean) 已含 `BOWLBUG_EGG` / `BOWLBUG_NECTAR` / `THE_INSATIABLE` / `TUNNELER` 4 只怪物；后续 `KnowledgeDemon` 遭遇同步解锁 `Tokens.lean` 5 张状态牌。
-  - **Act 3 `Glory`**（`18` 遭遇）：[Act3.lean](../Sts2Model/Content/Monsters/Act3.lean) 已含 `AEONGLASS` / `DEVOTED_SCULPTOR` / `TURRET_OPERATOR` 3 只怪物。
+  - **Act 1B `Underdocks`**：22 只怪物与 [20 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Underdocks.lean) 已覆盖。
+  - **Act 2 `Hive`**：26 只怪物与 [20 个遭遇及幕抽签](../Sts2Model/Content/Encounters/Hive.lean) 已覆盖，Knowledge Demon 的 5 张选择牌已接入。
+  - **Act 3 `Glory`**：`allGloryMonsters_modeled` 已核对 27 只怪物。[Act3.lean](../Sts2Model/Content/Monsters/Act3.lean) 定义其中 25 只，另两只构装体跨幕共用。**下一步 Wave 3C-3**：按 `Acts/Glory.cs:69–91` 装配 18 个遭遇和 `gloryActSpec`，复用 `gloryRosterIds` 校验名单。注意 Scroll of Biting 的开场索引、Axebot 的 `front` 槽和 Queen 的随从。
   - 完整多 Agent 并行认领表、文件所有权矩阵与 Codex / GPT 任务卡派发模板见 [collaboration.md](./collaboration.md)。
 
 ### Track B — 补齐剩余事件/古神遗物（316 中已注册 151 战斗钩子 + 69 局外 `runRelicEntries`，48/48 职业遗物 100%，118/118 共享池 100%）与能力（304 中已实现 161）
@@ -62,14 +64,9 @@
 - 6 个角色的**战斗内生成池**（[CombatPools.lean](../Sts2Model/Content/CombatPools.lean)）与**局外角色模板 / 解锁 / 遗物袋 / 商店报价池**（[Ironclad.lean](../Sts2Model/Content/Characters/Ironclad.lean)、[Silent.lean](../Sts2Model/Content/Characters/Silent.lean)、[Defect.lean](../Sts2Model/Content/Characters/Defect.lean)、[Necrobinder.lean](../Sts2Model/Content/Characters/Necrobinder.lean)、[Regent.lean](../Sts2Model/Content/Characters/Regent.lean)、[Fool.lean](../Sts2Model/Content/Characters/Fool.lean)，经 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 内核核证）已全部 100% 就绪。
 - 后续扩展更多古神（Neow、Orobas 等）与事件（Events）时，按 [Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean) 的 `AncientSpec` 模式继续外置到 `Sts2Model/Content/Encounters/`，切勿写进 `Sts2Model/Run/`。
 
-### Track D — 最后 10 张严格边界卡牌（`707 → 717`）
-目前仅剩 10 张故意保留 `onPlay := none` 的卡牌，严禁在未建模对应子系统时将其伪标为 `inheritsEmptyOnPlay := true`：
-1. **5 张局外/任务特殊牌（[Cards/Special.lean](../Sts2Model/Content/Cards/Special.lean)）**：
-   - `BYRDONIS_EGG`、`DOWSING`、`GUILTY`、`LANTERN_KEY`、`SPOILS_MAP`
-   - 依赖尚未建模的 Quest / 孵蛋 / 事件遗物外围规则。
-2. **5 张 Knowledge Demon 专属状态牌（[Cards/Tokens.lean](../Sts2Model/Content/Cards/Tokens.lean)）**：
-   - `AMNESIA`、`DISINTEGRATION`、`MIND_ROT`、`SLOTH`、`WASTE_AWAY`
-   - 依赖 Knowledge Demon 遭遇及对应专属交互子系统；需配合 Track A 先完成对应怪物/能力逻辑后再统一接线。
+### Track D — 最后 5 张任务牌（`712 → 717`）
+
+[Cards/Special.lean](../Sts2Model/Content/Cards/Special.lean) 中 `BYRDONIS_EGG`、`DOWSING`、`GUILTY`、`LANTERN_KEY`、`SPOILS_MAP` 依赖 Quest、孵蛋或事件遗物规则。未建模前保留 `onPlay := none`，不得改为 `inheritsEmptyOnPlay := true`。Knowledge Demon 的五张状态牌已在 Wave 3B-3 接入。
 
 ### Track E — 形式化证明补充与游戏版本追赶
 - **证明补充**：为新增引擎原语、状态转换不变量或队列/回放约束在 `Sts2Proofs/` 补齐定理，并用 `#print axioms` 核验仅依赖标准公理。
