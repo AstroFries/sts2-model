@@ -55,6 +55,7 @@ import Sts2Model.Content.Powers.Temporary
 import Sts2Model.Content.Powers.Hive
 import Sts2Model.Content.Powers.Underdocks
 import Sts2Model.Content.Powers.Glory
+import Sts2Model.Content.Powers.GloryCards
 import Sts2Model.Content.Monsters.Underdocks
 import Sts2Model.Content.Relics.Opening
 import Sts2Model.Content.Relics.Combat

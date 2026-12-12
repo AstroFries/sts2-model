@@ -1,5 +1,5 @@
 /-
-  Unified Act3 monster definitions (15 monsters).
+  Unified Act3 monster definitions (25 monsters, plus two shared constructs).
 -/
 import Sts2Model.Content.Types
 
@@ -68,6 +68,66 @@ private def spawnBot (pool : List SpawnMonsterSpec) : EffectM Unit := do
     EffectM.withCtx (fun child => { child with powerApplier := some ctx.actorCid })
       (EffectM.applyPower .self (mkMinionPower 0) Dec.one)) false (some gloryScale)
 
+private def bootUp : EffectM Unit := do
+  let remaining ← EffectM.getActorPowerAmount (ModelId.mkPower "STOCK_POWER")
+  EffectM.gainBlockAsc .self { threshold := 9, baseVal := 10, ascVal := 15 }
+  let gain ← EffectM.evalAscensionVal { threshold := 9, baseVal := 3, ascVal := 4 }
+  EffectM.applyPower .self (mkStrengthPower 0) (gain.mul (Dec.ofInt (2 - remaining)))
+
+/-- TestSubject.cs:263–285,342–349. Unlike a replacement, revival does not roll HP.
+    Escalation stores the number of completed revivals, not the turn number. -/
+private def respawnSubject : EffectM Unit := do
+  let ctx ← EffectM.getCtx
+  let cs ← EffectM.getCombat
+  let phase := (← EffectM.getActorEscalation) + 1
+  let hp ← match phase with
+    | 1 => pure (if cs.ascensionLevel ≥ 8 then 212 else 200)
+    | 2 => pure (if cs.ascensionLevel ≥ 8 then 313 else 300)
+    | _ => EffectM.fail s!"invalid Test Subject revival {phase}"
+  let scaled := if cs.players.length > 1 then
+      (Dec.ofNat (hp * cs.players.length)).mul (Dec.ofScaled 13 1) else Dec.ofNat hp
+  let adaptable := ModelId.mkPower "ADAPTABLE_POWER"
+  EffectM.patchActorPowerData adaptable [(InternalKey.adaptableReviving, none)]
+  EffectM.modifyCombat fun s =>
+    let next := s.updateCreature ctx.actorCid fun c =>
+      { c with monster := c.monster.map fun m =>
+        { m with escalation := phase, shouldDisappearFromDoom := phase ≥ 2 } }
+    let resized := Sts2Model.Command.setMaxHp next ctx.actorCid scaled
+    Sts2Model.Command.healWithHooks resized (ctx.behaviorReg resized) ctx.actorCid scaled
+  if phase == 1 then
+    EffectM.applyPower .self (mkGenPower "PAINFUL_STABS_POWER" .buff .counter .none false) Dec.one
+  else
+    EffectM.applyPower .self (mkGenPower "NEMESIS_POWER" .buff .single .none false) Dec.one
+    EffectM.removePower .self adaptable
+    EffectM.removePower .self (ModelId.mkPower "PAINFUL_STABS_POWER")
+
+/-- MagiKnight.cs:78–96: an existing DampenPower only gains a caster; it is not reapplied. -/
+private def dampen : EffectM Unit := do
+  let caster := (← EffectM.getCtx).actorCid
+  let key := InternalKey.dampenCasters
+  for c in (← EffectM.getCombat).allies do
+    if c.isPlayer then
+      match c.getPower (ModelId.mkPower "DAMPEN_POWER") with
+      | some p =>
+          let casters := p.internalData.getNatListD key
+          if !casters.contains caster then
+            EffectM.modifyCombat fun cs => cs.patchPowerData c.id p.instanceId
+              [(key, some (.natList (caster :: casters)))]
+      | none =>
+          EffectM.applyPower (.creature c.id)
+            { (mkGenPower "DAMPEN_POWER" .debuff .none .none false) with
+              internalData := InternalData.empty.setNatList key [caster] }
+            Dec.one
+
+private def multiClaw : EffectM Unit := do
+  let actor := (← EffectM.getCtx).actorCid
+  let some m := ((← EffectM.getCombat).findCreature actor).bind (·.monster)
+    | EffectM.fail "missing Multi Claw actor"
+  let hits := (if ← EffectM.isDreadMode then 4 else 3) + m.movesPerformed
+  EffectM.attackAsc .allAllies { threshold := 9, baseVal := 10, ascVal := 11 } hits
+  EffectM.modifyCombat fun cs => cs.updateCreature actor fun c =>
+    { c with monster := c.monster.map fun info => { info with movesPerformed := info.movesPerformed + 1 } }
+
 def act3MonsterDefs : List MonsterDef := [
   { id := "AEONGLASS"
   , initialStateId := "EBB_MOVE"
@@ -89,6 +149,20 @@ def act3MonsterDefs : List MonsterDef := [
   , afterAddedToRoom := (do
         EffectM.applyLinkedPowerToOpponents { (mkGenPower "WITHERING_PRESENCE_POWER" .buff .counter .instanced false) with internalData := InternalData.empty.setOptNat InternalKey.playsUntilTrigger (some 6) } (Dec.ofNat 6) true
         EffectM.applyPower .self (mkGenPower "ARTIFACT_POWER" .buff .counter .none false) (Dec.ofNat 3)) },
+  { id := "AXEBOT"
+  , initialStateId := "HAMMER_UPPERCUT_MOVE"
+  , nodes := [
+      { id := "BOOT_UP_MOVE", followUpId := "HAMMER_UPPERCUT_MOVE" },
+      { id := "HAMMER_UPPERCUT_MOVE", followUpId := "ONE_TWO_MOVE" },
+      { id := "ONE_TWO_MOVE", followUpId := "HAMMER_UPPERCUT_MOVE" } ]
+  , moves := [
+      { moveId := "BOOT_UP_MOVE", effect := bootUp },
+      strike "HAMMER_UPPERCUT_MOVE" 14 18 1 (do
+        applyToPlayers (mkWeakPower 2) 2
+        applyToPlayers (mkFrailPower 2) 2),
+      strike "ONE_TWO_MOVE" 10 11 2 ]
+  , afterAddedToRoom := do
+      applyUnattributed (← EffectM.getCtx).actorCid (mkGenPower "STOCK_POWER" .buff .counter .none false) 2 },
   { id := "DEVOTED_SCULPTOR"
   , initialStateId := "FORBIDDEN_INCANTATION_MOVE"
   , nodes := [
@@ -113,6 +187,19 @@ def act3MonsterDefs : List MonsterDef := [
           spawnBot aggroSpawns },
       strike "FABRICATING_STRIKE_MOVE" 18 21 1 (spawnBot aggroSpawns),
       strike "DISINTEGRATE_MOVE" 11 13 ] },
+  { id := "FLAIL_KNIGHT"
+  , initialStateId := "RAM_MOVE"
+  , nodes := [
+      { id := "WAR_CHANT", followUpId := "RAND" },
+      { id := "FLAIL_MOVE", followUpId := "RAND" },
+      { id := "RAM_MOVE", followUpId := "RAND" },
+      { id := "RAND", dynamicBranches := [
+          uniform "WAR_CHANT" .cannotRepeat, uniform "FLAIL_MOVE" (.canRepeatXTimes 2),
+          uniform "RAM_MOVE" (.canRepeatXTimes 2) ] } ]
+  , moves := [
+      { moveId := "WAR_CHANT", effect := EffectM.applyPower .self (mkStrengthPower 3) (Dec.ofNat 3) },
+      strike "FLAIL_MOVE" 9 10 2,
+      strike "RAM_MOVE" 15 17 ] },
   { id := "FROG_KNIGHT"
   , initialStateId := "TONGUE_LASH", preRollMoves := true
   , nodes := [
@@ -132,6 +219,20 @@ def act3MonsterDefs : List MonsterDef := [
           EffectM.incrementActorEscalation
           EffectM.attackAsc .allAllies { threshold := 9, baseVal := 35, ascVal := 40 } } ]
   , afterAddedToRoom := EffectM.applyPowerAsc .self (mkPlatingPower 15) { threshold := 8, baseVal := 15, ascVal := 19 } },
+  { id := "GLOBE_HEAD"
+  , initialStateId := "SHOCKING_SLAP"
+  , nodes := [
+      { id := "SHOCKING_SLAP", followUpId := "THUNDER_STRIKE" },
+      { id := "THUNDER_STRIKE", followUpId := "GALVANIC_BURST" },
+      { id := "GALVANIC_BURST", followUpId := "SHOCKING_SLAP" } ]
+  , moves := [
+      strike "SHOCKING_SLAP" 13 14 1 (applyToPlayers (mkFrailPower 2) 2),
+      strike "THUNDER_STRIKE" 6 7 3,
+      { moveId := "GALVANIC_BURST", isAttackIntent := true, effect := do
+          EffectM.attackAsc .allAllies { threshold := 9, baseVal := 16, ascVal := 17 } 1
+          EffectM.applyPower .self (mkStrengthPower 2) (Dec.ofNat 2) } ]
+  , afterAddedToRoom := EffectM.applyPowerAsc .self
+      (mkGenPower "GALVANIC_POWER" .buff .counter .none false) { threshold := 9, baseVal := 6, ascVal := 8 } },
   { id := "GUARDBOT"
   , initialStateId := "GUARD_MOVE"
   , nodes := [{ id := "GUARD_MOVE", followUpId := "GUARD_MOVE" }]
@@ -152,6 +253,22 @@ def act3MonsterDefs : List MonsterDef := [
       let n := (← EffectM.getCombat).players.length
       let amount := if n > 1 then (Dec.ofNat (25 * n)).mul gloryScale else Dec.ofNat 25
       EffectM.applyPower .self (mkGenPower "RAMPART_POWER" .buff .counter .none false) amount },
+  { id := "MAGI_KNIGHT"
+  , initialStateId := "POWER_SHIELD_MOVE"
+  , nodes := [
+      { id := "POWER_SHIELD_MOVE", followUpId := "DAMPEN_MOVE" },
+      { id := "DAMPEN_MOVE", followUpId := "RAM_MOVE" },
+      { id := "RAM_MOVE", followUpId := "PREP_MOVE" },
+      { id := "PREP_MOVE", followUpId := "MAGIC_BOMB" },
+      { id := "MAGIC_BOMB", followUpId := "RAM_MOVE" } ]
+  , moves := [
+      strike "POWER_SHIELD_MOVE" 6 7 1 (EffectM.gainBlockAsc .self
+        { threshold := 8, baseVal := 5, ascVal := 9 } BlockProps.monsterMove),
+      { moveId := "DAMPEN_MOVE", effect := dampen },
+      strike "RAM_MOVE" 10 11,
+      { moveId := "PREP_MOVE", effect := EffectM.gainBlockAsc .self
+          { threshold := 8, baseVal := 5, ascVal := 9 } BlockProps.monsterMove },
+      strike "MAGIC_BOMB" 35 40 ] },
   { id := "MECHA_KNIGHT"
   , initialStateId := "CHARGE_MOVE"
   , nodes := [
@@ -173,6 +290,76 @@ def act3MonsterDefs : List MonsterDef := [
   , moves := [{ moveId := "NOISE_MOVE", requiresShuffleRng := true
                 effect := EffectM.addGeneratedCardsToPlayers "DAZED"
                   [(.discard, .bottom, .const 1), (.draw, .random, .const 1)] false }] },
+  { id := "OWL_MAGISTRATE"
+  , initialStateId := "MAGISTRATE_SCRUTINY"
+  , nodes := [
+      { id := "MAGISTRATE_SCRUTINY", followUpId := "PECK_ASSAULT" },
+      { id := "PECK_ASSAULT", followUpId := "JUDICIAL_FLIGHT" },
+      { id := "JUDICIAL_FLIGHT", followUpId := "VERDICT" },
+      { id := "VERDICT", followUpId := "MAGISTRATE_SCRUTINY" } ]
+  , moves := [
+      strike "MAGISTRATE_SCRUTINY" 16 17,
+      strike "PECK_ASSAULT" 4 4 6,
+      { moveId := "JUDICIAL_FLIGHT", effect := EffectM.applyPower .self
+          (mkGenPower "SOAR_POWER" .buff .single .none false) Dec.one },
+      strike "VERDICT" 33 36 1 (do
+        applyToPlayers (mkVulnerablePower 4) 4
+        EffectM.removePower .self (ModelId.mkPower "SOAR_POWER")) ] },
+  { id := "QUEEN"
+  , initialStateId := "QUEEN_INIT", preRollMoves := true
+  , nodes := [
+      { id := "QUEEN_INIT", isConditionalBranch := true
+        condBranches := [(.dreadMode, "DREAD_INITIAL_MOVE")], fallbackId := "PUPPET_STRINGS_MOVE" },
+      { id := "PUPPET_STRINGS_MOVE", followUpId := "YOU_ARE_MINE_MOVE" },
+      { id := "DREAD_INITIAL_MOVE", followUpId := "YOURE_MINE_NOW_BRANCH" },
+      { id := "YOU_ARE_MINE_MOVE", followUpId := "YOURE_MINE_NOW_BRANCH" },
+      { id := "YOURE_MINE_NOW_BRANCH", isConditionalBranch := true
+        condBranches := [(.livingTeammatesLe 1, "OFF_WITH_YOUR_HEAD_MOVE")]
+        fallbackId := "BURN_BRIGHT_FOR_ME_MOVE" },
+      { id := "BURN_BRIGHT_FOR_ME_MOVE", followUpId := "BURN_BRIGHT_FOR_ME_BRANCH" },
+      { id := "BURN_BRIGHT_FOR_ME_BRANCH", isConditionalBranch := true
+        condBranches := [(.livingTeammatesLe 1, "OFF_WITH_YOUR_HEAD_MOVE")]
+        fallbackId := "BURN_BRIGHT_FOR_ME_MOVE" },
+      { id := "OFF_WITH_YOUR_HEAD_MOVE", followUpId := "EXECUTION_MOVE" },
+      { id := "EXECUTION_MOVE", followUpId := "ENRAGE_MOVE" },
+      { id := "ENRAGE_MOVE", followUpId := "OFF_WITH_YOUR_HEAD_MOVE" } ]
+  , moves := [
+      { moveId := "PUPPET_STRINGS_MOVE", effect := EffectM.applyPower .allAllies
+          (mkGenPower "CHAINS_OF_BINDING_POWER" .debuff .counter .none false) (Dec.ofNat 3) },
+      { moveId := "YOU_ARE_MINE_MOVE", effect := do
+          applyToPlayers (mkFrailPower 99) 99
+          applyToPlayers (mkWeakPower 99) 99
+          applyToPlayers (mkVulnerablePower 99) 99 },
+      { moveId := "DREAD_INITIAL_MOVE", effect := do
+          EffectM.applyPower .allAllies
+            (mkGenPower "CHAINS_OF_BINDING_POWER" .debuff .counter .none false) (Dec.ofNat 3)
+          applyToPlayers (mkFrailPower 99) 99
+          applyToPlayers (mkWeakPower 99) 99
+          applyToPlayers (mkVulnerablePower 99) 99 },
+      { moveId := "BURN_BRIGHT_FOR_ME_MOVE", effect := do
+          let ctx ← EffectM.getCtx
+          let amount := if ← EffectM.isDreadMode then 2 else 1
+          for mate in (← EffectM.getCombat).enemies do
+            if mate.id != ctx.actorCid then
+              EffectM.applyPower (.creature mate.id) (mkStrengthPower amount) (Dec.ofInt amount)
+          EffectM.gainBlock .self (Dec.ofNat 20) BlockProps.monsterMove },
+      strike "OFF_WITH_YOUR_HEAD_MOVE" 3 4 5,
+      strike "EXECUTION_MOVE" 15 18,
+      { moveId := "ENRAGE_MOVE", effect := EffectM.applyPower .self (mkStrengthPower 2) (Dec.ofNat 2) } ] },
+  { id := "SCROLL_OF_BITING"
+  , initialStateId := "CHOMP"
+  , nodes := [
+      { id := "CHOMP", followUpId := "MORE_TEETH" },
+      { id := "CHEW", followUpId := "rand" },
+      { id := "MORE_TEETH", followUpId := "CHEW" },
+      { id := "rand", dynamicBranches := [
+          uniform "CHOMP" .cannotRepeat, uniform "CHEW" (.canRepeatXTimes 2) ] } ]
+  , moves := [
+      strike "CHOMP" 14 16,
+      strike "CHEW" 5 6 2,
+      { moveId := "MORE_TEETH", effect := EffectM.applyPower .self (mkStrengthPower 2) (Dec.ofNat 2) } ]
+  , afterAddedToRoom := EffectM.applyPower .self
+      (mkGenPower "PAPER_CUTS_POWER" .buff .counter .none false) (Dec.ofNat 2) },
   { id := "SLIMED_BERSERKER"
   , initialStateId := "VOMIT_ICHOR_MOVE"
   , nodes := [
@@ -200,10 +387,50 @@ def act3MonsterDefs : List MonsterDef := [
       strike "DRAIN_LIFE_MOVE" 18 19 1 (do
         applyToPlayers (mkVulnerablePower 2) 2
         applyToPlayers (mkWeakPower 2) 2)] },
+  { id := "SPECTRAL_KNIGHT"
+  , initialStateId := "HEX"
+  , nodes := [
+      { id := "HEX", followUpId := "SOUL_SLASH" },
+      { id := "SOUL_SLASH", followUpId := "RAND" },
+      { id := "SOUL_FLAME", followUpId := "RAND" },
+      { id := "RAND", dynamicBranches := [
+          uniform "SOUL_SLASH" (.canRepeatXTimes 2), uniform "SOUL_FLAME" .cannotRepeat ] } ]
+  , moves := [
+      { moveId := "HEX", effect := EffectM.applyPower .allAllies
+          (mkGenPower "HEX_POWER" .debuff .single .none false) (Dec.ofNat 2) },
+      strike "SOUL_SLASH" 15 17,
+      strike "SOUL_FLAME" 3 4 3 ] },
   { id := "STABBOT"
   , initialStateId := "STAB_MOVE"
   , nodes := [{ id := "STAB_MOVE", followUpId := "STAB_MOVE" }]
   , moves := [strike "STAB_MOVE" 11 12 1 (applyToPlayers (mkFrailPower 1) 1)] },
+  { id := "TEST_SUBJECT"
+  , initialStateId := "BITE_MOVE", shouldDisappearFromDoom := false, preRollMoves := true
+  , nodes := [
+      { id := "BITE_MOVE", followUpId := "SKULL_BASH_MOVE" },
+      { id := "SKULL_BASH_MOVE", followUpId := "BITE_MOVE" },
+      { id := "RESPAWN_MOVE", followUpId := "REVIVE_BRANCH", mustPerformOnce := true },
+      { id := "REVIVE_BRANCH", isConditionalBranch := true
+      , condBranches := [(.escalationLt 2, "MULTI_CLAW_MOVE")], fallbackId := "PHASE3_LACERATE_MOVE" },
+      { id := "MULTI_CLAW_MOVE", followUpId := "MULTI_CLAW_MOVE" },
+      { id := "PHASE3_LACERATE_MOVE", followUpId := "BIG_POUNCE" },
+      { id := "BIG_POUNCE", followUpId := "BURNING_GROWL_MOVE" },
+      { id := "BURNING_GROWL_MOVE", followUpId := "PHASE3_LACERATE_MOVE" } ]
+  , moves := [
+      strike "BITE_MOVE" 20 22,
+      strike "SKULL_BASH_MOVE" 14 16 1 (applyToPlayers (mkVulnerablePower 1) 1),
+      { moveId := "RESPAWN_MOVE", effect := respawnSubject },
+      { moveId := "MULTI_CLAW_MOVE", isAttackIntent := true, effect := multiClaw },
+      strike "PHASE3_LACERATE_MOVE" 10 11 3, strike "BIG_POUNCE" 45 45,
+      { moveId := "BURNING_GROWL_MOVE", effect := do
+          EffectM.addGeneratedCardsToPlayers "BURN" [(.discard, .bottom, { threshold := 9, baseVal := 3, ascVal := 5 })]
+          let gain ← EffectM.evalAscensionVal { threshold := 9, baseVal := 2, ascVal := 3 }
+          EffectM.applyPower .self (mkStrengthPower 0) (if ← EffectM.isDreadMode then gain.add (Dec.ofNat 3) else gain) } ]
+  , afterAddedToRoom := do
+      EffectM.applyPower .self (mkGenPower "ADAPTABLE_POWER" .buff .single .none false) Dec.one
+      let enrage ← EffectM.evalAscensionVal { threshold := 9, baseVal := 2, ascVal := 3 }
+      EffectM.applyPower .self (mkGenPower "ENRAGE_POWER" .buff .counter .none false)
+        (if ← EffectM.isDreadMode then enrage.add Dec.one else enrage) },
   { id := "THE_FORGOTTEN"
   , initialStateId := "MIASMA"
   , nodes := [{ id := "MIASMA", followUpId := "DREAD" }, { id := "DREAD", followUpId := "MIASMA" }]
@@ -227,6 +454,24 @@ def act3MonsterDefs : List MonsterDef := [
           EffectM.applyPower .self (mkStrengthPower 2) (Dec.ofNat 2) },
       strike "EYE_LASERS" 4 5 2 ]
   , afterAddedToRoom := possess "POSSESS_STRENGTH_POWER" },
+  { id := "TORCH_HEAD_AMALGAM"
+  , initialStateId := "STRONG_TACKLE_MOVE", preRollMoves := true
+  , nodes := [
+      { id := "STRONG_TACKLE_MOVE", followUpId := "TACKLE_2_MOVE" },
+      { id := "TACKLE_2_MOVE", followUpId := "BEAM_MOVE" },
+      { id := "BEAM_MOVE", followUpId := "TACKLE_3_MOVE" },
+      { id := "TACKLE_3_MOVE", followUpId := "TACKLE_4_MOVE" },
+      { id := "TACKLE_4_MOVE", followUpId := "BEAM_MOVE" } ]
+  , moves := [
+      { moveId := "STRONG_TACKLE_MOVE", isAttackIntent := true, effect := do
+          let dread ← EffectM.isDreadMode
+          EffectM.attackAsc .allAllies
+            { threshold := 9, baseVal := if dread then 31 else 26, ascVal := if dread then 37 else 32 } 1 },
+      strike "TACKLE_2_MOVE" 18 22,
+      strike "BEAM_MOVE" 8 8 3,
+      strike "TACKLE_3_MOVE" 14 16,
+      strike "TACKLE_4_MOVE" 14 16 ]
+  , afterAddedToRoom := EffectM.applyPower .self mkMinionPower Dec.one },
   { id := "TURRET_OPERATOR"
   , initialStateId := "UNLOAD_MOVE"
   , nodes := [

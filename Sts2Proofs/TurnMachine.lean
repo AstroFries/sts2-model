@@ -869,10 +869,28 @@ theorem beatingRemnant_caps_each_hp_loss (cs : CombatState) (ctx : ListenerCtx) 
     Dec.min amount (Dec.sub (Dec.ofNat 20) (Dec.ofNat ctx.amount.toNat)) else amount) ≤ _
   simp [active, owner, Dec.min_le_right]
 
+theorem loseMaxHpAfterHit_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
+    (tid : CreatureId) (amount : Nat) (subs : List (ModId × ModelId))
+    (afterHpLost : CombatState → CreatureId → Nat → CombatState)
+    (h : ∀ s receiver lost, playerOrbCapacities (afterHpLost s receiver lost) = playerOrbCapacities s) :
+    playerOrbCapacities (loseMaxHpAfterHit cs reg tid amount subs afterHpLost) = playerOrbCapacities cs := by
+  unfold loseMaxHpAfterHit
+  cases cs.findCreature tid with
+  | none => rfl
+  | some target =>
+      dsimp only
+      split
+      · rfl
+      · change playerOrbCapacities (List.foldl _ _ _) = _
+        rw [foldl_preserves_orbCapacities _ (fun _ _ => h _ _ _)]
+        exact resolveDamageHit_preserves_orbCapacities _ _ _ _ _ _ _ _ _ _ (fun _ _ _ => rfl)
+
 theorem dispatchDamageGiven_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
     (result : DamageResult) (dealer : Option CreatureId) (source : Option CardInstance)
-    (subs : List (ModId × ModelId)) :
-    playerOrbCapacities (dispatchDamageGiven cs reg result dealer source subs) = playerOrbCapacities cs := by
+    (subs : List (ModId × ModelId)) (afterHpLost : CombatState → CreatureId → Nat → CombatState)
+    (h : ∀ s receiver lost, playerOrbCapacities (afterHpLost s receiver lost) = playerOrbCapacities s) :
+    playerOrbCapacities (dispatchDamageGiven cs reg result dealer source subs afterHpLost) =
+      playerOrbCapacities cs := by
   unfold dispatchDamageGiven runSnapshotHooks
   generalize snapshotCombatListeners cs subs = refs
   induction refs generalizing cs with
@@ -885,6 +903,7 @@ theorem dispatchDamageGiven_preserves_orbCapacities (cs : CombatState) (reg : Be
         | none => rfl
         | some effect =>
           cases effect with
+          | loseMaxHp => exact loseMaxHpAfterHit_preserves_orbCapacities _ _ _ _ _ _ h
           | summonExistingPet pet amount =>
             cases found : cs.findCreature pet with
             | none => simp [found]
@@ -1001,6 +1020,8 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
               | .setMaxAndCurrentHp tid amount =>
                   s.updateCreature tid (·.setMaxAndCurrentHpInternal (Dec.ofNat amount))
               | .returnGold pid amount => s.recordReturnedGold pid amount
+              | .spawnRolled spec factor power =>
+                  spawnRolled s reg spec factor power subs
               | .spawnPair first second powers applier factor =>
                   spawnPair s reg first second powers applier factor subs
               | .spawnMonsters side specs =>
@@ -1014,7 +1035,7 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
               | .gainBlock tid amt props =>
                   (gainBlock s reg tid amt props none subs).1
               | .removePower oid instId =>
-                  removePower s oid instId
+                  removePowerWithHooks s reg oid instId
               | .updatePowerData oid instId patches =>
                   s.patchPowerData oid instId patches
               | .setMonsterMove oid moveId followUp =>
@@ -1055,6 +1076,17 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
                   exact enterMonsterReviveState_preserves_orbCapacities _ _ _ _ _
               | returnGold => rfl
               | setMaxAndCurrentHp => rfl
+              | spawnRolled spec factor power =>
+                  dsimp only
+                  unfold spawnRolled
+                  split
+                  · rfl
+                  · split
+                    · rfl
+                    · split
+                      · exact spawnEncounterMonsters_preserves_orbCapacities _ _ _
+                      · rw [applyPower_preserves_orbCapacities, spawnEncounterMonsters_preserves_orbCapacities]
+                        rfl
               | spawnPair first second powers applier factor =>
                   dsimp only
                   unfold spawnPair
@@ -1076,7 +1108,7 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
                   apply orbCapacities_of_players
                   exact gainBlock_preserves_players _ _ _ _ _ _ _
               | removePower oid instId =>
-                  exact removePower_preserves_orbCapacities _ _ _
+                  exact removePowerWithHooks_preserves_orbCapacities _ _ _ _
               | updatePowerData oid instId patches =>
                   exact patchPowerData_preserves_orbCapacities _ _ _ _
               | setMonsterMove oid moveId followUp =>
@@ -1203,7 +1235,7 @@ private theorem settleDamageResults_preserves_orbCapacities (hit : CombatState �
   apply foldl_preserves_orbCapacities
   intro s r
   rw [dispatchDamageReceived_preserves_orbCapacities _ _ _ _ _ _ _ hDmg,
-    dispatchDamageGiven_preserves_orbCapacities, h]
+    dispatchDamageGiven_preserves_orbCapacities _ _ _ _ _ _ _ h, h]
   split
   · exact dispatchBlockBroken_preserves_orbCapacities _ _ _ _ _
   · rfl
@@ -2324,5 +2356,20 @@ theorem setMonsterMoveImmediate_sets_move_and_preserves_orbCapacities (cs : Comb
     · simp [hId]
     · simp [hId, hMon]
   · exact setMonsterMoveImmediate_preserves_orbCapacities cs oid moveId followUp
+
+/-- A blocked or unpowered hit never costs maximum HP, even if the dealer owns Paper Cuts. -/
+theorem paperCuts_requires_powered_hp_loss (ctx : ListenerCtx) (cs : CombatState)
+    (r : DamageResult) (dealer : Option CreatureId) (card : Option CardInstance)
+    (h : r.props.isPoweredAttack = false ∨ r.unblockedDamage = 0) :
+    paperCutsBehavior.afterDamageGiven ctx cs r dealer card = none := by
+  rcases h with h | h <;> simp [paperCutsBehavior, h]
+
+/-- Adaptable retains only its owner, and only the pending respawn makes it untargetable. -/
+theorem adaptable_retention_and_hitting (ctx : ListenerCtx) (c : Creature) :
+    (adaptableBehavior.shouldCreatureBeRemovedFromCombatAfterDeath ctx c = false ↔
+      ctx.ownerId = some c.id) ∧
+    (adaptableBehavior.shouldAllowHitting ctx c = false ↔
+      ctx.ownerId = some c.id ∧ ctx.internalData.getBoolD InternalKey.adaptableReviving = true) := by
+  simp [adaptableBehavior]
 
 end Sts2Proofs

@@ -283,6 +283,7 @@ def decodeCreature (w : WireCreature) : Except String Creature := do
         slotName := w.monsterSlotName
         intendsToAttack := w.monsterIntendsToAttack
         spawnedThisTurn := w.monsterSpawnedThisTurn
+        shouldDisappearFromDoom := w.monsterShouldDisappearFromDoom
         escalation := w.monsterEscalation.getD 0 }
   .ok { id := w.id
       , modelId := mid
@@ -446,6 +447,7 @@ def decodeCombatSnapshot (w : WireCombatSnapshot) (fallbackAsc : Nat := 0) : Exc
       , isEnding := w.isEnding
       , nextInstanceId := w.nextInstanceId
       , ascensionLevel := w.ascensionLevel.getD fallbackAsc
+      , isDread := w.isDread
       , historyComplete := w.historyStartsAtCombatStart
       , historyLoadedDuringTurns := if w.historyStartsAtCombatStart then [] else
           pl.filterMap (fun p => p.combatState.map fun pcs => (p.playerId, pcs.turnNumber))

@@ -139,6 +139,8 @@ Regent 风格的费星双资源攻击牌 `modStarStrikeCardId`（由 `mkModStarS
 
 `vanillaEffectEnv` 是唯一默认原版卡牌环境；`EffectEnv.cardEffect` 返回 `none` 表示没有程序，`some []` 才表示已确认的空行为。增加牌面时选择生成或手写，不为同一 ID 注册两份 `OnPlay`。缺行为的出牌不会扣费，回放停在首个出错事件。只做近似探索时，可显式传入 `exploratoryVanillaEffectEnv` 或使用 `--inspect FILE --approximate`；该选项不能和 `--verify` 同用。外部 Trace 仍是 `schemaVersion = 1`。
 
+从第三幕战斗中途恢复时，战斗快照的 `isDread` 控制 Queen 开场与 Test Subject 连击，和 `ascensionLevel` 独立。Test Subject 在第二形态用 `monsterEscalation` 表示已复活次数、`monsterMovesPerformed` 表示已用过的 Multi Claw 次数；前两形态还需写入 `monsterShouldDisappearFromDoom: false`。普通模式和默认会因 Doom 消失的怪物可分别省略 `isDread` 和 `monsterShouldDisappearFromDoom`。
+
 逃跑怪物的动作使用 `.escapeActor`，由共享 `escapeCreature` 在清除能力与移出战斗前回收箭；没有出牌来源，也不派发死亡反应。v1 可选字段 `combat.escapedCreatures` 用普通实体记录保存已离场的活体；`findCreature`、战斗目标和钩子不包含它们。`--observe-combat` 可查看各步的逃跑名单，旧版 FNV 校验和不单独覆盖该字段。
 
 显式耗尽一张带 Ethereal 的牌不等于因 Ethereal 耗尽：Dark Embrace 只将后者留到手牌清理后抽取。v1 可选字段 `darkEmbraceEtherealCount` 是该能力实例尚未消费的事件数，不是要抽的牌数；缺省为零。

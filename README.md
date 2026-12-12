@@ -12,6 +12,7 @@
 - **纯 Lean `lake test` 回归矩阵**：一键执行 **340 项**单元/见证测试与 [Sts2Tests/Data/](Sts2Tests/Data) 中按 5 域归档的 **19 族 2,460 条**黄金回归向量。
 - **现版本源码行为索引**：[model_behavior_inventory.json](docs/model_behavior_inventory.json) 记录卡牌（717）、遗物（316）、能力（304）、药水（68）与怪物（122）共 **1,527** 个具体模型的源码位置、基类与覆盖成员；配合轻量化 Roslyn 工具 [tools/Sts2VersionAudit/](tools/Sts2VersionAudit/Sts2VersionAudit.csproj) 的 `--diff` 用于版本追赶定位，不计为可执行覆盖。
 - **通用局外流程与原版内容隔离**：[Sts2Model/Run/](Sts2Model/Run/Expedition.lean) 提供 7 个角色/幕无关的通用引擎模块，[Content/Characters/](Sts2Model/Content/Characters/Verify.lean) 与 [Content/Encounters/](Sts2Model/Content/Encounters/Ancients.lean) 分别承载全 6 名可玩角色的可复用 `CharacterTemplate` / `CharacterPoolData` 与 `AncientSpec` / Act 1–3 遭遇构造。
+- **第三幕 Glory**：[怪物目录证明](Sts2Model/Content/Monsters/Verify.lean) 覆盖全部 27 只怪物（含两只跨幕构装体）；18 个遭遇的装配与幕抽签属于 [Wave 3C-3](docs/handoff.md)，尚未完成。
 
 ---
 

@@ -184,6 +184,7 @@ def encodeCreature (c : Creature) : WireCreature :=
   , monsterSlotName := c.monster.elim "" (·.slotName)
   , monsterIntendsToAttack := c.monster.any (·.intendsToAttack)
   , monsterSpawnedThisTurn := c.monster.any (·.spawnedThisTurn)
+  , monsterShouldDisappearFromDoom := c.monster.all (·.shouldDisappearFromDoom)
   , monsterEscalation := c.monster.bind fun m =>
       if c.modelId == ModelId.mkMonster "AEONGLASS" || m.escalation != 0 then some m.escalation else none }
 
@@ -248,7 +249,7 @@ def encodeCombatSnapshot (cs : CombatState) : WireCombatSnapshot :=
   , nicheRng := cs.nicheRng.map encodeRng
   , allies := cs.allies.map encodeCreature
   , enemies := cs.enemies.map encodeCreature
-  , returnedGold := cs.returnedGold, isBlitz := cs.isBlitz
+  , returnedGold := cs.returnedGold, isBlitz := cs.isBlitz, isDread := cs.isDread
   , escapedCreatures := cs.escapedCreatures.map encodeCreature
   , players := cs.players.map encodePlayer }
 
