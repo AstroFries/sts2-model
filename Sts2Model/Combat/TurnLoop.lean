@@ -410,7 +410,8 @@ def endPlayerTurnPhaseOne (cs : CombatState) (reg : BehaviorRegistry)
       | some pcs =>
           let (ending, ordinary) := pcs.piles.hand.partition fun c => (reg c.modelId).hasTurnEndInHandEffect
           let afterEthereal := ordinary.foldl (fun s c =>
-            if c.hasKeyword .ethereal && shouldEtherealTrigger state reg c modSubscribers
+            if cardHasKeywordInCombat s reg c .ethereal modSubscribers &&
+                shouldEtherealTrigger state reg c modSubscribers
             then (exhaustCard s reg p.playerId c.instanceId true modSubscribers).1
             else s) state
           ending.foldl (fun s c =>
@@ -423,7 +424,8 @@ def endPlayerTurnPhaseOne (cs : CombatState) (reg : BehaviorRegistry)
                 ((reg c.modelId).onTurnEndInHand inPlay c) modSubscribers (some c))
               if isCombatEnding resolved reg modSubscribers || !(resolved.findCreature p.creatureId).any Creature.isAlive
               then resolved
-              else if c.hasKeyword .ethereal then (exhaustCard resolved reg p.playerId c.instanceId true modSubscribers).1
+              else if cardHasKeywordInCombat resolved reg c .ethereal modSubscribers then
+                (exhaustCard resolved reg p.playerId c.instanceId true modSubscribers).1
               else discardCard resolved p.playerId c.instanceId) afterEthereal) cs2
 
 private def runSideEndHookPhase (cs : CombatState) (reg : BehaviorRegistry)

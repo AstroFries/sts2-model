@@ -59,6 +59,7 @@ structure PotionDef where
 
 /-- Kernel-decidable branch conditions for declarative `MonsterNodeDef` state machines. -/
 inductive MonsterBranchCond where
+  | dreadMode
   | slotEq (slot : String)
   | hasPower (powerEntry : String)
   | powerDataBool (powerEntry : String) (key : String)
@@ -71,6 +72,7 @@ inductive MonsterBranchCond where
   deriving Repr, DecidableEq
 
 def MonsterBranchCond.eval (cs : CombatState) (owner : Creature) : MonsterBranchCond → Bool
+  | .dreadMode => cs.isDread
   | .slotEq slot => owner.monster.any (·.slotName == slot)
   | .hasPower entry => owner.hasPower (ModelId.mkPower entry)
   | .powerDataBool entry key => (owner.getPower (ModelId.mkPower entry)).any (·.internalData.getBoolD key false)

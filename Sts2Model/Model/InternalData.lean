@@ -207,6 +207,9 @@ def imbalancedOffBalance : String := "imbalanced.offBalance"
 def surroundedFacingLeft : String := "surrounded.facingLeft"
 def reattachReviving : String := "reattach.reviving"
 def slothCardsPlayed : String := "sloth.cardsPlayed"
+def adaptableReviving : String := "adaptableReviving"
+def nemesisIntangible : String := "nemesisIntangible"
+def dampenCasters : String := "dampen.casters"
 
 end InternalKey
 

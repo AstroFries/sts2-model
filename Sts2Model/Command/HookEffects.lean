@@ -53,16 +53,6 @@ def discardCard (cs : CombatState) (pid : PlayerId) (cid : CardInstanceId) : Com
         let (piles', _) := moveCard pcs.piles cid .discard .bottom
         { p with combatState := some { pcs with piles := piles' } }
 
-private def modifyCardInPiles (cs : CombatState) (pid : PlayerId) (cid : CardInstanceId)
-    (update : CardInstance → CardInstance) : CombatState :=
-  cs.updatePlayer pid fun p =>
-    { p with combatState := p.combatState.map fun pcs =>
-        match pcs.piles.findPileOf cid with
-        | none => pcs
-        | some pile =>
-            let cards := pcs.piles.getPile pile
-            { pcs with piles := pcs.piles.setPile pile (cards.modify (cards.findIdx (·.instanceId == cid)) update) } }
-
 /-- `NextInt(4)` is the high two bits of the next Xoshiro word: the
     53-bit fraction in `MegaRandom.NextDouble` is scaled by four then truncated. -/
 private def rollEnergyCost (rng : Rng) : Int × Rng :=
@@ -131,7 +121,7 @@ def modifyPowerCommand (cs : CombatState) (reg : BehaviorRegistry) (owner : Crea
 def removePowerCommand (cs : CombatState) (reg : BehaviorRegistry) (owner : CreatureId)
     (select : PowerInstance → Bool) (subs : List (ModId × ModelId) := []) : CombatState :=
   let power := (cs.findCreature owner).bind fun c => c.powers.find? select
-  power.elim cs fun p => settlePowerRemoval (removePower cs owner p.instanceId) reg p subs
+  power.elim cs fun p => settlePowerRemoval (removePowerWithHooks cs reg owner p.instanceId) reg p subs
 
 /-- Remove every power on `owner` whose `modelId` is not in `keep`, running detachment hooks in order.
     Ref: `ToughEgg.HatchMove` (`ToughEgg.cs:161-165`). -/
@@ -143,21 +133,13 @@ def removePowersExcept (cs : CombatState) (reg : BehaviorRegistry) (owner : Crea
       let toRemove := (c.powers.filter fun p => !keep.contains p.modelId).map (·.instanceId)
       toRemove.foldl (fun s iid => removePowerCommand s reg owner (·.instanceId == iid) subs) cs
 
-/-- Upgrade helper for deck cards via registry without circularly importing `CardCmd`. -/
-private def tryUpgradeDeckCard (reg : BehaviorRegistry) (card : CardInstance) : Option CardInstance := do
-  unless card.modelId.category == "CARD" do none
-  let (maxLevel, some ops) ← (reg card.modelId).cardUpgradeSpec | none
-  if card.upgradeLevel ≥ maxLevel then none
-  if card.hasStarCostX && ops.any (fun | .stars _ => true | _ => false) then none
-  return card.applyUpgradeProgram ops
-
 private def upgradeRandomDeckCardsCore (cs : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (count : Nat) : CombatState := Id.run do
   if count == 0 then return cs
   let some selRng := cs.combatCardSelectionRng | return cs
   let some player := cs.findPlayer pid | return cs
   let mut avail := player.deck.filterMap fun c =>
-    (tryUpgradeDeckCard reg c).map fun _ => c.instanceId
+    (tryUpgradeCard reg c).map fun _ => c.instanceId
   let mut rng := selRng
   let mut chosen : List CardInstanceId := []
   for _ in [:count] do
@@ -169,7 +151,7 @@ private def upgradeRandomDeckCardsCore (cs : CombatState) (reg : BehaviorRegistr
       avail := avail.erase cid
   let next := cs.updatePlayer pid fun p =>
     { p with deck := p.deck.map fun c =>
-        if chosen.contains c.instanceId then (tryUpgradeDeckCard reg c).getD c else c }
+        if chosen.contains c.instanceId then (tryUpgradeCard reg c).getD c else c }
   return { next with combatCardSelectionRng := some rng }
 def stableCombatCardOrder (a b : CardInstance) : Bool :=
   let optionalId (a b : Option ModelId) : Ordering :=
@@ -191,13 +173,13 @@ private def upgradeRandomDrawCardsCore (cs : CombatState) (reg : BehaviorRegistr
   else match cs.combatCardSelectionRng, (cs.findPlayer pid).bind (·.combatState) with
     | none, _ | _, none => cs
     | some selRng, some pcs =>
-        let upgradable := pcs.piles.draw.filter fun c => (tryUpgradeDeckCard reg c).isSome
+        let upgradable := pcs.piles.draw.filter fun c => (tryUpgradeCard reg c).isSome
         let (shuffled, nextRng) := Rng.unstableShuffle (upgradable.mergeSort stableCombatCardOrder) selRng
         let chosenIds := (shuffled.take count).map (·.instanceId)
         let updated := cs.updatePlayer pid fun p =>
           { p with combatState := p.combatState.map fun st =>
               { st with piles.draw := st.piles.draw.map fun c =>
-                  if chosenIds.contains c.instanceId then (tryUpgradeDeckCard reg c).getD c else c } }
+                  if chosenIds.contains c.instanceId then (tryUpgradeCard reg c).getD c else c } }
         { updated with combatCardSelectionRng := some nextRng }
 
 private def upgradeHandCardsCore (cs : CombatState) (reg : BehaviorRegistry)
@@ -205,7 +187,7 @@ private def upgradeHandCardsCore (cs : CombatState) (reg : BehaviorRegistry)
   cs.updatePlayer pid fun p =>
     { p with combatState := p.combatState.map fun pcs =>
         { pcs with piles.hand := pcs.piles.hand.map fun c =>
-            (tryUpgradeDeckCard reg c).getD c } }
+            (tryUpgradeCard reg c).getD c } }
 
 private def makeRandomHandCardFreeThisTurnCore (cs : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (subs : List (ModId × ModelId)) : CombatState := Id.run do

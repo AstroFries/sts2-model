@@ -375,13 +375,32 @@ def stunMonster (cs : CombatState) (targetId : CreatureId) (followUp : String)
     else { c with monster := c.monster.map fun m =>
       { m with nextMoveId := "STUNNED", stunFollowUp := some followUp, stunMoveId := stunMoveId, intendsToAttack := false } }
 
+/-- `LoseMaxHp` (CreatureCmd.cs:955–971): excess current HP is lost before changing
+    the cap. The extra loss has no dealer, no card source and bypasses block. -/
+def loseMaxHpAfterHit (cs : CombatState) (reg : BehaviorRegistry) (tid : CreatureId) (amount : Nat)
+    (subs : List (ModId × ModelId)) (afterHpLost : CombatState → CreatureId → Nat → CombatState) :
+    CombatState :=
+  match cs.findCreature tid with
+  | none => cs
+  | some target =>
+      let cap := target.maxHp - amount
+      let lost := target.currentHp + amount - target.maxHp
+      let next := if lost == 0 then cs else
+        let hit := resolveDamageHit cs reg tid (Dec.ofNat lost) DamageProps.nonCardHpLoss
+          none none .all subs (fun _ _ _ => none)
+        hit.2.foldl (fun s r => afterHpLost s r.receiverId r.unblockedDamage) hit.1
+      next.updateCreature tid (·.setMaxHpInternal (Dec.ofNat (max 1 cap)))
+
 /-- Unlike `AfterDamageReceived`, this hook sees a lethal or fully blocked result. -/
 def dispatchDamageGiven (cs : CombatState) (reg : BehaviorRegistry) (result : DamageResult)
     (dealer : Option CreatureId) (source : Option CardInstance)
-    (subs : List (ModId × ModelId)) : CombatState :=
+    (subs : List (ModId × ModelId)) (afterHpLost : CombatState → CreatureId → Nat → CombatState) :
+    CombatState :=
   runSnapshotHooks (snapshotCombatListeners cs subs) cs fun s ref =>
     match (reg ref.modelId).afterDamageGiven (resolveListenerCtx s ref) s result dealer source with
     | none => s
+    | some (.loseMaxHp amount) =>
+        loseMaxHpAfterHit s reg result.receiverId amount subs afterHpLost
     | some (.summonExistingPet pet amount) =>
         (s.findCreature pet).elim s fun creature => growOrRevivePet s creature amount
     | some (.applyDebuff mid amount applier) =>
@@ -553,6 +572,23 @@ def rollSpawnHp (cs : CombatState) (spec : SpawnMonsterSpec) (factor : Dec) (r :
       ((Dec.ofNat (hp * cs.players.length)).mul factor).toNat else hp
   return ({ spec with minHpBase := scaled, maxHpBase := scaled, minHpAsc := scaled, maxHpAsc := scaled }, next)
 
+/-- Allocate one replacement in its encounter slot. A fixed HP range still draws
+    from Niche. Entry powers belong to the new creature, not the dead listener. -/
+def spawnRolled (cs : CombatState) (reg : BehaviorRegistry) (spec : SpawnMonsterSpec)
+    (factor : Dec) (power : Option (PowerInstance × Nat)) (subs : List (ModId × ModelId)) :
+    CombatState :=
+  match cs.nicheRng with
+  | none => { cs with deathEffectError := some "missing Niche stream for death spawn" }
+  | some rng =>
+      match rollSpawnHp cs spec factor rng with
+      | .error msg => { cs with deathEffectError := some msg }
+      | .ok (rolled, next) =>
+          let spawned := spawnEncounterMonsters { cs with nicheRng := some next } .enemy [rolled]
+          match power with
+          | none => spawned
+          | some (template, n) =>
+              (applyPower spawned reg template (spawned.nextInstanceId - 1) (Dec.ofNat n) none subs).1
+
 /-- CombatState.CreateCreature allocates HP before CreatureCmd.Add. Both allocations
     see the original enemies. The second creature enters before the first. -/
 def rollSpawnPair (cs : CombatState) (first second : SpawnMonsterSpec)
@@ -627,6 +663,8 @@ def dispatchConfirmedDeath (cs : CombatState) (reg : BehaviorRegistry) (target :
             | .setMaxAndCurrentHp tid amount =>
                 s.updateCreature tid (·.setMaxAndCurrentHpInternal (Dec.ofNat amount))
             | .returnGold pid amount => s.recordReturnedGold pid amount
+            | .spawnRolled spec factor power =>
+                spawnRolled s reg spec factor power subs
             | .spawnPair first second powers applier factor =>
                 spawnPair s reg first second powers applier factor subs
             | .spawnMonsters side specs =>
@@ -640,7 +678,7 @@ def dispatchConfirmedDeath (cs : CombatState) (reg : BehaviorRegistry) (target :
             | .gainBlock tid amt props =>
                 (gainBlock s reg tid amt props none subs).1
             | .removePower oid instId =>
-                removePower s oid instId
+                removePowerWithHooks s reg oid instId
             | .updatePowerData oid instId patches =>
                 s.patchPowerData oid instId patches
             | .setMonsterMove oid moveId followUp =>
@@ -863,7 +901,7 @@ def settleDamageResults (hit : CombatState × List DamageResult) (reg : Behavior
   let givenAndReceived := hit.2.foldl (fun s r =>
     let s := if r.wasBlockBroken then dispatchBlockBroken s reg r.receiverId dealerId modSubscribers else s
     let reacted := afterHpLost s r.receiverId r.unblockedDamage
-    let next := dispatchDamageGiven reacted reg r dealerId source modSubscribers
+    let next := dispatchDamageGiven reacted reg r dealerId source modSubscribers afterHpLost
     dispatchDamageReceived next reg r dealerId source modSubscribers onDamageEnemies onDraw onGenerate) hit.1
   let afterDeath := hit.2.foldl (fun state result =>
     if result.wasTargetKilled then

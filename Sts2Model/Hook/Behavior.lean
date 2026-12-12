@@ -125,6 +125,11 @@ inductive HookEffect where
   | removePowerById (ownerId : CreatureId) (powerId : ModelId)
   deriving Repr, DecidableEq
 
+/-- One edit per combat card in an `AfterApplied` / `AfterRemoved` snapshot. -/
+inductive CardUpgradeEffect where
+  | downgrade (card : CardInstance)
+  | upgrade (card : CardInstance) (levels : Nat)
+
 /-- Hooks that can re-enter card-pile commands run these steps at their listener's position. -/
 inductive CardPileHookStep where
   | draw (player : PlayerId) (count : Nat)
@@ -166,6 +171,7 @@ inductive ArrowDislodgeEffect where
   | triggerYah (owner : CreatureId) (power : PowerInstanceId) (player : PlayerId) (amount : Dec)
 
 inductive DamageGivenEffect where
+  | loseMaxHp (amount : Nat)
   | summonExistingPet (pet : CreatureId) (amount : Dec)
   | applyDebuff (id : ModelId) (amount : Dec) (applier : CreatureId)
   | updatePowerData (ownerId : CreatureId) (instId : PowerInstanceId) (patches : List (String × Option InternalVal))
@@ -209,6 +215,8 @@ structure SpawnMonsterSpec where
   deriving Repr, DecidableEq
 
 inductive AfterDeathEffect where
+  | spawnRolled (spec : SpawnMonsterSpec) (multiplayerFactor : Dec)
+      (initialPower : Option (PowerInstance × Nat))
   | setMaxAndCurrentHp (target : CreatureId) (amount : Nat)
   | spawnPair (first second : SpawnMonsterSpec) (firstPowers : List (PowerInstance × Nat))
       (applier : CreatureId) (multiplayerFactor : Dec)
@@ -295,6 +303,10 @@ structure HookBehavior where
   onModifyPowerData : PowerInstance → Int → InternalData := fun p _ => p.internalData
   onPowerAppliedAfflictAll : Option AfflictionInstance := none
   onPowerAppliedEnsurePower : Option (ModelId × Int × PowerType × PowerStackType × Bool) := none
+  /-- `PowerModel.AfterApplied` card edits, run for a freshly installed instance. -/
+  afterPowerApplied : ListenerCtx → CombatState → List CardUpgradeEffect := fun _ _ => []
+  /-- `PowerModel.AfterRemoved` card edits; the instance is already detached. -/
+  afterPowerRemoved : ListenerCtx → CombatState → List CardUpgradeEffect := fun _ _ => []
   afterModifyBlockForPlay : ListenerCtx → CardPlay → List (String × Option InternalVal) := fun _ _ => []
   modifyAttackHitCount : ListenerCtx → Option CardInstance → Nat → Nat := fun _ _ count => count
   afterAttack : ListenerCtx → CombatState → AttackResolution → List AfterAttackEffect := fun _ _ _ => []

@@ -19,6 +19,62 @@ open Sts2Model.Model
 open Sts2Model.Hook
 open CombatState (playerOrbCapacities)
 
+/-- Edit a live combat card without changing its pile or position. -/
+def modifyCardInPiles (cs : CombatState) (pid : PlayerId) (cid : CardInstanceId)
+    (update : CardInstance → CardInstance) : CombatState :=
+  cs.updatePlayer pid fun p =>
+    { p with combatState := p.combatState.map fun pcs =>
+        match pcs.piles.findPileOf cid with
+        | none => pcs
+        | some pile =>
+            let cards := pcs.piles.getPile pile
+            { pcs with piles := pcs.piles.setPile pile (cards.modify (cards.findIdx (·.instanceId == cid)) update) } }
+
+/-- Apply one upgrade level through the registry's canonical upgrade program. -/
+def tryUpgradeCard (reg : BehaviorRegistry) (card : CardInstance) : Option CardInstance := do
+  unless card.modelId.category == "CARD" do none
+  let (maxLevel, some ops) ← (reg card.modelId).cardUpgradeSpec | none
+  if card.upgradeLevel ≥ maxLevel then none
+  if card.hasStarCostX && ops.any (fun | .stars _ => true | _ => false) then none
+  return card.applyUpgradeProgram ops
+
+/-- `CardModel.DowngradeInternal` (2336–2358) resets canonical values, not arithmetic
+    deltas. Keep combat cost modifiers and keyword changes unrelated to the upgrade. -/
+private def editCardLevel (reg : BehaviorRegistry) : CardUpgradeEffect → Except String CardInstance
+  | .downgrade card => do
+      let behavior := reg card.modelId
+      let some instantiate := behavior.instantiateCard
+        | throw s!"unknown card for downgrade: {card.modelId.entry}"
+      let some (_, some ops) := behavior.cardUpgradeSpec
+        | throw s!"unmodeled card upgrade: {card.modelId.entry}"
+      let base := instantiate card.ownerId card.instanceId
+      let upgraded := base.applyUpgradeProgram ops
+      let localKeys := base.keywords.filter fun k => !upgraded.hasKeyword k || card.hasKeyword k
+      let added := card.keywords.filter fun k => !upgraded.hasKeyword k && !base.hasKeyword k
+      return { card with
+        upgradeLevel := 0, baseDamage := base.baseDamage, baseBlock := base.baseBlock
+        baseStarCost := base.baseStarCost, keywords := localKeys ++ added
+        energyCost := { card.energyCost with baseCost := card.energyCost.canonical } }
+  | .upgrade card levels => do
+      let some (cap, _) := (reg card.modelId).cardUpgradeSpec
+        | throw s!"unknown card for upgrade: {card.modelId.entry}"
+      let mut restored := card
+      for _ in [:min levels (cap - card.upgradeLevel)] do
+        let some next := tryUpgradeCard reg restored
+          | throw s!"unmodeled card upgrade: {card.modelId.entry}"
+        restored := next
+      return restored
+
+private def applyCardUpgradeEffect (cs : CombatState) (reg : BehaviorRegistry)
+    (effect : CardUpgradeEffect) : CombatState :=
+  match editCardLevel reg effect with
+  | .error msg => { cs with deathEffectError := some msg }
+  | .ok card => modifyCardInPiles cs card.ownerId card.instanceId (fun _ => card)
+
+private def applyCardUpgradeEffects (cs : CombatState) (reg : BehaviorRegistry)
+    (effects : List CardUpgradeEffect) : CombatState :=
+  effects.foldl (fun state effect => applyCardUpgradeEffect state reg effect) cs
+
 /-- Locate an existing power instance to stack onto, matching `PowerCmd.FindExistingInstanceForStacking`.
     Ref: `Core.Commands/PowerCmd.cs` lines 169-178. -/
 def findExistingInstanceForStacking (basePower : PowerInstance) (target : Creature)
@@ -121,7 +177,8 @@ private def withPowerAmount (p : PowerInstance) (amount : Int) : PowerInstance :
 private def isFixedSingle (p : PowerInstance) : Bool :=
   p.stackType == .single &&
     p.modelId != ModelId.mkPower "SHRINK_POWER" &&
-    p.modelId != ModelId.mkPower "REATTACH_POWER"
+    p.modelId != ModelId.mkPower "REATTACH_POWER" &&
+    p.modelId != ModelId.mkPower "HEX_POWER"
 
 private def decrementPowerWithoutHooks (cs : CombatState) (targetId : CreatureId) (instId : PowerInstanceId) : CombatState :=
   cs.updateCreature targetId fun c =>
@@ -250,7 +307,10 @@ private def installPower (cs : CombatState) (reg : BehaviorRegistry) (owner : Cr
       | some spec => applyEnsurePower afterAff owner spec
       | none => afterAff
     let changed := afterPowerAmountChanged afterEns owner power modified.truncate
-    (dispatchPowerAmountData changed reg power modified owner (power.applierId.bind cs.findCreature)
+    let appliedCards := (reg power.modelId).afterPowerApplied
+      (resolveListenerCtx changed (.power power.ownerId power.instanceId power.modelId)) changed
+    let withCards := applyCardUpgradeEffects changed reg appliedCards
+    (dispatchPowerAmountData withCards reg power modified owner (power.applierId.bind cs.findCreature)
       cardSource subs true, some power)
 
 private def applyPowerCore (cs : CombatState) (reg : BehaviorRegistry)
@@ -356,6 +416,20 @@ def removePower (cs : CombatState) (targetId : CreatureId) (instId : PowerInstan
 def removePowerByModel (cs : CombatState) (targetId : CreatureId) (powerModelId : ModelId) : CombatState :=
   (cs.findCreature targetId).elim cs fun owner => removePowers cs owner (·.modelId == powerModelId)
 
+/-- Detach one instance and run its `AfterRemoved` card edits (native `PowerCmd.Remove`).
+    Uses the detached instance's own context, since the live listener is already gone. -/
+def removePowerWithHooks (cs : CombatState) (reg : BehaviorRegistry)
+    (ownerId : CreatureId) (instId : PowerInstanceId) : CombatState :=
+  match cs.findCreature ownerId with
+  | none => cs
+  | some owner =>
+      match owner.powers.find? (·.instanceId == instId) with
+      | none => cs
+      | some power =>
+          let ctx := resolveListenerCtx cs (.power ownerId instId power.modelId)
+          let removed := removePower cs ownerId instId
+          applyCardUpgradeEffects removed reg ((reg power.modelId).afterPowerRemoved ctx removed)
+
 /-- Clear `skipNextDurationTick` without decrementing (`RitualPower` / `TickDownDuration`). -/
 def clearSkipDurationTick (cs : CombatState) (targetId : CreatureId) (instId : PowerInstanceId) : CombatState :=
   cs.updateCreature targetId fun c =>
@@ -437,6 +511,38 @@ private theorem clearPlayerAffliction_preserves_orbCapacities (cs : CombatState)
   · cases p.combatState <;> rfl
   · rfl
 
+private theorem modifyCardInPiles_preserves_orbCapacities (cs : CombatState) (pid : PlayerId)
+    (cid : CardInstanceId) (update : CardInstance → CardInstance) :
+    playerOrbCapacities (modifyCardInPiles cs pid cid update) = playerOrbCapacities cs := by
+  unfold modifyCardInPiles playerOrbCapacities CombatState.updatePlayer
+  dsimp only
+  rw [List.map_map]
+  congr 1
+  funext p
+  dsimp only [Function.comp_def]
+  split
+  · cases p.combatState with
+    | none => rfl
+    | some pcs => simp only [Option.map_some]; cases pcs.piles.findPileOf cid <;> rfl
+  · rfl
+
+private theorem applyCardUpgradeEffect_preserves_orbCapacities (cs : CombatState)
+    (reg : BehaviorRegistry) (effect : CardUpgradeEffect) :
+    playerOrbCapacities (applyCardUpgradeEffect cs reg effect) = playerOrbCapacities cs := by
+  unfold applyCardUpgradeEffect
+  split
+  · rfl
+  · exact modifyCardInPiles_preserves_orbCapacities _ _ _ _
+
+private theorem applyCardUpgradeEffects_preserves_orbCapacities (cs : CombatState)
+    (reg : BehaviorRegistry) (effects : List CardUpgradeEffect) :
+    playerOrbCapacities (applyCardUpgradeEffects cs reg effects) = playerOrbCapacities cs := by
+  unfold applyCardUpgradeEffects
+  induction effects generalizing cs with
+  | nil => rfl
+  | cons effect rest ih =>
+      rw [List.foldl_cons, ih, applyCardUpgradeEffect_preserves_orbCapacities]
+
 private theorem afflictAllPlayerCards_preserves_orbCapacities (cs : CombatState) (pid : PlayerId)
     (aff : AfflictionInstance) :
     playerOrbCapacities (afflictAllPlayerCards cs pid aff) = playerOrbCapacities cs := by
@@ -515,6 +621,19 @@ theorem removePower_preserves_orbCapacities (cs : CombatState) (target : Creatur
   · rfl
   · exact removePowers_preserves_orbCapacities _ _ _
 
+/-- Detaching a power and applying its `AfterRemoved` card edits preserves every
+    player's orb-slot capacity (only combat piles and creature powers change). -/
+theorem removePowerWithHooks_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
+    (ownerId : CreatureId) (iid : PowerInstanceId) :
+    playerOrbCapacities (removePowerWithHooks cs reg ownerId iid) = playerOrbCapacities cs := by
+  unfold removePowerWithHooks
+  split
+  · rfl
+  · split
+    · rfl
+    · dsimp only
+      rw [applyCardUpgradeEffects_preserves_orbCapacities, removePower_preserves_orbCapacities]
+
 private theorem dispatchPowerAmountData_preserves_orbCapacities
     (cs : CombatState) (reg : BehaviorRegistry) (pow : PowerInstance) (amount : Dec)
     (target : Creature) (applier : Option Creature) (cardSource : Option CardInstance)
@@ -552,7 +671,8 @@ private theorem installPower_preserves_orbCapacities (cs : CombatState) (reg : B
   split
   · exact hRec
   · dsimp only
-    rw [dispatchPowerAmountData_preserves_orbCapacities, afterPowerAmountChanged_preserves_orbCapacities]
+    rw [dispatchPowerAmountData_preserves_orbCapacities, applyCardUpgradeEffects_preserves_orbCapacities,
+      afterPowerAmountChanged_preserves_orbCapacities]
     have hAff : ∀ s, playerOrbCapacities (match (reg power.modelId).onPowerAppliedAfflictAll with
         | some aff => owner.playerId.elim s fun pid => afflictAllPlayerCards s pid aff
         | none => s) = playerOrbCapacities s := by

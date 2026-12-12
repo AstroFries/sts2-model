@@ -1079,7 +1079,12 @@ def execEnemyTurnHeadless (env : EffectEnv) (cs : CombatState) (stepIdx : Nat :=
             c.monster.any fun m =>
               m.nextMoveId == "REVIVE_MOVE" ||
               (!shouldCreatureBeRemovedFromCombatAfterDeath cs (env.behaviorReg cs) c [] &&
-                (m.nextMoveId == "DEAD_MOVE" || m.currentMoveId == "DEAD_MOVE"))
+                (m.nextMoveId == "DEAD_MOVE" || m.currentMoveId == "DEAD_MOVE" ||
+                  (env.monsterBlueprint m.modelId).any fun bp =>
+                    (bp.stateMachine.nodes m.nextMoveId).any fun node =>
+                      match node.kind with
+                      | .move _ _ mandatory => mandatory
+                      | _ => false))
           let livingEnemyIds := (csEnemyStart.enemies.filter fun c =>
             (c.isAlive || canActDead csEnemyStart c) && !c.monster.any (·.spawnedThisTurn)).map (·.id)
           let (csAfterMonsters, mHist, mAttrs, stream', moveOutcome) ←
