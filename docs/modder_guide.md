@@ -237,7 +237,9 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 `Expedition.startInsatiableBoss` 接受已进入的二幕首领房和已解析奖励。第一招先为各玩家挂独立沙坑，再把三张 Frantic Escape 随机放入抽牌堆、三张放入弃牌堆。沙坑在敌方回合晚阶段先倒数，到零强制击杀其目标和该玩家的 Osty；打出 Frantic Escape 为自己的实例加一，并使该牌本场费用增加一。
 
-`Expedition.startAeonglassBoss` 启动三幕首领。Withering Presence 每六次本人出牌向手牌生成一张 Wither；Increasing Intensity 提高现有及后续 Wither 的伤害，不增加普通升级等级。末幕首领不生成默认奖励；双首领时第一战离开奖励页后回地图，最后一战才可进入 Architect。标准 Aeonglass 在空奖励页用 `.leaveRewards`，再 `.enterFinalEvent` 和 `.confirmVictory`。通用 `.startEncounter` 将默认首领奖励和已解析的特殊附加奖励分开，末幕只允许后者。
+第三幕用 `generateActRooms gloryActSpec unlock upfront` 抽取房间，A10 传入 `(isDoubleBoss := true)`。`unlock.sharedAncientSubset` 是本幕分到的共享古神，不是完整共享池。首领按 Queen → Test Subject → Aeonglass 优先发现，第二首领从排除第一位后的候选中抽取。进入相应类型的单人房间后，用 `s.startGloryEncounter vanillaEffectEnv entry` 开战；`entry` 是遭遇 ID（如 `SCROLLS_OF_BITING_NORMAL`），不是怪物 ID。只需解析阵型时调用 `generateGloryEncounterMembers entry encounterRng asc`，不要传入 UpFront 或 Niche。
+
+`Expedition.startAeonglassBoss` 用于标准无额外奖励的 Aeonglass 战。Withering Presence 每六次本人出牌向手牌生成一张 Wither；Increasing Intensity 提高现有及后续 Wither 的伤害，不增加普通升级等级。普通模式把新牌放入弃牌堆，Dread 多一张并放入抽牌堆。末幕首领不生成默认奖励；双首领时第一战离开奖励页后回地图，最后一战才可进入 Architect。标准 Aeonglass 在空奖励页用 `.leaveRewards`，再 `.enterFinalEvent` 和 `.confirmVictory`。通用 `.startEncounter` 将默认首领奖励和已解析的特殊附加奖励分开，末幕只允许后者。
 
 [SilentVictoryFixture.lean](../Sts2Tests/Fixtures/SilentVictoryFixture.lean)（作为 `lake test` 中的 `replay_silent_victory_3_acts`）从原版 A0 猎手起始牌组开始，跨七战检查生命、金币、永久牌与战斗牌的关联、药水和命名随机流，最终由 Architect 确认整局胜利。固定路线给出已解析房间、库存和奖励，不生成原版地图，也不加载存档。
 

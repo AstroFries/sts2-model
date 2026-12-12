@@ -36,3 +36,4 @@ import Sts2Tests.GloryWave3C1Tests
 import Sts2Tests.Fixtures.GloryFixture
 import Sts2Tests.GloryWave3C2Tests
 import Sts2Tests.GloryWave3C2RevivalTests
+import Sts2Tests.GloryWave3C3Tests
