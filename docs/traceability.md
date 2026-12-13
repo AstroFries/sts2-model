@@ -726,3 +726,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `BoneTea.cs:50`、`EmberTea.cs:57`、`SwordOfJade.cs:21`、`TormentousCollar.cs:24`、`FakeHappyFlower.cs:83`、`FakeVenerableTeaSet.cs:43,53`：一次首手升级、五场力量与常驻力量、精英首回合虚弱、跨战斗五回合及营火蓄能。
 - `DaughterOfTheWind.cs:18`、`LostWisp.cs:19`、`MrStruggles.cs:15`、`ThrowingAxe.cs:27–65`、`IronClub.cs:83`：按出牌类型触发、按个人回合数伤害、首次双打与跨场每四次出牌抽牌。
 - `Crossbow.cs:17`、`CardFactory.cs:120–130`：每个己方回合用 CombatCardGeneration 从角色攻击池生成本回合免费牌。`VelvetChoker.cs:43–71` 按本回合开始出牌次数限制，`SneckoEye.cs:25–49` 仅战斗中拾取才即时施加混乱，`SignetRing.cs:15` 走标准金币管线。见 [16 项回归](../Sts2Tests/EventRelicWave4B1Tests.lean) 和 `eventAncientPickups_modeled`。
+
+### Wave 4B-2：永久牌选择与拾取结算
+
+- `ListExtensions.cs:22–31,45–59`、`CardModel.cs:2473–2525`：按已建模的比较字段排序，再从父流派生子流洗牌。`SandCastle.cs:22–30`、`FragrantMushroom.cs:29–39`、`WarHammer.cs:19–33` 分别取 6、2、4 张，最后一项仅在精英胜利时执行。[RoomInvariants](../Sts2Proofs/RoomInvariants.lean) 的 `stableUpgradeTargets_size_and_stream` 与 `stableUpgradeTargets_subset` 证明数量、父流和候选归属。
+- `CardSelectCmd.cs:365–380,573–611`、`CardModel.cs:818,866–876`：升级候选受等级上限约束，移除排除 Eternal。`selectDeckInstances_exact` 证明固定选择配额与合法性。`Pomander.cs:19`、`YummyCookie.cs:76` 选 1/4 张升级；`NeowsTalisman.cs:18–28` 只尝试最后一张基础 Strike 和 Defend，不向前补选。
+- `PreciseScissors.cs:20`、`EmptyCage.cs:20`、`PrecariousShears.cs:26–30`、`BiiigHug.cs:26–40` 移除 1/2/2/4 张；剪刀惩罚在移除之后，蘑菇扣血在升级之前。`CreatureCmd.cs:285` 的伤害管线保留 Tungsten Rod 与 Fairy in a Bottle；`StoneHumidifier.cs:18–24` 在休息治疗后增加生命上限。
+- `FakeLeesWaffle.cs:19–22` 按最大生命的 10% 治疗。Bath Towel、Fake Anchor、Fake Blood Vial、Fake Orichalcum、Fake Snecko Eye、Fake Strike Dummy 通过领取接入原有战斗钩子。[16 项回归](../Sts2Tests/EventRelicWave4B2Tests.lean)。
