@@ -38,7 +38,7 @@ inductive ExpeditionOffer where
 /-- CardReward.RerollOptions: the source cannot be inferred from the room,
     nor the original option count from a list with bonus cards. -/
 inductive CardRewardRoll where
-  | combat (kind : CardRarityOddsType)
+  | encounter (kind : CardRarityOddsType) (fromCombat : Bool)
   | other
   | uniform (rarity : CardRarity)
   deriving Repr, DecidableEq
@@ -407,6 +407,24 @@ private def canReroll (env : EffectEnv) (p : Player) : Bool :=
 private def cardReward (enabled : Bool) (source : CardRewardRoll) (offer : ExpeditionOffer) : ExpeditionReward :=
   if enabled then .rerollable offer source 3 else .independent offer
 
+/-- Only RewardsSet's standard drop has IsFromCombat. The Hunt, Prayer Wheel,
+    White Star and Dream Catcher use ForRoom without it. Rerolls see the counter
+    after BeforeCombatRewardOffered (CombatRoom.cs:264–269). -/
+private def appendCombatBonus (env : EffectEnv) (p : Player) (pool : List RewardCardCandidate)
+    (cards : List RolledRewardCard) (act : Nat) (kind : CardRarityOddsType)
+    (odds : CardRarityOddsF32) (rng : Rng) :
+    Except String (List RolledRewardCard × CardRarityOddsF32 × Rng) := do
+  let active := p.isActiveForHooks && p.relics.any fun r =>
+    !r.isMelted && match (env.runRelic r.modelId).bonusPowerCardEveryNCombats with
+      | some (n, key) => n > 0 && r.internalData.getNatD key % n == n - 1
+      | none => false
+  if !active then return (cards, odds, rng)
+  let typeOf := fun (id : ModelId) => do
+    let some card := env.cardFactory id.entry p.playerId 0 | throw s!"unknown reward card: {id.entry}"
+    pure card.cardType
+  let (power, odds, next) ← rollLastingCandyPowerCard env.upgradeSpec pool typeOf cards act kind odds rng
+  return (cards ++ power.toList, odds, next)
+
 private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
     (rng : Option Rng) (cs : CombatState) :
     Except String (RunNavigationState × Option RelicGrabBag × List ExpeditionReward × List RelicInstance × Option Rng) := do
@@ -460,29 +478,16 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
   let mut offers := (rolled.gold.toList.map fun n => ExpeditionReward.independent (.gold n)) ++
     goldExtras ++
     (rolled.potion.toList.map fun mid => ExpeditionReward.independent (.potion mid))
-  let candyTriggers := p.isActiveForHooks && p.relics.any fun r =>
-    !r.isMelted && match (env.runRelic r.modelId).bonusPowerCardEveryNCombats with
-      | some (n, key) => n > 0 && r.internalData.getNatD key 0 % n == n - 1
-      | none => false
-  let cardTypeOf (mid : ModelId) : CardType :=
-    (env.cardFactory mid.entry 0 0).elim .none (·.cardType)
   let baseKind : CardRarityOddsType :=
     if rs.currentRoom == .boss then .bossEncounter
     else if rs.currentRoom == .elite then .eliteEncounter
     else .regularEncounter
-  let appendCandyIfTriggered := fun (baseCards : List RolledRewardCard) (k : CardRarityOddsType)
-      (oddsIn : CardRarityOddsF32) (rngIn : Rng) => do
-    if !candyTriggers then pure (baseCards, oddsIn, rngIn)
-    else
-      let (bonus?, oddsOut, rngOut) ←
-        rollLastingCandyPowerCard env.upgradeSpec activePoolCards cardTypeOf baseCards
-          rs.currentActIndex k oddsIn rngIn
-      pure (baseCards ++ bonus?.toList, oddsOut, rngOut)
-  let (mainCards, nextOdds0, nextRng0) ← appendCandyIfTriggered rolled.cards baseKind curOdds curRng
+  let (mainCards, nextOdds0, nextRng0) ← appendCombatBonus env p activePoolCards rolled.cards
+    rs.currentActIndex baseKind curOdds curRng
   curOdds := nextOdds0
   curRng := nextRng0
   let reroll := canReroll env p
-  offers := offers ++ [cardReward reroll (.combat baseKind) (.rolledCards mainCards)]
+  offers := offers ++ [cardReward reroll (.encounter baseKind true) (.rolledCards mainCards)]
   if rs.currentRoom == .elite then
     let (mid, shared, personal, next) := pullRewardRelic sharedBag personalBag curRng
     sharedBag := shared
@@ -493,8 +498,7 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
   for _ in [:extraCount] do
     let (extraCards, nextOdds, nextRng) ←
       rollStandardCombatCards env.upgradeSpec activePoolCards rs.currentActIndex baseKind curOdds curRng
-    let (extraCards, nextOdds, nextRng) ← appendCandyIfTriggered extraCards baseKind nextOdds nextRng
-    offers := offers ++ [cardReward reroll (.combat baseKind) (.rolledCards extraCards)]
+    offers := offers ++ [cardReward reroll (.encounter baseKind false) (.rolledCards extraCards)]
     curOdds := nextOdds
     curRng := nextRng
   let mut items := p.relics
@@ -516,8 +520,7 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
             let k := toCardRarityOddsType spec.offerKind
             let (extraCards, nextOdds, nextRng) ←
               rollStandardCombatCards env.upgradeSpec activePoolCards rs.currentActIndex k curOdds curRng
-            let (extraCards, nextOdds, nextRng) ← appendCandyIfTriggered extraCards k nextOdds nextRng
-            offers := offers ++ [cardReward reroll (.combat k) (.rolledCards extraCards)]
+            offers := offers ++ [cardReward reroll (.encounter k false) (.rolledCards extraCards)]
             curOdds := nextOdds
             curRng := nextRng
   let hasCardOffer := offers.any fun
@@ -818,7 +821,7 @@ def enterAncient (s : Expedition) (spec : AncientSpec) (offers : List ModelId)
     throw "ancient must be entered at the start of its act"
   checkStandardRun s
   if s.isBlitz then throw "unsupported Blitz ancient options"
-  let entered ← enterPoint runRelics s start .event
+  let entered ← enterPoint { runRelic := runRelics } s start .event
   let p ← entered.singlePlayer
   unless spec.validOffers p offers do throw "invalid resolved ancient offers"
   -- Darv.cs:157–165, DustyTome.cs:SetupForPlayer: the roll belongs to display,
@@ -861,17 +864,10 @@ private def generateCardOffer (env : EffectEnv) (s : Expedition) (p : Player) (s
         let (cards, next) ← rollUniformCards candidates rarity count rng
         pure (cards, odds, next)
     | .other => rollStandardCombatCardsCount env.upgradeSpec candidates act .regularEncounter odds rng count true
-    | .combat kind => do
+    | .encounter kind fromCombat => do
         let (cards, odds, rng) ← rollStandardCombatCardsCount env.upgradeSpec candidates act kind odds rng count
-        let bonus := combat && p.isActiveForHooks && p.relics.any fun r =>
-          !r.isMelted && match (env.runRelic r.modelId).bonusPowerCardEveryNCombats with
-            | some (n, key) => n > 0 && r.internalData.getNatD key % n == n - 1
-            | none => false
-        if !bonus then pure (cards, odds, rng)
-        else
-          let typeOf := fun (id : ModelId) => (env.cardFactory id.entry 0 0).elim CardType.none (·.cardType)
-          let (power, odds, next) ← rollLastingCandyPowerCard env.upgradeSpec candidates typeOf cards act kind odds rng
-          pure (cards ++ power.toList, odds, next)
+        if fromCombat then appendCombatBonus env p candidates cards act kind odds rng
+        else pure (cards, odds, rng)
   if p.isActiveForHooks && p.relics.any (fun r => !r.isMelted && (env.runRelic r.modelId).cardModifier != .none) then
     let cards ← rolled.mapM fun c => materializeOfferedCard env p.playerId "reward" c.candidate c.upgraded
     let result ← modifyRunCards env.runRelic env.upgradeSpec p (.reward false true false combat) cards (some rng)
@@ -934,7 +930,7 @@ private def offerRunRewards (env : EffectEnv) (s : Expedition) (specs : List Run
       let some stream := rng | throw "missing player Rewards RNG"
       let source ← match spec with
         | .uniformCards rarity => pure (CardRewardRoll.uniform rarity)
-        | .cards true => pure (.combat .regularEncounter)
+        | .cards true => pure (.encounter .regularEncounter false)
         | .cards false => pure .other
         | _ => throw "expected a card reward"
       let (offer, updated, nextOdds, next) ← generateCardOffer env s owner source 3 odds stream

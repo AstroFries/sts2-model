@@ -295,7 +295,16 @@ theorem juzuBracelet_blocks_monster_and_elite (p : Player) (r : RelicInstance)
                 split <;> simp [h]
           exact ⟨hMono tx _ _ hAccMon, hMono tx _ _ hAccEl⟩
         · exact ih hTail
-  simpa [effectiveUnknownRoomBlacklist, hActive] using hSub hMem hNotMelted hId
+  simp only [effectiveUnknownRoomBlacklist, List.foldl_cons, List.foldl_nil, hActive,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  apply List.foldlRecOn (motive := fun xs => RoomType.monster ∈ xs ∧ RoomType.elite ∈ xs)
+  · exact hSub hMem hNotMelted hId
+  · intro acc h card _
+    split
+    · split
+      · exact ⟨List.mem_append_left _ h.1, List.mem_append_left _ h.2⟩
+      · exact h
+    · exact h
 
 theorem bowlerHat_and_dragonFruit_gold_gain (p : Player) (amount currentHp maxHp : Nat)
     (hActive : p.isActiveForHooks = true)
@@ -813,5 +822,30 @@ theorem tickDeckCard_preserves_identity (card kept : CardInstance) (key : String
   · simp [Sts2Model.Command.tickDeckCard, expired] at h
     subst kept
     exact ⟨rfl, rfl, rfl⟩
+
+/-- Melting changes exactly the first live wax slot. The preceding inventory
+    and all later relics (including identical copies) remain in order. -/
+theorem meltFirstWax_first_live (before after : List RelicInstance) (wax : RelicInstance)
+    (prior : ∀ r ∈ before, (r.isWax && !r.isMelted) = false)
+    (live : wax.isWax = true) (intact : wax.isMelted = false) :
+    meltFirstWax (before ++ wax :: after) =
+      before ++ { wax with isMelted := true } :: after := by
+  induction before with
+  | nil => simp [meltFirstWax, live, intact]
+  | cons r rs ih =>
+    have skip := prior r (by simp)
+    have tail := ih (fun x hx => prior x (List.mem_cons_of_mem _ hx))
+    simp only [List.cons_append, meltFirstWax, skip, Bool.false_eq_true, ↓reduceIte, tail]
+
+/-- No slot is removed and the live supply decreases by one, saturating at zero. -/
+theorem meltFirstWax_inventory (rs : List RelicInstance) :
+    let active := fun r : RelicInstance => r.isWax && !r.isMelted
+    (meltFirstWax rs).map (·.modelId) = rs.map (·.modelId) ∧
+      (meltFirstWax rs).countP active = rs.countP active - 1 := by
+  induction rs with
+  | nil => simp [meltFirstWax]
+  | cons r rs ih =>
+    cases h : (r.isWax && !r.isMelted) <;>
+      simp [meltFirstWax, h, ih.1, ih.2]
 
 end Sts2Proofs

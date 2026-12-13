@@ -226,16 +226,15 @@ where
 /-- `LastingCandy`: roll one Power card from reward candidates (preferring cards not already offered),
     using `CardFactory.CreateForReward(Owner, 1, ...)` semantics (`CreationSource.Other` / A0 rarity odds). -/
 def rollLastingCandyPowerCard (upgradeSpec : CardUpgradeLookup)
-    (candidates : List RewardCardCandidate) (cardTypeOf : ModelId → CardType)
+    (candidates : List RewardCardCandidate) (cardTypeOf : ModelId → Except String CardType)
     (existing : List RolledRewardCard) (actIndex : Nat) (kind : CardRarityOddsType)
     (odds : CardRarityOddsF32) (rng : Rng) :
     Except String (Option RolledRewardCard × CardRarityOddsF32 × Rng) := do
-  let uniquePowers := candidates.filter fun c =>
-    cardTypeOf c.modelId == .power && !existing.any (·.modelId == c.modelId)
-  let pool := if !uniquePowers.isEmpty then uniquePowers
-    else candidates.filter fun c => cardTypeOf c.modelId == .power
+  let powers ← candidates.filterM fun c => do return (← cardTypeOf c.modelId) == .power
+  let uniquePowers := powers.filter fun c => !existing.any (·.modelId == c.modelId)
+  let pool := if !uniquePowers.isEmpty then uniquePowers else powers
   if pool.isEmpty then return (none, odds, rng)
-  let (rolled, nextOdds, nextRng) ← rollStandardCombatCardsCount upgradeSpec pool actIndex kind odds rng 1
+  let (rolled, nextOdds, nextRng) ← rollStandardCombatCardsCount upgradeSpec pool actIndex kind odds rng 1 true
   return (rolled.head?, nextOdds, nextRng)
 
 -- ============================================================================

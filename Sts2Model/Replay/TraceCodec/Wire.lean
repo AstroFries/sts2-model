@@ -404,6 +404,13 @@ def isModeledWireEnchantment (entry : String) : Bool :=
     || entry == "CORRUPTED" || entry == "MOMENTUM" || entry == "VIGOROUS"
     || entry == "SWIFT" || entry == "SOWN" || entry == "GOOPY"
 
+structure WireUnknownPointQuest where
+  visits : Nat
+  reward : String
+  finalBlacklist : List String
+  roomsEntered : Nat
+  deriving Repr, DecidableEq, Inhabited, FromJson, ToJson
+
 structure WireCard where
   instanceId   : Nat
   modelEntry   : String
@@ -426,6 +433,7 @@ structure WireCard where
   enchantment : Option WireEnchantment := none
   baseDamage   : Int := 0
   baseBlock    : Int := 0
+  unknownPointQuest : Option WireUnknownPointQuest := none
   florescenceExhausted : Option Nat := none
   gainsBlock   : Bool := false
   singleTurnSly : Bool := false
@@ -448,6 +456,7 @@ instance : ToJson WireCard where
     , ("baseDamage", toJson c.baseDamage)
     , ("baseBlock", toJson c.baseBlock)
     , ("gainsBlock", toJson c.gainsBlock) ] ++
+    (c.unknownPointQuest.toList.map fun quest => ("unknownPointQuest", toJson quest)) ++
     (c.florescenceExhausted.toList.map fun count => ("florescenceExhausted", toJson count)) ++
     (if c.deckVersionKnown || c.deckVersionId.isSome then [("deckVersionId", toJson c.deckVersionId)] else []) ++
     (c.canonicalCost.toList.map fun cost => ("canonicalCost", toJson cost)) ++
@@ -482,6 +491,7 @@ instance : FromJson WireCard where
     let upg ← getFieldD j "upgradeLevel" 0
     let bd ← getFieldD j "baseDamage" 0
     let bb ← getFieldD j "baseBlock" 0
+    let unknownPointQuest ← getFieldOpt j "unknownPointQuest"
     let florescenceExhausted ← getFieldOpt j "florescenceExhausted"
     let gb ← getFieldD j "gainsBlock" false
     let singleTurnSly ← getFieldD j "singleTurnSly" false
@@ -501,7 +511,7 @@ instance : FromJson WireCard where
         , canonicalCost := canonical, energyCostModifiers := energyModifiers, temporaryStarCosts := starModifiers
         , starCost := sc, starCostX := sx, upgradeLevel := upg, baseDamage := bd, baseBlock := bb, gainsBlock := gb
         , baseReplayCount, extraReplayThisTurn, enchantment
-        , florescenceExhausted, singleTurnSly, keywords := kw, tags }
+        , unknownPointQuest, florescenceExhausted, singleTurnSly, keywords := kw, tags }
 
 structure WireRelic where
   modelEntry : String

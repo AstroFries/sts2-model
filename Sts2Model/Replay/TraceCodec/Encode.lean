@@ -143,6 +143,8 @@ def encodeCard (c : CardInstance) : WireCard :=
       else none
   , baseDamage := c.baseDamage.truncate
   , baseBlock := c.baseBlock.truncate
+  , unknownPointQuest := c.unknownPointQuest.map fun q =>
+      ⟨q.visits, q.reward, q.finalBlacklist.map encodeRoomType, c.internalData.getNatD InternalKey.questRoomsEntered⟩
   , florescenceExhausted := c.internalData.getNat? InternalKey.florescenceExhausted
   , gainsBlock := c.gainsBlock
   , singleTurnSly := c.singleTurnSly

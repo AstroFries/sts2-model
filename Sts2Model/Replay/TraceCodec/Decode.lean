@@ -216,6 +216,8 @@ def decodeCard (w : WireCard) : Except String CardInstance := do
     unless isModeledWireEnchantment e.modelEntry do throw s!"unsupported enchantment: {e.modelEntry}"
     if e.modelEntry == "GOOPY" && !w.deckVersionKnown && w.deckVersionId.isNone then
       throw s!"missing deckVersionId for Goopy card {w.instanceId}"
+  let unknownPointQuest ← w.unknownPointQuest.mapM fun q => do
+    return UnknownPointQuest.mk q.visits q.reward (← q.finalBlacklist.mapM decodeRoomType)
   .ok { instanceId := w.instanceId
       , modelId := ModelId.mkCard w.modelEntry
       , ownerId := w.ownerId
@@ -240,7 +242,9 @@ def decodeCard (w : WireCard) : Except String CardInstance := do
             disabled := e.disabled }
       , baseDamage := Dec.ofInt w.baseDamage
       , baseBlock := Dec.ofInt w.baseBlock
+      , unknownPointQuest
       , internalData := InternalData.empty.setOptNat InternalKey.florescenceExhausted w.florescenceExhausted
+          |> (·.setNatNonZero InternalKey.questRoomsEntered (w.unknownPointQuest.elim 0 (·.roomsEntered)))
       , gainsBlock := w.gainsBlock }
 
 def decodeRelic (w : WireRelic) : Except String RelicInstance := do

@@ -593,9 +593,9 @@ def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLooku
         let seen := r.counter + 1
         owner := { owner with relics := owner.relics.set i { r with counter := seen } }
         if seen % Int.ofNat every == 0 then
-          let some stream := owner.nonCombatGenerationRng | throw "missing player non-combat generation RNG"
+          let some generation := owner.nonCombatGenerationRng | throw "missing player non-combat generation RNG"
           let eligible := owner.deck.filter (Command.canOfferCardUpgradeWith lookup)
-          let (picked?, next) := stream.nextItem eligible
+          let (picked?, next) := generation.nextItem eligible
           let deck ← match picked? with
             | none => pure owner.deck
             | some card => upgradeDeckInstances lookup owner.deck [card.instanceId]
