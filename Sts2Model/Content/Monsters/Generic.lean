@@ -1,5 +1,5 @@
 /-
-  Unified Generic monster definitions (11 monsters).
+  Unified Generic monster definitions (12 monsters).
 -/
 import Sts2Model.Content.Types
 
@@ -54,6 +54,35 @@ def genericMonsterDefs : List MonsterDef := [
       { moveId := "NOTHING", effect := (pure ()) } ] },
   coopGuardianDef,
   cultistDef,
+  -- `FakeMerchantMonster.cs:21–111`: 165 / A8 175 HP; starts at `SWIPE_MOVE`, alternates via
+  -- `RAND_MOVE` (Enrage has 3-turn cooldown) and `RAND_ATTACK_MOVE` (after `THROW_RELIC_MOVE`).
+  { id := "FAKE_MERCHANT_MONSTER"
+  , initialStateId := "SWIPE_MOVE"
+  , nodes := [
+      { id := "SWIPE_MOVE", followUpId := "RAND_MOVE" },
+      { id := "SPEW_COINS_MOVE", followUpId := "RAND_MOVE" },
+      { id := "THROW_RELIC_MOVE", followUpId := "RAND_ATTACK_MOVE" },
+      { id := "ENRAGE_MOVE", followUpId := "RAND_MOVE" },
+      { id := "RAND_MOVE", dynamicBranches := [
+          { target := { stateId := "SWIPE_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "SPEW_COINS_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "THROW_RELIC_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "ENRAGE_MOVE", repeatType := .cannotRepeat, cooldown := 3 }, conditions := [], weight := (1, 1) } ] },
+      { id := "RAND_ATTACK_MOVE", dynamicBranches := [
+          { target := { stateId := "SWIPE_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "SPEW_COINS_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "THROW_RELIC_MOVE", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) } ] } ]
+  , moves := [
+      { moveId := "SWIPE_MOVE", isAttackIntent := true
+      , effect := EffectM.attackAsc .allAllies { threshold := 9, baseVal := 13, ascVal := 15 } 1 },
+      { moveId := "SPEW_COINS_MOVE", isAttackIntent := true
+      , effect := EffectM.attackAsc .allAllies (AscensionVal.const 2) 8 },
+      { moveId := "THROW_RELIC_MOVE", isAttackIntent := true
+      , effect := do
+          EffectM.attackAsc .allAllies { threshold := 9, baseVal := 9, ascVal := 10 } 1
+          EffectM.applyPower .allAllies (mkFrailPower 1) (Dec.ofNat 1) },
+      { moveId := "ENRAGE_MOVE"
+      , effect := EffectM.applyPower .self (mkStrengthPower 2) (Dec.ofNat 2) } ] },
   { id := "MULTI_ATTACK_MOVE_MONSTER"
   , initialStateId := "POKE"
   , nodes := [

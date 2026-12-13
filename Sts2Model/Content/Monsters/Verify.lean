@@ -1,5 +1,5 @@
 /-
-  Kernel-verified Monster catalog & blueprint well-formedness proofs (113 monsters).
+  Kernel-verified Monster catalog & blueprint well-formedness proofs (114 monsters).
 -/
 import Sts2Model.Core.SortedList
 import Sts2Model.Content.Monsters.Act1
@@ -25,7 +25,7 @@ private theorem genericMonsters_sorted : isStrictlySorted (genericMonsterDefs.ma
 
 private theorem underdocksMonsters_sorted : isStrictlySorted (underdocksMonsterDefs.map (·.id)) = true := by decide
 
-theorem allMonsterDefs_length : allMonsterDefs.length = 113 := by decide
+theorem allMonsterDefs_length : allMonsterDefs.length = 114 := by decide
 
 theorem allMonsterDefs_nodup : (allMonsterDefs.map (·.id)).Nodup := by
   have h := nodup_flatten_of_sortedDisjoint (monsterGroups.map (fun g => g.map (·.id)))
