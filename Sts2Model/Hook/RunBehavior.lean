@@ -14,6 +14,7 @@ open Sts2Model.Model
 inductive DeckEnchantment where
   | goopy | instinct | momentum | sharp | adroit | nimble | swift | glam | royallyApproved
   | imbued | tezcatarasEmber | clone | sown | slither | spiral | steady
+  | perfectFit | soulsPower | vigorous | corrupted
   deriving Repr, DecidableEq
 
 namespace DeckEnchantment
@@ -35,6 +36,10 @@ def modelId : DeckEnchantment → ModelId
   | .slither => ModelId.mkEnchantment "SLITHER"
   | .spiral => ModelId.mkEnchantment "SPIRAL"
   | .steady => ModelId.mkEnchantment "STEADY"
+  | .perfectFit => ModelId.mkEnchantment "PERFECT_FIT"
+  | .soulsPower => ModelId.mkEnchantment "SOULS_POWER"
+  | .vigorous => ModelId.mkEnchantment "VIGOROUS"
+  | .corrupted => ModelId.mkEnchantment "CORRUPTED"
 
 def fromModelId (mid : ModelId) : Option DeckEnchantment :=
   if mid.category != ModelCategory.enchantment.slug then none
@@ -55,6 +60,10 @@ def fromModelId (mid : ModelId) : Option DeckEnchantment :=
     | "SLITHER" => some .slither
     | "SPIRAL" => some .spiral
     | "STEADY" => some .steady
+    | "PERFECT_FIT" => some .perfectFit
+    | "SOULS_POWER" => some .soulsPower
+    | "VIGOROUS" => some .vigorous
+    | "CORRUPTED" => some .corrupted
     | _ => none
 
 /-- `EnchantmentModel.CanEnchant` plus the concrete tag/type restriction. -/
@@ -63,15 +72,17 @@ def canEnchant (kind : DeckEnchantment) (card : CardInstance) (inDeck : Bool := 
     (match card.cardType with | .status | .curse | .quest => false | _ => true) &&
     (match kind with
      | .goopy => card.hasTag .defend
-     | .adroit | .swift | .glam | .tezcatarasEmber | .clone | .sown | .steady => true
+     | .adroit | .swift | .glam | .tezcatarasEmber | .clone | .sown | .steady | .perfectFit => true
+     | .soulsPower => card.hasKeyword .exhaust
      | .slither => !card.hasKeyword .unplayable && !card.energyCost.costsX
      | .spiral => card.rarity == .basic && (card.hasTag .strike || card.hasTag .defend)
      | .nimble => card.gainsBlock
-     | .instinct | .momentum | .sharp => card.cardType == .attack
+     | .instinct | .momentum | .sharp | .vigorous | .corrupted => card.cardType == .attack
      | .royallyApproved => card.cardType == .attack || card.cardType == .skill
      | .imbued => card.cardType == .skill)
 
-/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`, `TezcatarasEmber`, `Steady`). -/
+/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`,
+    `TezcatarasEmber`, `Steady`, `SoulsPower`). -/
 def applyToCard (kind : DeckEnchantment) (amount : Int) (card : CardInstance)
     (inDeck : Bool) : Except String CardInstance :=
   if kind.canEnchant card inDeck then
@@ -79,6 +90,7 @@ def applyToCard (kind : DeckEnchantment) (amount : Int) (card : CardInstance)
     let withKw := match kind with
       | .goopy => attached.addKeyword .exhaust
       | .steady => attached.addKeyword .retain
+      | .soulsPower => attached.removeKeyword .exhaust
       | .royallyApproved => (attached.addKeyword .innate).addKeyword .retain
       | .tezcatarasEmber =>
           let delta := -attached.energyCost.getWithModifiers attached.isCanonical CostModifiers.none
@@ -96,6 +108,10 @@ private theorem addKeyword_preserves_identity (c : CardInstance) (kw : CardKeywo
   unfold CardInstance.addKeyword
   split <;> exact ⟨rfl, rfl⟩
 
+private theorem removeKeyword_preserves_identity (c : CardInstance) (kw : CardKeyword) :
+    (c.removeKeyword kw).instanceId = c.instanceId ∧ (c.removeKeyword kw).ownerId = c.ownerId :=
+  ⟨rfl, rfl⟩
+
 /-- Applying an enchantment cannot change the identity referenced by future combat copies. -/
 theorem applyToDeckCard_preserves_identity (kind : DeckEnchantment) (amount : Int)
     (card next : CardInstance) (applied : kind.applyToDeckCard amount card = .ok next) :
@@ -105,6 +121,7 @@ theorem applyToDeckCard_preserves_identity (kind : DeckEnchantment) (amount : In
   · split at applied
     · cases applied; exact addKeyword_preserves_identity _ .exhaust
     · cases applied; exact addKeyword_preserves_identity _ .retain
+    · cases applied; exact removeKeyword_preserves_identity _ .exhaust
     · cases applied
       have h1 := addKeyword_preserves_identity
         { card with enchantment := some { modelId := DeckEnchantment.modelId .royallyApproved, amount } } .innate
@@ -140,8 +157,12 @@ inductive RunRewardSpec where
   | potion
   | relic
   | relicOfRarity (rarity : RelicRarity)
+  | specificRelic (modelId : ModelId)
   | cards (encounter : Bool)
   | uniformCards (rarity : CardRarity)
+  | colorlessCards
+  | classUniformCards (characterId : ModelId) (rarity : CardRarity)
+  | filteredClassCards (rarity : CardRarity) (cardType : CardType) (upgradeAll : Bool := false)
   deriving Repr, DecidableEq
 
 inductive TransformSelection where
@@ -306,6 +327,22 @@ abbrev RunRelicRegistry := ModelId → RunRelicBehavior
 inductive EventGeneratedCardKind where
   | colorlessDefaultOdds
   | classRareUniformNoUpgrade
+  | classPowerDefaultOdds
+  | classZeroCostDefaultOdds
+  deriving Repr, DecidableEq
+
+/-- Card-generation rules for `EventModel.SelectCardsToAddToDeckFromGrid`
+    (`BrainLeech.cs:63–73`, `RoomFullOfCheese.cs:37–45`). -/
+inductive EventGeneratedGridKind where
+  | classDefaultOdds
+  | classCommonUniform
+  deriving Repr, DecidableEq
+
+/-- Declarative bag-pull actions run during event initialization right after `CalculateVars`
+    (`RelicTrader.cs:58–74`, `WelcomeToWongos.cs:91`). -/
+inductive EventInitAction where
+  | pullRelicsFromFront (count : Nat) (keyPrefix : String)
+  | pullShopRelicOfRarity (rarity : RelicRarity) (key : String)
   deriving Repr, DecidableEq
 
 /-- Atomic effect executed when a player selects an event option (`EventModel.cs`).
@@ -324,19 +361,37 @@ inductive EventEffect where
   | addCard (entry : String)
   | addRandomCard (entries : List String)
   | addGeneratedRewardCard (kind : EventGeneratedCardKind)
+  | addMadScience (cardType : CardType) (rider : String)
+  | addRandomCurse
   | removeChosenCards (count : Nat)
+  | removeChosenCardsMatching (tag : CardTag) (basicOnly : Bool) (count : Nat)
+  | removeCardByInstanceId (instanceId : CardInstanceId)
   | upgradeChosenCards (count : Nat)
   | upgradeRandomDeckCard (upgradeAll : Bool)
+  | upgradeRandomDeckCardsStable (count : Nat)
+  | upgradeRandomDeckCardsDistinct (count : Nat)
+  | downgradeRandomDeckCards (count : Nat)
+  | cloneEntireDeck
   | transformChosenCardsRandom (count : Nat)
   | transformChosenBasicTo (entry : String)
   | enchantChosenCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
+  | enchantChosenCardsFiltered (kind : DeckEnchantment) (amount : Int) (count : Nat) (cardType : Option CardType)
   | obtainRelic (modelId : ModelId)
   | obtainRelicWithData (modelId : ModelId) (initialData : InternalData)
   | obtainRandomRelic (entries : List String)
   | pullAndObtainRelic
+  | pullAndObtainShopRelic (rarity : RelicRarity)
+  | removeRelicAt (index : Nat)
+  | discardPotionAt (slot : Nat)
   | offerRewards (specs : List RunRewardSpec)
   | offerUniformPotion
   | offerSpecificPotion (entry : String)
+  | offerPotionOfRarity (rarity : PotionRarity)
+  | offerEventRngRelic
+  | chooseGeneratedCardsGrid (kind : EventGeneratedGridKind) (generatedCount pickCount : Nat)
+  | startCrystalSphere (divinationCount : Nat)
+  | addWongoPoints (points : Nat)
+  | abandonRun
   | completeAndRemoveDeckCards (modelId : ModelId) (firstOnly : Bool)
   | setExtraFlag (flag : String)
   deriving Repr, DecidableEq
@@ -357,6 +412,8 @@ structure EventCombatLaunch where
   slotName          : Nat → String := fun _ => ""
   extraSpecialCards : List String := []
   extraRunRewards   : List RunRewardSpec := []
+  shouldGiveRewards : Bool := true
+  fixedGoldReward   : Option Nat := none
   shouldResume      : Bool := false
   resumePage        : Option String := none
 
@@ -376,12 +433,24 @@ structure EventOptionSpec where
 structure EventSpec where
   id            : String
   isShared      : Bool := false
+  /-- `Owner.CanUseOrRemovePotions = false` during active event (`RanwidTheElder`, `StoneOfAllTime`, `TheFutureOfPotions`). -/
+  locksPotions  : Bool := false
   /-- `EventModel.IsAllowed`: receives `runState`, `currentHp`, `maxHp`, and `hasAvailableRelics`. -/
   isAllowed     : RunState → Nat → Nat → Bool → Bool := fun _ _ _ _ => true
+  /-- Optional extended `IsAllowed` receiving `(unlockedClasses, isRelicTradable)`. -/
+  isAllowedWithEnv : (Player → List ModelId) → (RelicInstance → Bool) → RunState → Nat → Nat → Bool → Bool :=
+    fun _ _ _ _ _ _ => true
   /-- `EventModel.CalculateVars`: evaluated once upon entering the event with the seeded event `Rng`. -/
   calculateVars : RunState → Nat → Nat → Rng → InternalData × Rng := fun _ _ _ rng => (InternalData.empty, rng)
+  /-- Optional extended `CalculateVars` receiving `(unlockedClasses, isRelicTradable)`. -/
+  calculateVarsWithEnv : Option ((Player → List ModelId) → (RelicInstance → Bool) → RunState → Nat → Nat → Rng → InternalData × Rng) := none
+  /-- Declarative relic-bag initialization pulls executed right after `calculateVars`. -/
+  initActions   : List EventInitAction := []
   /-- Options for `(page, runState, currentHp, maxHp, vars)`. -/
   options       : String → RunState → Nat → Nat → InternalData → List EventOptionSpec
+  /-- Resumption effects when a `shouldResume := true`, `shouldGiveRewards := false` event combat ends.
+      Receives `(resumePage, enemyEscaped)`. -/
+  onCombatResume : String → Bool → List EventEffect := fun _ _ => []
 
 abbrev EventRegistry := String → Option EventSpec
 

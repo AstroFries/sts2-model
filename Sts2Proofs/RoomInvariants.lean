@@ -1212,4 +1212,102 @@ theorem steady_adds_retain_keyword (amount : Int) (card next : CardInstance)
     by_cases hMem : CardKeyword.retain ∈ card.keywords <;> simp [hMem]
   · contradiction
 
+/-- `SoulsPower.cs:12–28`: `DeckEnchantment.soulsPower` requires the `Exhaust` keyword and removes it
+    upon application. -/
+theorem soulsPower_requires_and_removes_exhaust (amount : Int) (card next : CardInstance)
+    (hOk : DeckEnchantment.soulsPower.applyToDeckCard amount card = .ok next) :
+    card.hasKeyword .exhaust = true ∧ next.hasKeyword .exhaust = false := by
+  unfold DeckEnchantment.applyToDeckCard DeckEnchantment.applyToCard at hOk
+  split at hOk
+  · rename_i hCan
+    cases hOk
+    unfold DeckEnchantment.canEnchant at hCan
+    simp only [Bool.and_eq_true] at hCan
+    refine ⟨hCan.2, ?_⟩
+    unfold CardInstance.removeKeyword CardInstance.hasKeyword
+    simp
+  · contradiction
+
+/-- `PerfectFit.cs:10–17`: `applyPerfectFitShuffleOrder` preserves exact draw pile length. -/
+theorem perfectFit_shuffle_preserves_length (cards : List CardInstance) :
+    (Sts2Model.Command.applyPerfectFitShuffleOrder cards).length = cards.length := by
+  unfold Sts2Model.Command.applyPerfectFitShuffleOrder
+  simp only [List.length_append, List.length_reverse]
+  induction cards with
+  | nil => rfl
+  | cons c cs ih =>
+      simp only [List.filter_cons, List.length_cons]
+      cases h : c.enchantment.any (·.modelId == ModelId.mkEnchantment "PERFECT_FIT") <;>
+        simp <;> omega
+
+/-- `WelcomeToWongos.cs:91,148`: any relic returned by `RelicGrabBag.pullFromFrontMatching` satisfies
+    the caller's eligibility predicate. -/
+theorem pullFromFrontMatching_eligible (b : RelicGrabBag) (rarity : RelicRarity)
+    (eligible : ModelId → Bool) (mid : ModelId)
+    (hPick : (b.pullFromFrontMatching rarity eligible).2 = some mid) :
+    eligible mid = true := by
+  have popOk : ∀ (xs : List ModelId) (id : ModelId) (rest : List ModelId),
+      (do let x ← xs.find? eligible; pure (x, xs.erase x)) = some (id, rest) →
+      eligible id = true := by
+    intro xs id rest hPop
+    cases hFind : xs.find? eligible with
+    | none => simp [hFind] at hPop
+    | some x =>
+        simp [hFind] at hPop
+        cases hPop.1
+        exact List.find?_some hFind
+  unfold RelicGrabBag.pullFromFrontMatching at hPick
+  dsimp only at hPick
+  split at hPick
+  · split at hPick
+    · contradiction
+    · rename_i midId rest hPop
+      cases hPick
+      exact popOk _ mid rest hPop
+  · split at hPick
+    · contradiction
+    · rename_i midId rest hPop
+      cases hPick
+      exact popOk _ mid rest hPop
+
+/-- `CrystalSphereMinigame.cs:261–280`: every valid cell click strictly decrements `divinationCount` by 1. -/
+theorem crystalSphere_click_decrements_divinations (g g' : CrystalSphereState) (x y curses : Nat)
+    (hClick : g.clickCell x y = .ok (g', curses)) :
+    g'.divinationCount + 1 = g.divinationCount := by
+  have clearPres : ∀ (s : CrystalSphereState) (cx cy : Nat),
+      (s.clearCell cx cy).1.divinationCount = s.divinationCount := by
+    intro s cx cy
+    unfold CrystalSphereState.clearCell
+    split
+    · rfl
+    · dsimp only
+      split
+      · rfl
+      · split <;> rfl
+  have foldPres : ∀ (targets : List (Nat × Nat)) (s : CrystalSphereState) (acc : Nat),
+      (targets.foldl (fun (cur, cAcc) (cx, cy) =>
+        let (next, c) := cur.clearCell cx cy
+        (next, cAcc + c)) (s, acc)).1.divinationCount = s.divinationCount := by
+    intro targets
+    induction targets with
+    | nil => intro s acc; rfl
+    | cons p ps ih =>
+        intro s acc
+        cases p with
+        | mk cx cy =>
+            simp only [List.foldl_cons]
+            rw [ih]
+            exact clearPres s cx cy
+  unfold CrystalSphereState.clickCell at hClick
+  simp only [Except.bind, bind, pure, Except.pure] at hClick
+  split at hClick
+  · rename_i hPos
+    split at hClick
+    · cases hClick
+      rw [foldPres]
+      simp only []
+      omega
+    · contradiction
+  · contradiction
+
 end Sts2Proofs

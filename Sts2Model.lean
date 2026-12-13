@@ -99,6 +99,7 @@ import Sts2Model.Run.Rewards
 import Sts2Model.Run.Merchant
 import Sts2Model.Run.Acquisition
 import Sts2Model.Run.Rooms
+import Sts2Model.Run.CrystalSphere
 import Sts2Model.Run.Expedition
 
 import Sts2Model.Content.Characters.SharedPools
@@ -121,6 +122,7 @@ import Sts2Model.Content.Relics.EventAncient
 import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Events.Overgrowth
 import Sts2Model.Content.Events.Underdocks
+import Sts2Model.Content.Events.Hive
 
 namespace Sts2Model
 

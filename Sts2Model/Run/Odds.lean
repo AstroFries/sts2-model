@@ -334,6 +334,23 @@ theorem hasAvailableRelics_iff_pullable (b : RelicGrabBag) :
     cases common <;> cases uncommon <;> cases rare <;> cases shop <;> cases fallback <;>
       simp [hasAvailableRelics, pullFromFront, findNonEmptyRarity, findMatchingRarity, getDeque]
 
+/-- Front-of-bucket filtered pull matching `RelicGrabBag.PullFromFront(rarity, filter)`
+    (`WelcomeToWongos.cs:91,148`). Rejected relics stay in their buckets. -/
+def pullFromFrontMatching (b : RelicGrabBag) (rarity : RelicRarity) (eligible : ModelId → Bool) :
+    RelicGrabBag × Option ModelId :=
+  let pop (xs : List ModelId) := do
+    let id ← xs.find? eligible
+    pure (id, xs.erase id)
+  match findMatchingRarity b rarity (·.any eligible) with
+  | some r =>
+      match pop (b.getDeque r) with
+      | none => (b, none)
+      | some (id, rest) => (b.setDeque r rest, some id)
+  | none =>
+      match pop b.fallback with
+      | none => (b, none)
+      | some (id, rest) => ({ b with fallback := rest }, some id)
+
 /-- Shop filters skip an entire bucket if none of its relics qualify. Rejected
     relics stay in the bag; permanent run-eligibility pruning happens before the pull. -/
 def pullFromBackMatching (b : RelicGrabBag) (rarity : RelicRarity) (eligible : ModelId → Bool) :
