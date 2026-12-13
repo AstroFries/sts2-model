@@ -192,11 +192,19 @@ def effectiveUnknownRoomBlacklist (runRelics : RunRelicRegistry) (players : List
             else inner
         | none => inner) blocked) base
 
+/-- `LanternKey.cs:21–28`: true if an active player holds a permanent-deck `ForcedEventQuest`
+    targeting `actIndex`. -/
+def hasForcedEventQuestForAct (players : List Player) (actIndex : Nat) : Bool :=
+  players.any fun p => p.isActiveForHooks && p.deck.any fun c =>
+    c.forcedEventQuest.any (·.actIndex == actIndex)
+
 /-- The map modifier replaces even an event exclusion from the base roll.
     A sample is still consumed by the caller (UnknownMapPointOdds.cs). -/
 def RunNavigationState.unknownExclusions (nav : RunNavigationState) (reg : RunRelicRegistry)
     (base : List RoomType := []) : List RoomType :=
-  if nav.eventOnlyAct == some nav.runState.currentActIndex then [.monster, .elite, .treasure, .shop]
+  if nav.eventOnlyAct == some nav.runState.currentActIndex ||
+      hasForcedEventQuestForAct nav.runState.players nav.runState.currentActIndex then
+    [.monster, .elite, .treasure, .shop]
   else effectiveUnknownRoomBlacklist reg nav.runState.players base
 
 /-- Roll next unknown map point room type respecting active `ModifyUnknownMapPointRoomTypes` hooks. -/
@@ -614,11 +622,11 @@ def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLooku
   return (acc, stream)
 
 /-- Use the same damage and death-prevention hooks as combat, but without combat
-    piles or an active turn (`CreatureCmd.cs:285`, `FragrantMushroom.cs:31`). -/
-private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegistry))
+    piles or an active turn (`CreatureCmd.cs:285`, `FragrantMushroom.cs:31`, `EventModel`). -/
+def applyRunDamage (behaviors : Option (CombatState → BehaviorRegistry))
     (rs : RunState) (p : Player) (hp maxHp amount : Nat) (props : ValueProp) :
     Except String (Player × Nat × Nat) := do
-  let some registry := behaviors | throw "missing damage hooks for relic pickup"
+  let some registry := behaviors | throw "missing damage hooks for out-of-combat damage"
   let pc : Creature := { id := p.creatureId, modelId := p.characterId, playerId := some p.playerId
                          side := .player, currentHp := hp, maxHp }
   let state : CombatState :=
@@ -626,9 +634,14 @@ private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegis
       badges := rs.badges, runModels := rs.runModels, dominion := rs.dominion, roomType := rs.currentRoom }
   let (next, _) := Command.damageSingleTarget state (registry state) pc.id (Dec.ofNat amount) props none none
   if let some error := next.deathEffectError then throw error
-  let some player := next.findPlayer p.playerId | throw "pickup damage lost its player"
-  let some creature := next.findCreature pc.id | throw "pickup damage lost the player creature"
+  let some player := next.findPlayer p.playerId | throw "out-of-combat damage lost its player"
+  let some creature := next.findCreature pc.id | throw "out-of-combat damage lost the player creature"
   return (player, creature.currentHp, creature.maxHp)
+
+private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegistry))
+    (rs : RunState) (p : Player) (hp maxHp amount : Nat) (props : ValueProp) :
+    Except String (Player × Nat × Nat) :=
+  applyRunDamage behaviors rs p hp maxHp amount props
 
 private def removeSelectedCards (deck : List CardInstance) (count : Nat)
     (selected : Option (List CardInstanceId)) : Except String (List CardInstance) := do
@@ -648,15 +661,19 @@ private def duplicateDeckCardPickup (reg : RunRelicRegistry) (lookup : CardUpgra
   let ready := { s with nextId := freshDeckId s.owner.deck s.nextId }
   ready.add reg lookup src
 
-private def losePickupMaxHp (behaviors : Option (CombatState → BehaviorRegistry)) (rs : RunState)
+def loseRunMaxHp (behaviors : Option (CombatState → BehaviorRegistry)) (rs : RunState)
     (s : DeckAcquisition) (amount : Nat) : Except String DeckAcquisition := do
   -- CreatureCmd.cs:961–971 deals the excess damage before reducing maximum HP.
   let cap := max 1 (s.maxHp - amount)
   if s.hp + amount > s.maxHp then
-    let (owner, hp, _) ← applyPickupDamage behaviors rs s.owner s.hp s.maxHp
+    let (owner, hp, _) ← applyRunDamage behaviors rs s.owner s.hp s.maxHp
       (s.hp + amount - s.maxHp) DamageProps.nonCardHpLoss
     return { s with owner, hp := min cap hp, maxHp := cap }
   return { s with maxHp := cap }
+
+private def losePickupMaxHp (behaviors : Option (CombatState → BehaviorRegistry)) (rs : RunState)
+    (s : DeckAcquisition) (amount : Nat) : Except String DeckAcquisition :=
+  loseRunMaxHp behaviors rs s amount
 
 private def grantDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
     (factory : CardFactory) (behaviors : Option (CombatState → BehaviorRegistry)) (rs : RunState)
@@ -1140,5 +1157,26 @@ def beforeUnknownMapPointEntered (reg : RunRelicRegistry) (lookup : CardUpgradeL
       completed := completed ++ [(act, floor, p.playerId, src.modelId)]
       history := history ++ [.cardTransformation act floor p.playerId src.modelId card.modelId]
   return (acc, history, completed)
+
+/-- `SpoilsMap.cs:63–98` (`ModifyGeneratedMapLate` + `AfterMapGenerated`): locate the first
+    treasure node on `actMap`, store its coordinate on matching `spoilsMapQuest` deck cards,
+    and attach the quest marker to that map point. -/
+def attachSpoilsMapToActMap (players : List Player) (actMap : ActMap) (actIndex : Nat) :
+    List Player × ActMap :=
+  match actMap.firstTreasureCoord? with
+  | none => (players, actMap)
+  | some coord =>
+      players.foldl (fun (accPlayers, m) p =>
+        if !p.isActiveForHooks then (accPlayers ++ [p], m)
+        else
+          let (deck', m') := p.deck.foldl (fun (accDeck, mapCur) c =>
+            match c.spoilsMapQuest with
+            | some q =>
+                if q.actIndex == actIndex then
+                  let c' := { c with spoilsMapQuest := some { q with coord := some (coord.col, coord.row) } }
+                  (accDeck ++ [c'], mapCur.addQuest coord c.modelId)
+                else (accDeck ++ [c], mapCur)
+            | none => (accDeck ++ [c], mapCur)) ([], m)
+          (accPlayers ++ [{ p with deck := deck' }], m')) ([], actMap)
 
 end Sts2Model.Run

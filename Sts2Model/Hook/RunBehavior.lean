@@ -225,7 +225,7 @@ inductive RunDeckCardAddedEffect where
   deriving Repr, DecidableEq
 
 inductive RestSiteOptionKind where
-  | heal | smith | lift | dig | cook | clone | kindle | evolve | restore
+  | heal | smith | lift | dig | cook | clone | kindle | evolve | restore | hatch
   deriving Repr, DecidableEq, Inhabited
 
 inductive RewardCardOfferKind where
@@ -285,5 +285,61 @@ structure RunRelicBehavior where
 def RunRelicBehavior.neutral : RunRelicBehavior := {}
 
 abbrev RunRelicRegistry := ModelId → RunRelicBehavior
+
+-- ============================================================================
+-- Generic Ordinary / Shared Event Specifications (`EventModel.cs`)
+-- ============================================================================
+
+/-- Atomic effect executed when a player selects an event option (`EventModel.cs`).
+    All operations delegate to existing `Run/` acquisition, HP, gold, reward, and combat paths. -/
+inductive EventEffect where
+  | gainGold (amount : Nat)
+  | loseGold (amount : Nat)
+  | gainMaxHp (amount : Nat)
+  | loseMaxHp (amount : Nat)
+  | heal (amount : Nat)
+  | dealDamage (amount : Nat) (props : ValueProp)
+  | addCard (entry : String)
+  | obtainRelic (modelId : ModelId)
+  | offerRewards (specs : List RunRewardSpec)
+  | offerUniformPotion
+  | completeAndRemoveDeckCards (modelId : ModelId) (firstOnly : Bool)
+  | setExtraFlag (flag : String)
+  deriving Repr, DecidableEq
+
+/-- Encounter member specification used by shared combat events. -/
+structure EventCombatMember where
+  entry : String
+  minHp : Nat
+  maxHp : Nat
+  deriving Repr, DecidableEq
+
+/-- Combat launch specification for `EventModel.EnterCombatWithoutExitingEvent`. -/
+structure EventCombatLaunch where
+  encounterId       : ModelId
+  members           : List EventCombatMember
+  openingMove       : Nat → Option String := fun _ => none
+  slotName          : Nat → String := fun _ => ""
+  extraSpecialCards : List String := []
+  shouldResume      : Bool := false
+  resumePage        : Option String := none
+
+/-- One selectable option on an event page (`EventOption`). -/
+structure EventOptionSpec where
+  optionId    : String
+  effects     : List EventEffect := []
+  /-- Evaluated against the post-effect `RunState` to choose the next page (`none` = finished). -/
+  nextPage    : RunState → Option String := fun _ => none
+  /-- Optional combat encounter triggered by this option (only valid on `isShared` events). -/
+  enterCombat : Option (RunState → EventCombatLaunch) := none
+
+/-- Data-driven ordinary/shared event specification (`Core.Models/EventModel.cs`). -/
+structure EventSpec where
+  id        : String
+  isShared  : Bool := false
+  isAllowed : RunState → Nat → Nat → Bool := fun _ _ _ => true
+  options   : String → RunState → Nat → Nat → List EventOptionSpec
+
+abbrev EventRegistry := String → Option EventSpec
 
 end Sts2Model.Hook

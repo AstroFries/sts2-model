@@ -956,4 +956,212 @@ theorem allocCombatCardDupe_marks_dupe_strips_exhaust_and_vanishes
   refine ⟨rfl, ?_, rfl, rfl, rfl⟩
   simp
 
+/-- `ByrdonisEgg.cs:20–32`: `HatchRestSiteOption` is added at most once across any number of eggs
+    when no relic adds `.hatch`, and is present iff the active player's deck holds a hatchable card. -/
+theorem hatchRestSiteOption_deduplicated
+    (reg : RunRelicRegistry) (p : Player)
+    (hAct : p.isActiveForHooks = true)
+    (hNoRelicHatch : ∀ r ∈ p.relics, (reg r.modelId).addsRestSiteOption ≠ some .hatch) :
+    (availableRestSiteOptions reg p).countP (· == .hatch) =
+      if p.deck.any (·.restSiteHatchRelic.isSome) then 1 else 0 := by
+  let stepRelic (acc : List RestSiteOptionKind) (r : RelicInstance) : List RestSiteOptionKind :=
+    if r.isMelted then acc
+    else
+      let beh := reg r.modelId
+      let opt? := match beh.addsRestSiteOption, beh.restSiteLiftMax with
+        | some .lift, some (maxLifts, key) =>
+            if r.internalData.getNatD key 0 < maxLifts then some .lift else none
+        | some .cook, _ => if p.deck.countP (·.isRemovable) ≥ 2 then some .cook else none
+        | some .evolve, _ => if r.counter ≥ 6 then some .evolve else none
+        | some .restore, _ =>
+            let maxHp := r.internalData.getNatD InternalKey.wuppyMaxHp 60
+            if r.counter < Int.ofNat maxHp && !acc.contains .restore then some .restore else none
+        | some opt, _ => some opt
+        | none, _ => none
+      match opt? with
+      | some opt => acc ++ [opt]
+      | none => acc
+  have hRelicsNoHatch :
+      ∀ (rs : List RelicInstance) (acc : List RestSiteOptionKind),
+        (∀ r ∈ rs, (reg r.modelId).addsRestSiteOption ≠ some .hatch) →
+        RestSiteOptionKind.hatch ∉ acc →
+        RestSiteOptionKind.hatch ∉ rs.foldl stepRelic acc := by
+    intro rs
+    induction rs with
+    | nil => intro acc _ hAcc; exact hAcc
+    | cons r rs ih =>
+        intro acc hNo hAcc
+        rw [List.foldl_cons]
+        apply ih
+        · intro r' hr'; exact hNo r' (List.mem_cons_of_mem r hr')
+        · have hr : (reg r.modelId).addsRestSiteOption ≠ some .hatch := hNo r (List.mem_cons_self ..)
+          dsimp only [stepRelic]
+          by_cases hm : r.isMelted
+          · simp [hm, hAcc]
+          · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+            cases hOpt : (reg r.modelId).addsRestSiteOption with
+            | none => exact hAcc
+            | some opt =>
+                cases opt with
+                | hatch => exact absurd hOpt hr
+                | lift =>
+                    cases (reg r.modelId).restSiteLiftMax with
+                    | none => simp [hAcc]
+                    | some pair =>
+                        dsimp only
+                        split
+                        · next opt heq => split at heq <;> cases heq; simp [hAcc]
+                        · exact hAcc
+                | cook | evolve | restore =>
+                    dsimp only
+                    split
+                    · next opt heq => split at heq <;> cases heq; simp [hAcc]
+                    · exact hAcc
+                | heal | smith | dig | clone | kindle => simp [hAcc]
+  have hZeroCount : ∀ (xs : List RestSiteOptionKind), RestSiteOptionKind.hatch ∉ xs → xs.countP (· == .hatch) = 0 := by
+    intro xs h
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+        rw [List.mem_cons, not_or] at h
+        have hx : (x == .hatch) = false := by
+          cases x <;> simp_all
+        simp [hx, ih h.2]
+  have hEx : RestSiteOptionKind.hatch ∉ p.relics.foldl stepRelic [] :=
+    hRelicsNoHatch p.relics [] hNoRelicHatch (by simp)
+  have hExBool : (p.relics.foldl stepRelic []).contains .hatch = false := by
+    simpa [List.contains_iff_exists_mem_beq] using hEx
+  have hExCnt : (p.relics.foldl stepRelic []).countP (· == .hatch) = 0 := hZeroCount _ hEx
+  unfold availableRestSiteOptions
+  simp only [hAct, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  change (([RestSiteOptionKind.heal, RestSiteOptionKind.smith] ++ p.relics.foldl stepRelic [] ++
+      if p.deck.any (·.restSiteHatchRelic.isSome) && !(p.relics.foldl stepRelic []).contains .hatch then
+        [RestSiteOptionKind.hatch]
+      else []).countP (· == RestSiteOptionKind.hatch)) =
+    if p.deck.any (·.restSiteHatchRelic.isSome) then 1 else 0
+  rw [hExBool, List.countP_append, List.countP_append, hExCnt]
+  cases p.deck.any (·.restSiteHatchRelic.isSome) <;> rfl
+
+/-- `LanternKey.cs:21–28`: an active `ForcedEventQuest` targeting the current act forces
+    `unknownExclusions` to exclude all non-event rooms regardless of `base`. -/
+theorem forcedEventQuest_forces_event_only_in_target_act
+    (nav : RunNavigationState) (reg : RunRelicRegistry) (base : List RoomType)
+    (p : Player) (c : CardInstance) (q : ForcedEventQuest)
+    (hp : p ∈ nav.runState.players) (hAct : p.isActiveForHooks = true)
+    (hc : c ∈ p.deck) (hq : c.forcedEventQuest = some q)
+    (hActEq : q.actIndex = nav.runState.currentActIndex) :
+    nav.unknownExclusions reg base = [.monster, .elite, .treasure, .shop] := by
+  have hHas : hasForcedEventQuestForAct nav.runState.players nav.runState.currentActIndex = true := by
+    unfold hasForcedEventQuestForAct
+    rw [List.any_eq_true]
+    refine ⟨p, hp, ?_⟩
+    simp only [hAct, Bool.true_and]
+    rw [List.any_eq_true]
+    exact ⟨c, hc, by simp [hq, hActEq]⟩
+  simp [RunNavigationState.unknownExclusions, hHas]
+
+/-- `ActModel.PullNextEvent` (`ActModel.cs:463–469`): whenever a non-empty event queue yields an
+    event, it is the `Hook.ModifyNextEvent` image of a queue entry and is recorded in `visitedEventIds`. -/
+theorem pullNextEvent_records_visit_and_applies_override
+    (rs rs' : ActRoomSet) (runState runState' : RunState) (hp maxHp : Nat)
+    (eventReg : EventRegistry) (ev : ModelId)
+    (hPull : rs.pullNextEvent runState hp maxHp eventReg = (some ev, rs', runState')) :
+    runState'.visitedEventIds.contains ev = true ∧
+    ∃ entry ∈ rs.events, ev = ActRoomSet.modifyNextEvent runState.players runState.currentActIndex (ModelId.mkEvent entry) := by
+  unfold ActRoomSet.pullNextEvent at hPull
+  split at hPull
+  · cases hPull
+  · dsimp only at hPull
+    split at hPull
+    · cases hPull
+    · next entry hNext =>
+      cases hPull
+      constructor
+      · unfold RunState.addVisitedEvent
+        split
+        · assumption
+        · simp
+      · unfold ActRoomSet.nextEvent? at hNext
+        simp_all only
+        exact ⟨entry, List.mem_of_getElem? hNext, rfl⟩
+
+/-- `SpoilsMap.cs:63–98`: attaching `SpoilsMap` to an act map with a treasure node records the
+    quest marker on that treasure node. -/
+theorem attachSpoilsMapToActMap_marks_first_treasure
+    (p : Player) (actMap : ActMap) (coord : MapCoord)
+    (c : CardInstance) (q : SpoilsMapQuest) (actIndex : Nat)
+    (hAct : p.isActiveForHooks = true)
+    (hTreasure : actMap.firstTreasureCoord? = some coord)
+    (hc : c ∈ p.deck) (hq : c.spoilsMapQuest = some q) (hIdx : q.actIndex = actIndex) :
+    ((attachSpoilsMapToActMap [p] actMap actIndex).2.questsAt coord).contains c.modelId = true := by
+  have hAddPreserves : ∀ (m : ActMap) (q1 q2 : ModelId),
+      (m.questsAt coord).contains q1 = true → ((m.addQuest coord q2).questsAt coord).contains q1 = true := by
+    intro m q1 q2 h
+    unfold ActMap.addQuest ActMap.questsAt at *
+    split
+    · exact h
+    · simp only [List.filter_append, List.map_append, List.contains_append, h, Bool.true_or]
+  have hAddSelf : ∀ (m : ActMap) (q1 : ModelId),
+      ((m.addQuest coord q1).questsAt coord).contains q1 = true := by
+    intro m q1
+    unfold ActMap.addQuest ActMap.questsAt
+    split
+    · next hIn =>
+        rw [List.contains_iff_exists_mem_beq] at hIn ⊢
+        rcases hIn with ⟨x, hx, hEq⟩
+        simp only [beq_iff_eq] at hEq
+        subst hEq
+        refine ⟨q1, ?_, by simp⟩
+        rw [List.mem_map]
+        exact ⟨(coord, q1), List.mem_filter.mpr ⟨hx, by simp⟩, rfl⟩
+    · simp
+  have hFoldPres : ∀ (cs : List CardInstance) (accDeck : List CardInstance) (m : ActMap),
+      (m.questsAt coord).contains c.modelId = true →
+      ((cs.foldl (fun (accDeck, mapCur) card =>
+        match card.spoilsMapQuest with
+        | some q' =>
+            if q'.actIndex == actIndex then
+              let c' := { card with spoilsMapQuest := some { q' with coord := some (coord.col, coord.row) } }
+              (accDeck ++ [c'], mapCur.addQuest coord card.modelId)
+            else (accDeck ++ [card], mapCur)
+        | none => (accDeck ++ [card], mapCur)) (accDeck, m)).2.questsAt coord).contains c.modelId = true := by
+    intro cs
+    induction cs with
+    | nil => intro _ _ h; exact h
+    | cons x xs ih =>
+        intro accDeck m h
+        rw [List.foldl_cons]
+        apply ih
+        cases x.spoilsMapQuest with
+        | none => exact h
+        | some q' =>
+            dsimp only
+            split
+            · exact hAddPreserves m c.modelId x.modelId h
+            · exact h
+  have hFoldMem : ∀ (cs : List CardInstance) (accDeck : List CardInstance) (m : ActMap),
+      c ∈ cs →
+      ((cs.foldl (fun (accDeck, mapCur) card =>
+        match card.spoilsMapQuest with
+        | some q' =>
+            if q'.actIndex == actIndex then
+              let c' := { card with spoilsMapQuest := some { q' with coord := some (coord.col, coord.row) } }
+              (accDeck ++ [c'], mapCur.addQuest coord card.modelId)
+            else (accDeck ++ [card], mapCur)
+        | none => (accDeck ++ [card], mapCur)) (accDeck, m)).2.questsAt coord).contains c.modelId = true := by
+    intro cs
+    induction cs with
+    | nil => intro _ _ h; cases h
+    | cons x xs ih =>
+        intro accDeck m hMem
+        rw [List.foldl_cons]
+        rcases List.mem_cons.mp hMem with rfl | hTail
+        · apply hFoldPres
+          simp only [hq, hIdx, beq_self_eq_true, ↓reduceIte]
+          exact hAddSelf m c.modelId
+        · exact ih _ _ hTail
+  unfold attachSpoilsMapToActMap
+  simp only [hTreasure, List.foldl_cons, List.foldl_nil, hAct, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact hFoldMem p.deck [] actMap hc
+
 end Sts2Proofs

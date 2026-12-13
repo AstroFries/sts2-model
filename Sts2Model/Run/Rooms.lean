@@ -136,7 +136,7 @@ def availableRestSiteOptions (runRelics : RunRelicRegistry) (p : Player) : List 
   let base := [.heal, .smith]
   if !p.isActiveForHooks then base
   else
-    let extra := p.relics.foldl (fun acc r =>
+    let extraRelics := p.relics.foldl (fun acc r =>
       if r.isMelted then acc
       else
         let beh := runRelics r.modelId
@@ -153,7 +153,10 @@ def availableRestSiteOptions (runRelics : RunRelicRegistry) (p : Player) : List 
         match opt? with
         | some opt => acc ++ [opt]
         | none => acc) []
-    base ++ extra
+    let extraCards :=
+      if p.deck.any (·.restSiteHatchRelic.isSome) && !extraRelics.contains .hatch then [.hatch]
+      else []
+    base ++ extraRelics ++ extraCards
 
 /-- Execute `LiftRestSiteOption` for an active relic with remaining lift capacity (`Girya`). -/
 def liftRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except String Player := do
@@ -480,6 +483,54 @@ def pullNextEncounter (rs : ActRoomSet) (rt : RoomType) : Option String × ActRo
   | .elite   => (rs.nextEliteEncounter?, rs.markVisited .elite)
   | .boss    => (rs.nextBossEncounter?, rs.markVisited .boss)
   | _        => (none, rs)
+
+/-- `EventModel.cs:241`: deterministic per-event RNG seeded from `runSeed + slotOffset + xxh64(entry)`. -/
+def eventRng (runSeed : UInt64) (isShared : Bool) (playerSlotIndex : Nat) (eventEntry : String) : Rng :=
+  let offset : UInt64 := if isShared then 0 else UInt64.ofNat playerSlotIndex
+  Rng.ofSeed (runSeed + offset + xxh64String eventEntry)
+
+/-- `Hook.ModifyNextEvent` (`Hook.cs:1892`, `LanternKey.cs:30–37`): permanent-deck quest override. -/
+def modifyNextEvent (players : List Player) (actIndex : Nat) (currentEvent : ModelId) : ModelId :=
+  players.foldl (fun ev p =>
+    if !p.isActiveForHooks then ev
+    else p.deck.foldl (fun cur c =>
+      match c.forcedEventQuest with
+      | some q => if q.actIndex == actIndex then q.eventId else cur
+      | none => cur) ev) currentEvent
+
+/-- True iff some active player's permanent-deck quest forces `eventId` in `actIndex`. -/
+def isForcedEventForAct (players : List Player) (actIndex : Nat) (eventId : ModelId) : Bool :=
+  players.any fun p => p.isActiveForHooks && p.deck.any fun c =>
+    c.forcedEventQuest.any fun q => q.actIndex == actIndex && q.eventId == eventId
+
+private def advanceToValidEvent (events : List String) (runState : RunState)
+    (currentHp maxHp : Nat) (eventReg : EventRegistry) (visited : Nat) : Nat → Nat
+  | 0 => visited
+  | fuel + 1 =>
+      match events[visited % events.length]? with
+      | none => visited
+      | some entry =>
+          let mid := ModelId.mkEvent entry
+          let allowed := match eventReg entry with
+            | some spec => spec.isAllowed runState currentHp maxHp
+            | none => true
+          if allowed && !runState.visitedEventIds.contains mid then visited
+          else advanceToValidEvent events runState currentHp maxHp eventReg (visited + 1) fuel
+
+/-- `RoomSet.EnsureNextEventIsValid` (`RoomSet.cs:110–125`) + `ActModel.PullNextEvent` (`ActModel.cs:463–469`):
+    skips disallowed/already-visited events (falling back after a full cycle), applies `Hook.ModifyNextEvent`,
+    and records the resulting event in `runState.visitedEventIds`. -/
+def pullNextEvent (rs : ActRoomSet) (runState : RunState) (currentHp maxHp : Nat)
+    (eventReg : EventRegistry) : Option ModelId × ActRoomSet × RunState :=
+  if rs.events.isEmpty then (none, rs, runState)
+  else
+    let visited' := advanceToValidEvent rs.events runState currentHp maxHp eventReg rs.eventsVisited rs.events.length
+    let rs' := { rs with eventsVisited := visited' }
+    match rs'.nextEvent? with
+    | none => (none, rs', runState)
+    | some entry =>
+        let finalEv := modifyNextEvent runState.players runState.currentActIndex (ModelId.mkEvent entry)
+        (some finalEv, rs', runState.addVisitedEvent finalEv)
 
 end ActRoomSet
 
