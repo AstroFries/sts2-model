@@ -11,6 +11,8 @@ import Sts2Model.Run.Expedition
 import Sts2Model.Content.Monsters.Verify
 import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Events.Overgrowth
+import Sts2Model.Content.Events.SharedA
+import Sts2Model.Content.Events.SharedB
 
 namespace Sts2Model.Content
 
@@ -303,6 +305,13 @@ theorem allOvergrowthEncounterMonsters_modeled :
 
 theorem allOvergrowthEvents_modeled :
     overgrowthEvents.all (fun id => ((questEventEntries ++ overgrowthEventEntries).lookup id).isSome) = true := by
+  decide
+
+/-- All 19 `ModelDb.AllSharedEvents` (`ModelDb.cs:159–180`) are modeled in
+    `questEventEntries ++ sharedAEventEntries ++ sharedBEventEntries`. -/
+theorem allSharedEvents_modeled :
+    allSharedEvents.all (fun id =>
+      ((questEventEntries ++ sharedAEventEntries ++ sharedBEventEntries).lookup id).isSome) = true := by
   decide
 
 end Sts2Model.Content

@@ -19,7 +19,7 @@ def catalogTests : List (String × Bool) :=
   , ("catalog_relics_316", allRelics.length == 316)
   , ("catalog_powers_304", allPowers.length == 304)
   , ("content_potions_68", allPotionDefs.length == 68)
-  , ("content_monsters_113", allMonsterDefs.length == 113) ]
+  , ("content_monsters_114", allMonsterDefs.length == 114) ]
 
 def unitTests : List (String × Bool) :=
   catalogTests ++ Sts2Tests.WitnessTests.cardUpgradeWitnesses ++ Sts2Tests.SilentTests.allSilentTests ++

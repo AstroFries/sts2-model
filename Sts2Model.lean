@@ -125,6 +125,7 @@ import Sts2Model.Content.Events.Underdocks
 import Sts2Model.Content.Events.Hive
 import Sts2Model.Content.Events.Glory
 import Sts2Model.Content.Events.SharedA
+import Sts2Model.Content.Events.SharedB
 
 namespace Sts2Model
 
