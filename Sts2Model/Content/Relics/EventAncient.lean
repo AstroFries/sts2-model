@@ -156,6 +156,84 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
             if participants.contains owner then
               [.applyPowerById owner (ModelId.mkPower "AIM_POWER") 3 .buff false (some owner)]
             else [] })
+  , ("PUMPKIN_CANDLE", fun _ =>
+      { modifyMaxEnergy := fun ctx player amount =>
+          if ctx.playerId == some player.playerId && ctx.amount > 0 then
+            amount.add Dec.one
+          else amount
+        afterCombatEnd := fun ctx _ =>
+          if ctx.amount > 0 then
+            ctx.playerId.elim [] fun pid => [.setRelicCounter pid ctx.ref.modelId (ctx.amount - 1)]
+          else [] })
+  , ("PHILOSOPHERS_STONE", fun _ =>
+      { modifyMaxEnergy := fun ctx player amount =>
+          if ctx.playerId == some player.playerId then amount.add Dec.one else amount
+        afterCombatRoomEntered := fun _ cs =>
+          cs.enemies.filterMap fun e =>
+            if e.isAlive then
+              some (.applyPowerById e.id (ModelId.mkPower "STRENGTH_POWER") 1 .buff true none)
+            else none
+        afterCreatureAddedToCombat := fun _ _ creature =>
+          if creature.side == .enemy then [.applyPower creature.id (mkStrengthPower 1) Dec.one none] else [] })
+  , ("BRILLIANT_SCARF", fun cs =>
+      let shouldModify (ctx : ListenerCtx) (card : CardInstance) : Bool :=
+        cs.isInProgress && ctx.playerId == some card.ownerId && ctx.amount == 5 &&
+          ((cs.findPlayer card.ownerId).bind (·.combatState)).any fun pcs =>
+            pcs.piles.hand.any (·.instanceId == card.instanceId) ||
+            pcs.piles.play.any (·.instanceId == card.instanceId)
+      { modifyEnergyCostInCombatLate := fun ctx card c =>
+          if shouldModify ctx card then Dec.zero else c
+        modifyStarCost := fun ctx card c =>
+          if shouldModify ctx card then Dec.zero else c
+        beforeSideTurnStart := fun ctx _ _ participants =>
+          if ctx.ownerId.any participants.contains then
+            ctx.playerId.elim [] fun pid => [.setRelicCounter pid ctx.ref.modelId 0]
+          else []
+        afterCardPlayed := fun ctx s card play =>
+          if s.isInProgress && !play.isAutoPlay && ctx.playerId == some card.ownerId then
+            [.setRelicCounter card.ownerId ctx.ref.modelId (ctx.amount + 1)]
+          else []
+        afterCombatEnd := fun ctx _ =>
+          ctx.playerId.elim [] fun pid => [.setRelicCounter pid ctx.ref.modelId 0] })
+  , ("MUSIC_BOX", fun _ =>
+      { beforeCardPlayed := fun ctx _ card _ =>
+          if ctx.playerId == some card.ownerId && card.cardType == .attack &&
+              !ctx.internalData.getBoolD InternalKey.musicBoxUsed &&
+              (ctx.internalData.getNat? InternalKey.musicBoxCardId).isNone then
+            [.updateRelicData card.ownerId ctx.ref.modelId
+              [(InternalKey.musicBoxCardId, some (.nat card.instanceId))]]
+          else []
+        afterCardPlayedPile := fun ctx _ card _ =>
+          if ctx.playerId == some card.ownerId &&
+              ctx.internalData.getNat? InternalKey.musicBoxCardId == some card.instanceId then
+            [ .cloneToHand card [.ethereal]
+            , .run (.updateRelicData card.ownerId ctx.ref.modelId
+                [(InternalKey.musicBoxUsed, some (.bool true)), (InternalKey.musicBoxCardId, none)]) ]
+          else []
+        beforeSideTurnStart := fun ctx _ _ participants =>
+          if ctx.ownerId.any participants.contains then
+            ctx.playerId.elim [] fun pid =>
+              [.updateRelicData pid ctx.ref.modelId
+                [(InternalKey.musicBoxUsed, none), (InternalKey.musicBoxCardId, none)]]
+          else []
+        afterCombatEnd := fun ctx _ =>
+          ctx.playerId.elim [] fun pid =>
+            [.updateRelicData pid ctx.ref.modelId
+              [(InternalKey.musicBoxUsed, none), (InternalKey.musicBoxCardId, none)]] })
+  , ("JEWELED_MASK", fun _ =>
+      { beforeHandDraw := fun ctx _ player =>
+          if ctx.playerId == some player.playerId && player.combatState.any (·.turnNumber ≤ 1) then
+            [.drawFreePower player.playerId]
+          else [] })
+  , ("TEA_OF_DISCOURTESY", fun _ =>
+      { beforeCombatStartPile := fun ctx _ =>
+          match ctx.playerId with
+          | some pid =>
+              if ctx.amount > 0 then
+                [ .generateCards pid "DAZED" .draw .random 2 (some pid)
+                , .run (.setRelicCounter pid ctx.ref.modelId (ctx.amount - 1)) ]
+              else []
+          | none => [] })
   ]
 
 end Sts2Model.Content

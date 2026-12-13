@@ -113,7 +113,8 @@
 | **Wave 4B-3** | Track R | 已完成：[16 件事件/古神遗物](../Sts2Tests/EventRelicWave4B3Tests.lean)，固定加牌、诅咒、复制与永久 ID | Wave 4B-2 | `10–18` | `CardPileCmd.cs`, `CreatureCmd.cs`, `Models.Relics/*.cs` |
 | **Wave 4B-4** | Track R | 已完成：[药水与混合奖励](../Sts2Tests/EventRelicWave4B4Tests.lean)、[回合与伤害钩子](../Sts2Tests/EventRelicWave4B4CombatTests.lean)，共 15 件 | Wave 4B-3 | `10–18` | `PotionFactory.cs`, `RewardsSet.cs`, `Models.Relics/*.cs` |
 | **Wave 4B-5** | Track R | 已完成[遗物选牌、永久变牌、战斗钩子和可叠加拾取](../Sts2Tests/EventRelicWave4B5Tests.lean)，共 15 件 | Wave 4B-4 | `10–18` | `CardFactory.cs`, `CardCmd.cs`, `CardPileCmd.cs`, `Models.Relics/*.cs` |
-| **Wave 4B-6 起** | Track R | 分批补齐剩余事件专属/池外遗物（每波 15–20 件，直至 `316/316` 全部行为注册表归位） | 按需分批 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
+| **Wave 4B-6** | Track R | 已完成 18 件古神/事件遗物（含 `Imbued`/`TezcatarasEmber`/`Clone` 附魔、定牌变换、营火选项、自由飞行、召唤增伤与回合计数），[局外 12 项](../Sts2Tests/EventRelicWave4B6Tests.lean) + [战斗 6 项](../Sts2Tests/EventRelicWave4B6CombatTests.lean) | Wave 4B-5 | `10–18` | `Enchantments/{Imbued,TezcatarasEmber,Clone}.cs`, `Entities.RestSite/{Cook,Clone,Kindle}*.cs`, `Models.Relics/*.cs` |
+| **Wave 4B-7 起** | Track R | 补齐剩余 27 件事件专属/池外遗物（含 `PAELS_FLESH`、`Sea Glass`、`Kaleidoscope` 等，直至 `316/316` 全部行为注册表归位） | Wave 4B-6 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
 | **Wave 5** | Track E | 通用 `EventSpec` 抽象 + 各幕普通/共享事件 + 最后 5 张 Quest 牌（[Special.lean](../Sts2Model/Content/Cards/Special.lean) 推至 **`717/717` = 100%**） | 先锁定 `EventSpec` 接口 | `12–18` | `EventModel.cs`, `Events/*.cs`, `Cards/{ByrdonisEgg,Dowsing,Guilty,LanternKey,SpoilsMap}.cs` |
 
 ---

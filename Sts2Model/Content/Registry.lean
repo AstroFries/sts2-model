@@ -197,6 +197,8 @@ theorem allSharedRelics_modeled :
 theorem eventAncientPickups_modeled :
     eventAncientRunEntries.all (fun (id, behavior) =>
       behavior.pickup != .none || behavior.afterRestHealMaxHp > 0 || behavior.upgradeDeckOnVictory.isSome ||
+      behavior.upgradeDeckEveryNCombats.isSome || behavior.addsRestSiteOption.isSome ||
+      !behavior.roomEntered.isEmpty || behavior.freeTravelMaxUses.isSome ||
       !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
       behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
       (relicEntries.map Prod.fst).contains id) = true := by
