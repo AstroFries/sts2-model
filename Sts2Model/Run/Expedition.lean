@@ -17,6 +17,8 @@ inductive AncientRoomPhase where
 
 inductive ExpeditionPhase where
   | map | room | ancient (visit : AncientRoomPhase) | combat | rewards | nextAct | finalEvent
+  | merchantRelicSelection (slot : Nat)
+  | merchantRemoval
   | relicCardChoice (cards : List CardInstance) (extraCard : Option String) (resume : ExpeditionPhase)
   | relicBundleChoice (bundles : List (List CardInstance)) (resume : ExpeditionPhase)
   | relicCardGrid (cards : List CardInstance) (resume : ExpeditionPhase)
@@ -128,7 +130,7 @@ inductive ExpeditionAction where
   | stockCharacterMerchant
   | buyMerchantCard (slot : Nat)
   | buyMerchantPotion (slot : Nat)
-  | buyMerchantRelic (slot : Nat)
+  | buyMerchantRelic (slot : Nat) (selected : Option (List CardInstanceId) := none)
   | removeMerchantCard (card : CardInstanceId)
   | restHeal
   | restSmith (card : CardInstanceId)
@@ -183,6 +185,7 @@ structure Expedition where
   nextInstanceId : Nat := 1000
   choiceSync : PlayerChoiceSynchronizer := {}
   pendingCard : Option PendingCardChoice := none
+  resumeMerchantSlot : Option Nat := none
   merchantStock : Option MerchantStock := none
   /-- An already populated personal relic bag; `nav.grabBag` is the shared bag. -/
   personalRelicBag : Option RelicGrabBag := none
@@ -1259,6 +1262,156 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
       addBundleCards env { base with nav.runState.players := [p] } [card]
   | _ => pure base
 
+private def purchaseCard (env : EffectEnv) (s : Expedition) (slot : Nat) (free : Bool) : Except String Expedition := do
+  let p ← s.standardRoomPlayer env .shop
+  let some stock := s.merchantStock | throw "missing merchant stock"
+  let fresh := freshDeckId p.deck s.nextInstanceId
+  let (p, stock, nav, gold) ← match stock.native with
+    | none =>
+        let (p, stock, gold) ← buyMerchantCard env.upgradeSpec p stock slot s.nav.runState.gold fresh env.runRelic free
+        pure (p, stock, s.nav, gold)
+    | some native => do
+      let some (some quote) := native.cards[slot]? | throw "merchant card slot is not stocked"
+      let (p, gold) ← buyMerchantDeckCard env.upgradeSpec p (if free then 0 else quote.price) s.nav.runState.gold fresh
+        (fun _ => materializeOfferedCard env p.playerId "merchant" quote.candidate) env.runRelic
+      let (replacement, navAfter) ←
+        if shouldRefillMerchantEntry env.runRelic p then
+          match stock.merchantPools with
+          | none => pure (none, s.nav)
+          | some pools =>
+              let rngs := s.nav.rngsFor p.playerId
+              let some shops := rngs.shops | throw "missing player Shops RNG"
+              let (rep, nextShops) ← restockMerchantCardSlot pools s.nav.rarityOdds native slot shops
+              pure (rep, s.nav.setPlayerRngs p.playerId { rngs with shops := some nextShops })
+        else pure (none, s.nav)
+      let updated := { native with cards := native.cards.set slot replacement }
+      pure (p, { stock with native := some updated }, navAfter, gold)
+  let spent := s.nav.runState.gold - gold
+  let result ← afterDeckCardAdded env.runRelic env.upgradeSpec ⟨p, gold, s.currentHp, s.maxHp, fresh + 1⟩
+  let owner := afterMerchantPurchase env.runRelic result.owner spent
+  pure { s with
+    merchantStock := some stock, nextInstanceId := result.nextId
+    currentHp := result.hp, maxHp := result.maxHp
+    nav := { nav with runState.players := [owner], runState.gold := result.gold } }
+
+private def purchasePotion (env : EffectEnv) (s : Expedition) (slot : Nat) (free : Bool) : Except String Expedition := do
+  let p ← s.standardRoomPlayer env .shop
+  let some stock := s.merchantStock | throw "missing merchant stock"
+  let some native := stock.native | throw "missing native merchant stock"
+  let some (some quote) := native.potions[slot]? | throw "merchant potion slot is not stocked"
+  let price := if free then 0 else effectiveMerchantPrice env.runRelic p quote.price
+  unless price ≤ s.nav.runState.gold do throw "insufficient gold for merchant potion"
+  if free then
+    unless quote.modelId.category == ModelCategory.potion.slug &&
+        (env.potionEffect quote.modelId).any (!·.isOpaque) do throw "unknown automatic merchant potion"
+    if preventsPotionProcurement env.runRelic p || !p.potions.contains none then return s
+  let p ← if free then do
+      let some next := p.addPotionToFirstEmptySlot ⟨quote.modelId⟩ | throw "invalid potion slot"
+      pure next
+    else procureResolvedPotion s env p quote.modelId
+  let (replacement, navAfter) ←
+    if shouldRefillMerchantEntry env.runRelic p then
+      match stock.merchantPools with
+      | none => pure (none, s.nav)
+      | some pools =>
+          let rngs := s.nav.rngsFor p.playerId
+          let some shops := rngs.shops | throw "missing player Shops RNG"
+          let (rep, nextShops) ← restockMerchantPotionSlot pools shops
+          pure (rep, s.nav.setPlayerRngs p.playerId { rngs with shops := some nextShops })
+    else pure (none, s.nav)
+  let p := afterMerchantPurchase env.runRelic p price
+  let updated := { native with potions := native.potions.set slot replacement }
+  pure { s with
+    merchantStock := some { stock with native := some updated }
+    nav := { navAfter with runState.players := [p], runState.gold := s.nav.runState.gold - price } }
+
+private def purchaseRelic (env : EffectEnv) (s : Expedition) (slot : Nat) (free : Bool)
+    (selected : Option (List CardInstanceId)) : Except String Expedition := do
+  let p ← s.standardRoomPlayer env .shop
+  let some stock := s.merchantStock | throw "missing merchant stock"
+  let some native := stock.native | throw "missing native merchant stock"
+  let some (some quote) := native.relics[slot]? | throw "merchant relic slot is not stocked"
+  let price := if free then 0 else effectiveMerchantPrice env.runRelic p quote.price
+  unless price ≤ s.nav.runState.gold do throw "insufficient gold for merchant relic"
+  unless (env.runRelic quote.modelId).rarity.isSome do
+    throw s!"unmodeled merchant relic purchase: {quote.modelId.entry}"
+  let paid := { s.nav with runState.gold := s.nav.runState.gold - price }
+  let basePicked ← applyRelicPickupWithCustomRewards env { s with nav := paid } p.playerId quote.modelId selected
+  let pAfter ← basePicked.singlePlayer
+  let (replacement, personalAfter, navAfter) ←
+    if shouldRefillMerchantEntry env.runRelic pAfter then
+      match stock.merchantPools with
+      | none => pure (none, basePicked.personalRelicBag, basePicked.nav)
+      | some pools =>
+          let rngs := basePicked.nav.rngsFor p.playerId
+          let some shops := rngs.shops | throw "missing player Shops RNG"
+          let bagIn := basePicked.personalRelicBag.getD basePicked.nav.grabBag
+          let (rep, bagOut, sharedOut, nextShops) ←
+            restockMerchantRelicSlot pools native bagIn basePicked.nav.grabBag shops
+          let personal' := basePicked.personalRelicBag.map fun _ => bagOut
+          let nav' := ({ basePicked.nav with grabBag := sharedOut }).setPlayerRngs p.playerId
+            { rngs with shops := some nextShops }
+          pure (rep, personal', nav')
+    else pure (none, basePicked.personalRelicBag, basePicked.nav)
+  let pFinal := afterMerchantPurchase env.runRelic pAfter price
+  let navFinal := { navAfter with runState.players := navAfter.runState.players.map fun q =>
+    if q.playerId == p.playerId then pFinal else q }
+  let updated := { native with relics := native.relics.set slot replacement }
+  pure { basePicked with
+    nav := navFinal, personalRelicBag := personalAfter
+    merchantStock := some { stock with native := some updated } }
+
+private def purchaseRemoval (env : EffectEnv) (s : Expedition) (cid : Nat) (free : Bool) : Except String Expedition := do
+  let p ← s.standardRoomPlayer env .shop
+  let some stock := s.merchantStock | throw "missing merchant stock"
+  let (p, stock, gold) ← removeMerchantCardWithRelics env.runRelic p stock cid
+    s.nav.runState.ascensionLevel s.shopRemovals s.nav.runState.gold free
+  let p := afterMerchantPurchase env.runRelic p (s.nav.runState.gold - gold)
+  pure { s with
+    merchantStock := some stock, shopRemovals := s.shopRemovals + 1
+    nav.runState.players := [p], nav.runState.gold := gold }
+
+private def autoShop (env : EffectEnv) (p : Player) : Bool :=
+  p.isActiveForHooks && p.relics.any fun r => !r.isMelted && (env.runRelic r.modelId).purchaseAllOnShopEntry
+
+private def needsShopSelection (pickup : RunRelicPickup) (p : Player) : Bool :=
+  match pickup with
+  | .enchantDeck kind _ (.range low _) | .enchantDeck kind _ (.shuffledRange low _) =>
+      (p.deck.filter (kind.canEnchant ·)).length > low
+  | .duplicateDeckCard => p.deck.any (·.cardType != .quest)
+  | _ => false
+
+/-- LordsParasol.cs:88–146. A suspended pickup resumes at the next slot.
+    A refill never adds another iteration to the current pass. -/
+private def continueShop (env : EffectEnv) (s : Expedition) (first : Nat) : Except String Expedition := do
+  let some stock := s.merchantStock | throw "missing automatic merchant stock"
+  let mut next := s
+  if let some native := stock.native then
+    for i in [first:native.relics.length] do
+      if let some (some q) := native.relics[i]? then
+        if needsShopSelection (env.runRelic q.modelId).pickup (← next.singlePlayer) then
+          return { next with phase := .merchantRelicSelection i }
+        next ← purchaseRelic env next i true none
+        if next.phase == .rewards then return { next with resumeMerchantSlot := some (i + 1) }
+    for (q,i) in native.potions.zipIdx do
+      if q.isSome then next ← purchasePotion env next i true
+  let owner ← next.singlePlayer
+  if stock.removalUsed || !owner.deck.any (·.isRemovable) then return next
+  return { next with phase := .merchantRemoval }
+
+/-- The inventory becomes available at the Expedition stock action. The native
+    list already contains character slots before colorless slots. -/
+private def openShop (env : EffectEnv) (s : Expedition) : Except String Expedition := do
+  unless autoShop env (← s.singlePlayer) do return s
+  let some stock := s.merchantStock | throw "missing automatic merchant stock"
+  let stocked := match stock.native with
+    | some native => native.cards.map Option.isSome
+    | none => stock.cards.map Option.isSome
+  let mut next := s
+  for (available,i) in stocked.zipIdx do
+    if available then next ← purchaseCard env next i true
+  continueShop env next 0
+
 /-- The sole transition entry point. An error carries no successor state. -/
 def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except String Expedition := do
   match s.phase, action with
@@ -1296,111 +1449,23 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         throw s!"native {spec.label} shop requires its original candidate pools"
       let modified ← modifyRunCards env.runRelic env.upgradeSpec p .merchant (cards.map (·.card))
       let offers := List.zipWith (fun (o : MerchantCardOffer) c => some { o with card := c }) cards modified.cards
-      pure { s with merchantStock := some { cards := offers } }
+      openShop env { s with merchantStock := some { cards := offers } }
   | .room, .stockNativeMerchant pools =>
       if let some spec := s.nativeCharacterPools then
         throw s!"native {spec.label} shop requires its original candidate pools"
-      s.stockNative env pools
+      openShop env (← s.stockNative env pools)
   | .room, .stockCharacterMerchant => do
       let some spec := s.nativeCharacterPools | throw "missing initialized native character pools"
-      s.stockNative env (spec.merchantPoolsForFloor s.nav.runState.totalFloors)
-  | .room, .buyMerchantCard slot =>
-      let p ← s.standardRoomPlayer env .shop
-      let some stock := s.merchantStock | throw "missing merchant stock"
-      let fresh := freshDeckId p.deck s.nextInstanceId
-      let (p, stock, nav, gold) ← match stock.native with
-        | none =>
-            let (p, stock, gold) ← buyMerchantCard env.upgradeSpec p stock slot s.nav.runState.gold fresh env.runRelic
-            pure (p, stock, s.nav, gold)
-        | some native => do
-          let some (some quote) := native.cards[slot]? | throw "merchant card slot is not stocked"
-          let (p, gold) ← buyMerchantDeckCard env.upgradeSpec p quote.price s.nav.runState.gold fresh
-            (fun _ => materializeOfferedCard env p.playerId "merchant" quote.candidate) env.runRelic
-          let (replacement, navAfter) ←
-            if shouldRefillMerchantEntry env.runRelic p then
-              match stock.merchantPools with
-              | none => pure (none, s.nav)
-              | some pools =>
-                  let rngs := s.nav.rngsFor p.playerId
-                  let some shops := rngs.shops | throw "missing player Shops RNG"
-                  let (rep, nextShops) ← restockMerchantCardSlot pools s.nav.rarityOdds native slot shops
-                  pure (rep, s.nav.setPlayerRngs p.playerId { rngs with shops := some nextShops })
-            else pure (none, s.nav)
-          let updated := { native with cards := native.cards.set slot replacement }
-          pure (p, { stock with native := some updated }, navAfter, gold)
-      let spent := s.nav.runState.gold - gold
-      let result ← afterDeckCardAdded env.runRelic env.upgradeSpec ⟨p, gold, s.currentHp, s.maxHp, fresh + 1⟩
-      let owner := afterMerchantPurchase env.runRelic result.owner spent
-      pure { s with
-        merchantStock := some stock, nextInstanceId := result.nextId
-        currentHp := result.hp, maxHp := result.maxHp
-        nav := { nav with runState.players := [owner], runState.gold := result.gold } }
-  | .room, .buyMerchantPotion slot =>
-      let p ← s.standardRoomPlayer env .shop
-      let some stock := s.merchantStock | throw "missing merchant stock"
-      let some native := stock.native | throw "missing native merchant stock"
-      let some (some quote) := native.potions[slot]? | throw "merchant potion slot is not stocked"
-      let price := effectiveMerchantPrice env.runRelic p quote.price
-      unless price ≤ s.nav.runState.gold do throw "insufficient gold for merchant potion"
-      let p ← procureResolvedPotion s env p quote.modelId
-      let (replacement, navAfter) ←
-        if shouldRefillMerchantEntry env.runRelic p then
-          match stock.merchantPools with
-          | none => pure (none, s.nav)
-          | some pools =>
-              let rngs := s.nav.rngsFor p.playerId
-              let some shops := rngs.shops | throw "missing player Shops RNG"
-              let (rep, nextShops) ← restockMerchantPotionSlot pools shops
-              pure (rep, s.nav.setPlayerRngs p.playerId { rngs with shops := some nextShops })
-        else pure (none, s.nav)
-      let p := afterMerchantPurchase env.runRelic p price
-      let updated := { native with potions := native.potions.set slot replacement }
-      pure { s with
-        merchantStock := some { stock with native := some updated }
-        nav := { navAfter with runState.players := [p], runState.gold := s.nav.runState.gold - price } }
-  | .room, .buyMerchantRelic slot =>
-      let p ← s.standardRoomPlayer env .shop
-      let some stock := s.merchantStock | throw "missing merchant stock"
-      let some native := stock.native | throw "missing native merchant stock"
-      let some (some quote) := native.relics[slot]? | throw "merchant relic slot is not stocked"
-      let price := effectiveMerchantPrice env.runRelic p quote.price
-      unless price ≤ s.nav.runState.gold do throw "insufficient gold for merchant relic"
-      unless (env.runRelic quote.modelId).rarity.isSome do
-        throw s!"unmodeled merchant relic purchase: {quote.modelId.entry}"
-      let paid := { s.nav with runState.gold := s.nav.runState.gold - price }
-      let basePicked ← applyRelicPickupWithCustomRewards env { s with nav := paid } p.playerId quote.modelId none
-      let pAfter := (basePicked.nav.runState.players.find? (·.playerId == p.playerId)).getD p
-      let (replacement, personalAfter, navAfter) ←
-        if shouldRefillMerchantEntry env.runRelic pAfter then
-          match stock.merchantPools with
-          | none => pure (none, basePicked.personalRelicBag, basePicked.nav)
-          | some pools =>
-              let rngs := basePicked.nav.rngsFor p.playerId
-              let some shops := rngs.shops | throw "missing player Shops RNG"
-              let bagIn := basePicked.personalRelicBag.getD basePicked.nav.grabBag
-              let (rep, bagOut, sharedOut, nextShops) ←
-                restockMerchantRelicSlot pools native bagIn basePicked.nav.grabBag shops
-              let personal' := basePicked.personalRelicBag.map fun _ => bagOut
-              let nav' := ({ basePicked.nav with grabBag := sharedOut }).setPlayerRngs p.playerId
-                { rngs with shops := some nextShops }
-              pure (rep, personal', nav')
-        else pure (none, basePicked.personalRelicBag, basePicked.nav)
-      let pFinal := afterMerchantPurchase env.runRelic pAfter price
-      let navFinal := { navAfter with runState.players := navAfter.runState.players.map fun q =>
-        if q.playerId == p.playerId then pFinal else q }
-      let updated := { native with relics := native.relics.set slot replacement }
-      pure { basePicked with
-        nav := navFinal, personalRelicBag := personalAfter
-        merchantStock := some { stock with native := some updated } }
-  | .room, .removeMerchantCard cid =>
-      let p ← s.standardRoomPlayer env .shop
-      let some stock := s.merchantStock | throw "missing merchant stock"
-      let (p, stock, gold) ← removeMerchantCardWithRelics env.runRelic p stock cid
-        s.nav.runState.ascensionLevel s.shopRemovals s.nav.runState.gold
-      let p := afterMerchantPurchase env.runRelic p (s.nav.runState.gold - gold)
-      pure { s with
-        merchantStock := some stock, shopRemovals := s.shopRemovals + 1
-        nav.runState.players := [p], nav.runState.gold := gold }
+      openShop env (← s.stockNative env (spec.merchantPoolsForFloor s.nav.runState.totalFloors))
+  | .room, .buyMerchantCard slot => purchaseCard env s slot false
+  | .room, .buyMerchantPotion slot => purchasePotion env s slot false
+  | .room, .buyMerchantRelic slot selected => purchaseRelic env s slot false selected
+  | .merchantRelicSelection expected, .buyMerchantRelic slot selected =>
+      unless slot == expected do throw "wrong automatic relic slot"
+      let next ← purchaseRelic env { s with phase := .room } slot true selected
+      continueShop env next (slot + 1)
+  | .merchantRemoval, .removeMerchantCard cid => purchaseRemoval env { s with phase := .room } cid true
+  | .room, .removeMerchantCard cid => purchaseRemoval env s cid false
   | .room, .restHeal => do
       let p ← s.standardRoomPlayer env .restSite
       unless !s.usedRestSite do throw "rest site already used"
@@ -1494,6 +1559,8 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic kindled
         usedRestOptions := s.usedRestOptions ++ [.kindle] }
   | .room, .leaveRoom =>
+      if s.nav.runState.currentRoom == .shop && s.merchantStock.isNone &&
+          s.nav.runState.players.any (autoShop env) then throw "automatic shop requires inventory"
       if isCombatRoom s.nav.runState.currentRoom then throw "combat room is not settled"
       else pure s.resolved
   | .room, .startEncounter e => startEncounter env s e
@@ -1587,7 +1654,11 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         pure { s with phase := .ancient .settled, resumeAncient := false, rewards := [] }
       else if s.resumeParent then
         match s.parentRooms with
-        | room :: rest => pure (s.resumeParentRoom room rest)
+        | room :: rest => do
+          let parent := s.resumeParentRoom room rest
+          if let some slot := parent.resumeMerchantSlot then
+            continueShop env { parent with resumeMerchantSlot := none } slot
+          else pure parent
         | [] => throw "missing parent room"
       else pure s.resolved
   | .nextAct, .enterNextAct map =>
