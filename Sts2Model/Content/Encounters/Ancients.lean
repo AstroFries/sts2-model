@@ -52,7 +52,7 @@ def nonupeipeAncient : AncientSpec :=
     actIndex := 2
     validOffers := validNonupeipeOffers
     supportedPickups := ["DIAMOND_DIADEM", "BLESSED_ANTLER", "BEAUTIFUL_BRACELET", "GLITTER",
-      "SIGNET_RING", "JEWELRY_BOX", "LOOMING_FRUIT", "DELICATE_FROND", "BRILLIANT_SCARF"].map ModelId.mkRelic }
+      "SIGNET_RING", "JEWELRY_BOX", "LOOMING_FRUIT", "DELICATE_FROND", "BRILLIANT_SCARF", "FUR_COAT"].map ModelId.mkRelic }
 
 private def inPool (mid : ModelId) (entries : List String) : Bool :=
   mid.category == ModelCategory.relic.slug && entries.contains mid.entry
@@ -157,7 +157,7 @@ def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
 def tezcataraAncient : AncientSpec :=
   { id := "TEZCATARA", actIndex := 1, validOffers := validTezcataraOffers
     supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK", "SEAL_OF_GOLD",
-      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE", "TOASTY_MITTENS", "TOY_BOX"].map ModelId.mkRelic }
+      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE", "TOASTY_MITTENS", "TOY_BOX", "GOLDEN_COMPASS"].map ModelId.mkRelic }
 
 def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
   let allowed := fun mid =>

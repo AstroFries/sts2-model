@@ -136,6 +136,11 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
   , ("SEAL_OF_GOLD", fun _ => sealOfGold)
   , ("POLLINOUS_CORE", fun _ => pollinousCore)
   , ("THE_BOOT", theBoot)
+  , ("FUR_COAT", fun _ =>
+      { beforeCombatStart := fun ctx cs =>
+          if ctx.amount == 1 then cs.hittableEnemies.map (fun c => .setHpToOne c.id) else []
+        afterCreatureAddedToCombat := fun ctx _ c =>
+          if ctx.amount == 1 && c.side == .enemy then [.setHpToOne c.id] else [] })
   , ("DIVINE_DESTINY", fun _ =>
       { afterSideTurnStart := fun ctx cs _ participants =>
           match ctx.playerId.bind cs.findPlayer with

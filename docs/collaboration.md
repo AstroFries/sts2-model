@@ -116,7 +116,8 @@
 | **Wave 4B-6** | Track R | 已完成 18 件古神/事件遗物（含 `Imbued`/`TezcatarasEmber`/`Clone` 附魔、定牌变换、营火选项、自由飞行、召唤增伤与回合计数），[局外 12 项](../Sts2Tests/EventRelicWave4B6Tests.lean) + [战斗 6 项](../Sts2Tests/EventRelicWave4B6CombatTests.lean) | Wave 4B-5 | `10–18` | `Enchantments/{Imbued,TezcatarasEmber,Clone}.cs`, `Entities.RestSite/{Cook,Clone,Kindle}*.cs`, `Models.Relics/*.cs` |
 | **Wave 4B-7** | Track R | 已接入 10 件古神遗物、跨职业卡池、回合开始选牌与 Guilty 的第五战移除，见 [交接](handoff.md) | Wave 4B-6 | `13` | `Models.Relics/*.cs`, `Cards/Guilty.cs` |
 | **Wave 4B-8** | Track R | 已完成 6 件古神遗物、Dowsing、奖励重抽、蜡制遗物与战后返牌，见 [交接](handoff.md) | Wave 4B-7 | `13` | `CardReward.cs`, `Models.Relics/*.cs`, `Cards/Dowsing.cs` |
-| **Wave 4B-9 起** | Track R | 分批处理剩余 11 件遗物，按地图、商店、回合、宠物与多人依赖拆分 | Wave 4B-8 | `8–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
+| **Wave 4B-9** | Track R | 已完成黄金路径、战斗标记和多人选牌 | Wave 4B-8 | `8` | `GoldenCompass.cs`, `FurCoat.cs`, `MassiveScroll.cs` |
+| **Wave 4B-10 起** | Track R | 分批处理剩余 8 件遗物，按商店、回合与宠物依赖拆分 | Wave 4B-9 | `8–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
 | **Wave 5** | Track E | 通用 `EventSpec` 抽象 + 各幕普通/共享事件 + 最后 3 张 Quest 牌（[Special.lean](../Sts2Model/Content/Cards/Special.lean) 推至 **`717/717` = 100%**） | 先锁定 `EventSpec` 接口 | `12–18` | `EventModel.cs`, `Events/*.cs`, `Cards/{ByrdonisEgg,LanternKey,SpoilsMap}.cs` |
 
 ---
