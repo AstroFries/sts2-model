@@ -235,7 +235,9 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。入场先结算治疗；选中已建模的 Pael’s Claw 或 Pael’s Blood 后才可 `.leaveRoom`。这不生成古神或候选，也不把未建模的遗物当成无效果领取。
 
-三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet 与 Glitter。
+三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet、Glitter 与 Signet Ring。Darv 还可领取 Snecko Eye、Velvet Choker，Tanx 还可领取 Crossbow、Iron Club、Throwing Axe。
+
+普通事件奖励已确定后，用 `.obtainRelic (ModelId.mkRelic "EMBER_TEA")` 领取，不要手造无计数器的遗物实例。Ember Tea 生效五场，Bone Tea 仅升级下一场的首手；Fake Venerable Tea Set 在进入营火后蓄能，下次能量重置时消耗。此入口不替事件结算选项或代价。
 
 用 `Expedition.startTunnelerWeak` 启动已进入的二幕普通房。潜地格挡跨回合保留；打破时替换下一次行动为一轮眩晕，之后回到 Bite。未破盾则一直使用 From Below。奖励仍由调用方给出。
 

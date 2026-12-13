@@ -50,7 +50,8 @@ def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
     actIndex := 2
     validOffers := validNonupeipeOffers
-    supportedPickups := ["DIAMOND_DIADEM", "BLESSED_ANTLER", "BEAUTIFUL_BRACELET", "GLITTER"].map ModelId.mkRelic }
+    supportedPickups := ["DIAMOND_DIADEM", "BLESSED_ANTLER", "BEAUTIFUL_BRACELET", "GLITTER",
+      "SIGNET_RING"].map ModelId.mkRelic }
 
 private def inPool (mid : ModelId) (entries : List String) : Bool :=
   mid.category == ModelCategory.relic.slug && entries.contains mid.entry
@@ -112,8 +113,8 @@ def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool
 def darvAncient (actIndex : Nat) : AncientSpec :=
   { id := "DARV", actIndex
     validOffers := validDarvOffers actIndex
-    supportedPickups := (if actIndex == 1 then ["ECTOPLASM", "RUNIC_PYRAMID"]
-                         else ["RUNIC_PYRAMID"]).map ModelId.mkRelic }
+    supportedPickups := ((if actIndex == 1 then ["ECTOPLASM"] else []) ++
+      ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER"]).map ModelId.mkRelic }
 
 /-- The disabled third option is an event text key, never an obtainable relic. -/
 def orobasLockedOption : ModelId :=
@@ -160,7 +161,8 @@ def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
 
 def tanxAncient : AncientSpec :=
   { id := "TANX", actIndex := 2, validOffers := validTanxOffers
-    supportedPickups := ["SAI", "SPIKED_GAUNTLETS", "TRI_BOOMERANG"].map ModelId.mkRelic }
+    supportedPickups := ["CROSSBOW", "IRON_CLUB", "SAI", "SPIKED_GAUNTLETS", "THROWING_AXE",
+      "TRI_BOOMERANG"].map ModelId.mkRelic }
 
 def validVakuuOffers (_ : Player) (offers : List ModelId) : Bool :=
   match offers with

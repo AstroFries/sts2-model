@@ -242,11 +242,11 @@ private def pantographBehavior : HookBehavior :=
       | some cid =>
           if (cs.findCreature cid).any Creature.isAlive then [.heal cid (Dec.ofNat 25)] else [] }
 
-private def venerableTeaSetBehavior : HookBehavior :=
+private def venerableTeaSetBehavior (energy : Nat) : HookBehavior :=
   { afterEnergyReset := fun ctx player =>
       if ctx.playerId == some player.playerId &&
           ctx.internalData.getBoolD InternalKey.venerableTeaSetArmed false then
-        [ .gainEnergy player.playerId 2
+        [ .gainEnergy player.playerId energy
         , .updateRelicData player.playerId ctx.ref.modelId [(InternalKey.venerableTeaSetArmed, none)] ]
       else [] }
 
@@ -323,7 +323,8 @@ def openingRelicEntries : List (String × (CombatState → HookBehavior)) :=
   , ("STONE_CRACKER", fun _ => stoneCrackerBehavior)
   , ("GHOST_SEED", fun _ => ghostSeedBehavior)
   , ("PANTOGRAPH", fun _ => pantographBehavior)
-  , ("VENERABLE_TEA_SET", fun _ => venerableTeaSetBehavior)
+  , ("VENERABLE_TEA_SET", fun _ => venerableTeaSetBehavior 2)
+  , ("FAKE_VENERABLE_TEA_SET", fun _ => venerableTeaSetBehavior 1)
   , ("GAMBLING_CHIP", fun _ => gamblingChipBehavior)
   , ("GIRYA", fun _ => giryaBehavior)
   , ("BOOMING_CONCH", fun cs =>

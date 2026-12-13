@@ -117,6 +117,7 @@ import Sts2Model.Catalog.Verify
 import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
 import Sts2Model.Content.Encounters.Glory
+import Sts2Model.Content.Relics.EventAncient
 
 namespace Sts2Model
 

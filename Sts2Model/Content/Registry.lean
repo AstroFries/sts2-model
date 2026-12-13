@@ -20,6 +20,7 @@ import Sts2Model.Content.CombatPools
 import Sts2Model.Content.Characters.Verify
 import Sts2Model.Content.Powers.Underdocks
 import Sts2Model.Content.Powers.Glory
+import Sts2Model.Content.Relics.EventAncient
 
 namespace Sts2Model.Content
 
@@ -149,13 +150,25 @@ private def poolRelicEntries : List (String × (CombatState → HookBehavior)) :
             let entries := pool .colorless player (cs.players.length > 1) .all
             if entries.isEmpty then [] else [.chooseDistinctFromListToHand entries 3 false]
           else [] })
+  , ("CROSSBOW", fun _ =>
+      { afterSideTurnStartPile := fun ctx cs _ participants =>
+          match ctx.playerId.bind cs.findPlayer with
+          | some p =>
+              if !participants.contains p.creatureId then []
+              else
+                let attacks := pool .character p (cs.players.length > 1) (.cardType .attack)
+                if attacks.isEmpty then [] else [.generateDistinctFromList p.playerId attacks 1 .hand .bottom true]
+          | none => [] })
   ]
 
 def relicEntries : List (String × (CombatState → HookBehavior)) :=
-  openingRelicEntries ++ poolRelicEntries ++ combatRelicEntries ++ cardFlowRelicEntries
+  openingRelicEntries ++ poolRelicEntries ++ combatRelicEntries ++ cardFlowRelicEntries ++
+    eventAncientRelicEntries
 
 theorem relicEntries_nodup : (relicEntries.map Prod.fst).Nodup := by
   unfold relicEntries
+  rw [List.map_append]
+  refine nodup_append_of_check ?_ (nodup_of_sortStr _ (by decide)) (by decide)
   rw [List.map_append, List.map_append, List.map_append, List.append_assoc, List.append_assoc]
   have hOpen : (openingRelicEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
   have hPool : (poolRelicEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
@@ -178,6 +191,12 @@ theorem allCharacterClassRelics_modeled :
 theorem allSharedRelics_modeled :
     sharedRelicPoolRows.all (fun r =>
       (runRelicEntries.map Prod.fst).contains r.1 || (relicEntries.map Prod.fst).contains r.1) = true := by
+  decide
+
+/-- Every event/ancient pickup without a run effect has an executable combat hook. -/
+theorem eventAncientPickups_modeled :
+    eventAncientRunEntries.all (fun (id, behavior) =>
+      behavior.pickup != .none || (relicEntries.map Prod.fst).contains id) = true := by
   decide
 
 private def relicMap : Std.HashMap String (CombatState → HookBehavior) :=
