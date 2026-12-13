@@ -48,3 +48,6 @@ import Sts2Tests.EventRelicWave4B6Tests
 import Sts2Tests.EventRelicWave4B6CombatTests
 import Sts2Tests.EventRelicWave4B7Tests
 import Sts2Tests.EventRelicWave4B7CombatTests
+import Sts2Tests.EventRelicWave4B8QuestTests
+import Sts2Tests.EventRelicWave4B8ToothTests
+import Sts2Tests.EventRelicWave4B8Tests
