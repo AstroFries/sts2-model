@@ -259,6 +259,14 @@ structure RunState where
   rarityOddsOffset : Dec := Dec.ofScaled (-5) 2
   gold             : Nat := 99
   totalFloors      : Nat := 0
+  visitedEventIds  : List ModelId := []
+  extraFlags       : List String := []
   deriving Repr, DecidableEq, Inhabited
+
+def RunState.addVisitedEvent (rs : RunState) (id : ModelId) : RunState :=
+  if rs.visitedEventIds.contains id then rs else { rs with visitedEventIds := rs.visitedEventIds ++ [id] }
+
+def RunState.setExtraFlag (rs : RunState) (flag : String) : RunState :=
+  if rs.extraFlags.contains flag then rs else { rs with extraFlags := rs.extraFlags ++ [flag] }
 
 end Sts2Model.Model

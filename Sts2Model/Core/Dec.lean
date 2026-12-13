@@ -117,6 +117,34 @@ private def normalizeAux (m : Int) : Nat → Dec
 def normalize (d : Dec) : Dec :=
   normalizeAux d.mantissa d.scale
 
+private def stripPow2 (sig : Nat) : Nat → Nat × Nat
+  | 0 => (sig, 0)
+  | k + 1 =>
+      if sig % 2 == 0 then stripPow2 (sig / 2) k
+      else (sig, k + 1)
+
+/-- Convert a finite IEEE-754 `Float32` to exact `Dec` (scale capped at 28, matching C# `decimal`). -/
+def ofFloat32 (x : Float32) : Dec :=
+  let bits := x.toBits
+  let neg := (bits >>> 31) != 0
+  let exp := ((bits >>> 23) &&& 0xFF).toNat
+  let frac := (bits &&& 0x7FFFFF).toNat
+  if (exp == 0 && frac == 0) || exp == 255 then zero
+  else
+    let (sig0, e2) : Nat × Int :=
+      if exp == 0 then (frac, -149)
+      else ((1 <<< 23) + frac, (exp : Int) - 150)
+    if e2 ≥ 0 then
+      let m : Int := (sig0 * (2 ^ e2.toNat) : Nat)
+      ⟨if neg then -m else m, 0⟩
+    else
+      let (sig1, k1) := stripPow2 sig0 (-e2).toNat
+      let (sig2, k2) :=
+        if k1 ≤ 28 then (sig1, k1)
+        else (sig1 / (2 ^ (k1 - 28)), 28)
+      let m : Int := (sig2 * (5 ^ k2) : Nat)
+      normalize ⟨if neg then -m else m, k2⟩
+
 /-- Format `Dec` as a clean decimal string (e.g. `12`, `-1.5`, `0.75`). -/
 def format (d : Dec) : String :=
   let n := normalize d

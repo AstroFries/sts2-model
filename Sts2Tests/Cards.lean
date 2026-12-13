@@ -15,11 +15,11 @@ open Sts2Model.Catalog Sts2Model.Content
 
 def catalogTests : List (String × Bool) :=
   [ ("catalog_cards_717", allCardDefs.length == 717)
-  , ("modeled_card_onplay_714", (allCardDefs.filter (·.onPlay.isSome)).length == 714)
+  , ("modeled_card_onplay_717", (allCardDefs.filter (·.onPlay.isSome)).length == 717)
   , ("catalog_relics_316", allRelics.length == 316)
   , ("catalog_powers_304", allPowers.length == 304)
   , ("content_potions_68", allPotionDefs.length == 68)
-  , ("content_monsters_109", allMonsterDefs.length == 109) ]
+  , ("content_monsters_110", allMonsterDefs.length == 110) ]
 
 def unitTests : List (String × Bool) :=
   catalogTests ++ Sts2Tests.WitnessTests.cardUpgradeWitnesses ++ Sts2Tests.SilentTests.allSilentTests ++

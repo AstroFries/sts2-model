@@ -103,10 +103,9 @@ private def playerPiles (cs : CombatState) (pid : PlayerId := 1) : PlayerPiles :
 
 /-- Shared registry boundary checked by the card coverage waves. -/
 def checkQuestAndKnowledgeCards : Bool :=
-  let quests := ["BYRDONIS_EGG", "LANTERN_KEY", "SPOILS_MAP"]
+  let quests := ["BYRDONIS_EGG", "DOWSING", "LANTERN_KEY", "SPOILS_MAP"]
   let choices := ["AMNESIA", "DISINTEGRATION", "MIND_ROT", "SLOTH", "WASTE_AWAY"]
-  quests.all (fun id => (lookupCardDef id).any fun d => d.onPlay.isNone && !d.inheritsEmptyOnPlay) &&
-    ((lookupCardDef "DOWSING").any fun d =>
+  quests.all (fun id => (lookupCardDef id).any fun d =>
       d.cardType == .quest && d.onPlay.isSome && d.inheritsEmptyOnPlay && d.keywords.contains .unplayable) &&
     ((lookupCardDef "GUILTY").any fun d =>
       d.cardType == .curse && d.onPlay.isSome && d.inheritsEmptyOnPlay && d.keywords.contains .unplayable) &&

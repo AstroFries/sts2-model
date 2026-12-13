@@ -13,7 +13,7 @@ open Sts2Model.Model
 /-- Permanent enchantments implemented by the run command. All are nonstackable. -/
 inductive DeckEnchantment where
   | goopy | instinct | momentum | sharp | adroit | nimble | swift | glam | royallyApproved
-  | imbued | tezcatarasEmber | clone
+  | imbued | tezcatarasEmber | clone | sown | slither
   deriving Repr, DecidableEq
 
 namespace DeckEnchantment
@@ -31,6 +31,8 @@ def modelId : DeckEnchantment → ModelId
   | .imbued => ModelId.mkEnchantment "IMBUED"
   | .tezcatarasEmber => ModelId.mkEnchantment "TEZCATARAS_EMBER"
   | .clone => ModelId.mkEnchantment "CLONE"
+  | .sown => ModelId.mkEnchantment "SOWN"
+  | .slither => ModelId.mkEnchantment "SLITHER"
 
 def fromModelId (mid : ModelId) : Option DeckEnchantment :=
   if mid.category != ModelCategory.enchantment.slug then none
@@ -47,6 +49,8 @@ def fromModelId (mid : ModelId) : Option DeckEnchantment :=
     | "IMBUED" => some .imbued
     | "TEZCATARAS_EMBER" => some .tezcatarasEmber
     | "CLONE" => some .clone
+    | "SOWN" => some .sown
+    | "SLITHER" => some .slither
     | _ => none
 
 /-- `EnchantmentModel.CanEnchant` plus the concrete tag/type restriction. -/
@@ -55,7 +59,8 @@ def canEnchant (kind : DeckEnchantment) (card : CardInstance) (inDeck : Bool := 
     (match card.cardType with | .status | .curse | .quest => false | _ => true) &&
     (match kind with
      | .goopy => card.hasTag .defend
-     | .adroit | .swift | .glam | .tezcatarasEmber | .clone => true
+     | .adroit | .swift | .glam | .tezcatarasEmber | .clone | .sown => true
+     | .slither => !card.hasKeyword .unplayable && !card.energyCost.costsX
      | .nimble => card.gainsBlock
      | .instinct | .momentum | .sharp => card.cardType == .attack
      | .royallyApproved => card.cardType == .attack || card.cardType == .skill
@@ -225,7 +230,7 @@ inductive RunDeckCardAddedEffect where
   deriving Repr, DecidableEq
 
 inductive RestSiteOptionKind where
-  | heal | smith | lift | dig | cook | clone | kindle | evolve | restore
+  | heal | smith | lift | dig | cook | clone | kindle | evolve | restore | hatch
   deriving Repr, DecidableEq, Inhabited
 
 inductive RewardCardOfferKind where
@@ -285,5 +290,77 @@ structure RunRelicBehavior where
 def RunRelicBehavior.neutral : RunRelicBehavior := {}
 
 abbrev RunRelicRegistry := ModelId → RunRelicBehavior
+
+-- ============================================================================
+-- Generic Ordinary / Shared Event Specifications (`EventModel.cs`)
+-- ============================================================================
+
+/-- Atomic effect executed when a player selects an event option (`EventModel.cs`).
+    All operations delegate to existing `Run/` acquisition, HP, gold, reward, and combat paths. -/
+inductive EventEffect where
+  | gainGold (amount : Nat)
+  | gainGoldDec (amount : Dec)
+  | loseGold (amount : Nat)
+  | loseAllGold
+  | gainMaxHp (amount : Nat)
+  | loseMaxHp (amount : Nat)
+  | loseMaxHpOrKill (amount : Nat)
+  | heal (amount : Nat)
+  | mimicRestSiteHeal
+  | dealDamage (amount : Nat) (props : ValueProp)
+  | addCard (entry : String)
+  | removeChosenCards (count : Nat)
+  | upgradeChosenCards (count : Nat)
+  | upgradeRandomDeckCard (upgradeAll : Bool)
+  | transformChosenCardsRandom (count : Nat)
+  | transformChosenBasicTo (entry : String)
+  | enchantChosenCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
+  | obtainRelic (modelId : ModelId)
+  | pullAndObtainRelic
+  | offerRewards (specs : List RunRewardSpec)
+  | offerUniformPotion
+  | completeAndRemoveDeckCards (modelId : ModelId) (firstOnly : Bool)
+  | setExtraFlag (flag : String)
+  deriving Repr, DecidableEq
+
+/-- Encounter member specification used by shared combat events. -/
+structure EventCombatMember where
+  entry : String
+  minHp : Nat
+  maxHp : Nat
+  deriving Repr, DecidableEq
+
+/-- Combat launch specification for `EventModel.EnterCombatWithoutExitingEvent`. -/
+structure EventCombatLaunch where
+  encounterId       : ModelId
+  members           : List EventCombatMember
+  openingMove       : Nat → Option String := fun _ => none
+  slotName          : Nat → String := fun _ => ""
+  extraSpecialCards : List String := []
+  shouldResume      : Bool := false
+  resumePage        : Option String := none
+
+/-- One selectable option on an event page (`EventOption`). -/
+structure EventOptionSpec where
+  optionId    : String
+  isLocked    : Bool := false
+  effects     : List EventEffect := []
+  /-- Evaluated against the post-effect `RunState` to choose the next page (`none` = finished). -/
+  nextPage    : RunState → Option String := fun _ => none
+  /-- Optional combat encounter triggered by this option (only valid on `isShared` events). -/
+  enterCombat : Option (RunState → EventCombatLaunch) := none
+
+/-- Data-driven ordinary/shared event specification (`Core.Models/EventModel.cs`). -/
+structure EventSpec where
+  id            : String
+  isShared      : Bool := false
+  /-- `EventModel.IsAllowed`: receives `runState`, `currentHp`, `maxHp`, and `hasAvailableRelics`. -/
+  isAllowed     : RunState → Nat → Nat → Bool → Bool := fun _ _ _ _ => true
+  /-- `EventModel.CalculateVars`: evaluated once upon entering the event with the seeded event `Rng`. -/
+  calculateVars : RunState → Nat → Nat → Rng → InternalData × Rng := fun _ _ _ rng => (InternalData.empty, rng)
+  /-- Options for `(page, runState, currentHp, maxHp, vars)`. -/
+  options       : String → RunState → Nat → Nat → InternalData → List EventOptionSpec
+
+abbrev EventRegistry := String → Option EventSpec
 
 end Sts2Model.Hook

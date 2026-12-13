@@ -6,6 +6,7 @@
   - `reference/sts2/MegaCrit.Sts2.Core.Map/StandardActMap.cs`
 -/
 import Sts2Model.Core.Enums
+import Sts2Model.Core.Ids
 
 namespace Sts2Model.Run
 
@@ -33,6 +34,7 @@ structure ActMap where
   bossPoint       : MapCoord := ⟨3, 16⟩
   secondBossPoint : Option MapCoord := none
   points          : List MapPoint := []
+  quests          : List (MapCoord × ModelId) := []
   deriving Repr, DecidableEq, Inhabited
 
 namespace ActMap
@@ -85,6 +87,23 @@ def lastCoord (default : MapCoord) : List MapCoord → MapCoord
   | []      => default
   | [x]     => x
   | _ :: xs => lastCoord default xs
+
+/-- Attach a quest marker to a map point (`MapPoint.AddQuest`), deduplicated. -/
+def addQuest (m : ActMap) (coord : MapCoord) (quest : ModelId) : ActMap :=
+  if m.quests.contains (coord, quest) then m
+  else { m with quests := m.quests ++ [(coord, quest)] }
+
+/-- Remove a quest marker from a map point (`MapPoint.RemoveQuest`). -/
+def removeQuest (m : ActMap) (coord : MapCoord) (quest : ModelId) : ActMap :=
+  { m with quests := m.quests.filter (· != (coord, quest)) }
+
+/-- Quest markers attached to a map coordinate (`MapPoint.Quests`). -/
+def questsAt (m : ActMap) (coord : MapCoord) : List ModelId :=
+  (m.quests.filter (·.1 == coord)).map Prod.snd
+
+/-- First treasure node on the act map (`SpoilsMap.cs:74`). -/
+def firstTreasureCoord? (m : ActMap) : Option MapCoord :=
+  (m.points.find? (·.pointType == .treasure)).map (·.coord)
 
 end ActMap
 end Sts2Model.Run

@@ -1,5 +1,5 @@
 /-
-  Kernel-verified Card catalog invariants (717 total, 714 modeled, 0 sorry, 0 native_decide).
+  Kernel-verified Card catalog invariants (717 total, 717 modeled = 100%, 0 sorry, 0 native_decide).
 -/
 import Sts2Model.Core.SortedList
 import Sts2Model.Content.Cards.Ironclad
@@ -306,5 +306,45 @@ theorem allCardDefs_nodup : (allCardDefs.map (·.id)).Nodup := by
     ironclad_filter_eq, silent_filter_eq, defect_filter_eq, necrobinder_filter_eq,
     regent_filter_eq, fool_filter_eq, colorless_filter_eq, tokens_filter_eq, special_filter_eq] at h
   simpa [allCardDefs, cardPools, List.map_flatten] using h
+
+private theorem allChunks_modeled :
+    [ ironcladCardsChunk0, ironcladCardsChunk1, ironcladCardsChunk2, ironcladCardsChunk3
+    , silentCardsChunk0, silentCardsChunk1, silentCardsChunk2, silentCardsChunk3
+    , defectCardsChunk0, defectCardsChunk1, defectCardsChunk2, defectCardsChunk3
+    , necrobinderCardsChunk0, necrobinderCardsChunk1, necrobinderCardsChunk2, necrobinderCardsChunk3
+    , regentCardsChunk0, regentCardsChunk1, regentCardsChunk2, regentCardsChunk3
+    , foolCardsChunk0, foolCardsChunk1, foolCardsChunk2, foolCardsChunk3
+    , colorlessCardsChunk0, colorlessCardsChunk1, colorlessCardsChunk2
+    , tokensCardsChunk0, tokensCardsChunk1
+    , specialCardsChunk0, specialCardsChunk1, specialCardsChunk2 ].all
+      (fun chunk => chunk.all (·.onPlay.isSome)) = true := by decide
+
+/-- Pure-kernel proof that all 717 vanilla cards have an explicit executable `onPlay` spec
+    (including `inheritsEmptyOnPlay` unplayable/quest cards; zero `native_decide`). -/
+theorem allCardDefs_allModeled : ∀ d ∈ allCardDefs, d.onPlay.isSome = true := by
+  have hFlat : allCardDefs =
+      [ ironcladCardsChunk0, ironcladCardsChunk1, ironcladCardsChunk2, ironcladCardsChunk3
+      , silentCardsChunk0, silentCardsChunk1, silentCardsChunk2, silentCardsChunk3
+      , defectCardsChunk0, defectCardsChunk1, defectCardsChunk2, defectCardsChunk3
+      , necrobinderCardsChunk0, necrobinderCardsChunk1, necrobinderCardsChunk2, necrobinderCardsChunk3
+      , regentCardsChunk0, regentCardsChunk1, regentCardsChunk2, regentCardsChunk3
+      , foolCardsChunk0, foolCardsChunk1, foolCardsChunk2, foolCardsChunk3
+      , colorlessCardsChunk0, colorlessCardsChunk1, colorlessCardsChunk2
+      , tokensCardsChunk0, tokensCardsChunk1
+      , specialCardsChunk0, specialCardsChunk1, specialCardsChunk2 ].flatten := by
+    simp only [allCardDefs, cardPools, ironcladCards, silentCards, defectCards, necrobinderCards,
+      regentCards, foolCards, colorlessCards, tokensCards, specialCards,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc]
+  intro d hd
+  rw [hFlat, List.mem_flatten] at hd
+  rcases hd with ⟨chunk, hChunk, hMem⟩
+  have hChunkAll := (List.all_eq_true.mp allChunks_modeled) chunk hChunk
+  exact (List.all_eq_true.mp hChunkAll) d hMem
+
+theorem allCardDefs_modeled_length : (allCardDefs.filter (·.onPlay.isSome)).length = 717 := by
+  have hEq : allCardDefs.filter (·.onPlay.isSome) = allCardDefs :=
+    List.filter_eq_self.mpr allCardDefs_allModeled
+  rw [hEq]
+  exact allCardDefs_length
 
 end Sts2Model.Content

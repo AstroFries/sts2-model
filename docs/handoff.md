@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-11 已完成（Wave 4 全量 `316/316` 遗物与单人古神 `101/101` 领取收官），下一棒为 Wave 5**，范围见 Track B 与 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-11（全量 `316/316` 遗物与单人古神 `101/101`）、Wave 5A（通用 `EventSpec` 引擎、最后 3 张任务牌推至 `717/717` = 100% 全覆盖、4 个任务事件与 `MYSTERIOUS_KNIGHT`）与 Wave 5B（Act 1 Overgrowth 剩余 12 个事件收官，`13/13` = 100% 全覆盖）均已完成，下一棒为 Wave 5C（Underdocks / Hive / Glory / Shared 剩余事件）**，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -75,9 +75,11 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 - 6 个角色的**战斗内生成池**（[CombatPools.lean](../Sts2Model/Content/CombatPools.lean)）与**局外角色模板 / 解锁 / 遗物袋 / 商店报价池**（[Ironclad.lean](../Sts2Model/Content/Characters/Ironclad.lean)、[Silent.lean](../Sts2Model/Content/Characters/Silent.lean)、[Defect.lean](../Sts2Model/Content/Characters/Defect.lean)、[Necrobinder.lean](../Sts2Model/Content/Characters/Necrobinder.lean)、[Regent.lean](../Sts2Model/Content/Characters/Regent.lean)、[Fool.lean](../Sts2Model/Content/Characters/Fool.lean)，经 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 内核核证）已全部 100% 就绪。
 - **Wave 4A**：[八位古神](../Sts2Model/Content/Encounters/Ancients.lean)均可经 `Expedition.enterResolvedAncient` 校验标准单人已解析选项。新增 13 件可领取遗物：Neow（Booming Conch、Golden Pearl、Nutritious Oyster、Silken Tress、Silver Crucible），Darv（Runic Pyramid、二幕限定 Ectoplasm），Orobas（Radiant Pearl），Tezcatara（Very Hot Cocoa），Tanx（Sai、Spiked Gauntlets、Tri-Boomerang），Vakuu（Fiddle）。加上 Pael、Nonupeipe 共 19 件。尚未覆盖所有拾取效果或事件选项 RNG；不支持的选择显式报错。新增行为见 [13 项回归](../Sts2Tests/AncientWave4ATests.lean)。
 
-### Track D — 最后 3 张任务牌（`714 → 717`）
+### Track D — 最后 3 张任务牌（`717 / 717` = 100% 已完成）
 
-[Cards/Special.lean](../Sts2Model/Content/Cards/Special.lean) 中 `BYRDONIS_EGG`、`LANTERN_KEY`、`SPOILS_MAP` 依赖任务、孵蛋或事件遗物规则。未建模前保留 `onPlay := none`。Guilty 是诅咒，不是任务牌。
+- **Wave 5A 已收官**：在核心层（零 `Content` 导入）新增通用 `EventSpec` / `EventOptionSpec` / `EventEffect` / `EventCombatLaunch`、`ActRoomSet.{eventRng,modifyNextEvent,pullNextEvent}`、`Expedition.{enterEvent,chooseEventOption,restHatch,openTreasureChest,enterNextActEvent}` 与 `ExpeditionEncounter.extraRewards`；补齐 [Cards/Special.lean](../Sts2Model/Content/Cards/Special.lean) 最后 3 张任务牌 `BYRDONIS_EGG`、`LANTERN_KEY`、`SPOILS_MAP`、事件怪物 `MYSTERIOUS_KNIGHT`（总怪物 `110`）与 [Events/Quests.lean](../Sts2Model/Content/Events/Quests.lean) 4 个任务事件（`BYRDONIS_NEST`、`THE_LANTERN_KEY`、`WAR_HISTORIAN_REPY`、`THE_LEGENDS_WERE_TRUE`）。
+- 全量 **`717 / 717`（100%）** 原版卡牌均已具备可执行 `onPlay` 并经 [Cards/Verify.lean](../Sts2Model/Content/Cards/Verify.lean) 纯内核定理 `allCardDefs_allModeled` 与 `allCardDefs_modeled_length` 核证；[RoomInvariants.lean](../Sts2Proofs/RoomInvariants.lean) 新增 4 项纯内核不变量定理，[EventQuestWave5ATests.lean](../Sts2Tests/EventQuestWave5ATests.lean) 覆盖 12 项端到端回归。
+- **Wave 5B 已收官（Act 1 Overgrowth 全部 `13 / 13` = 100% 事件全覆盖）**：在核心层（零 `Content` 导入）扩展 `EventSpec.calculateVars` / `isAllowed(..., hasAvailableRelics)` / `EventOptionSpec.isLocked`、事件 `Rng` 跨效果与跨页推进、`Dec.ofFloat32` / `Rng.nextFloatRange`、`DeckEnchantment.{sown,slither}`、`RelicGrabBag.hasAvailableRelics` 与 10 项正交 `EventEffect`（`gainGoldDec`、`loseAllGold`、`loseMaxHpOrKill`、`mimicRestSiteHeal`、`removeChosenCards`、`upgradeChosenCards`、`upgradeRandomDeckCard`、`transformChosenCardsRandom`、`transformChosenBasicTo`、`enchantChosenCards`、`pullAndObtainRelic`）；补齐 [Events/Overgrowth.lean](../Sts2Model/Content/Events/Overgrowth.lean) 全部 12 个剩余 Overgrowth 事件（`AROMA_OF_CHAOS`、`DENSE_VEGETATION` + 4× `WRIGGLER` 事件战、`JUNGLE_MAZE_ADVENTURE`、`LUMINOUS_CHOIR`、`MORPHIC_GROVE`、`SAPPHIRE_SEED`、`SUNKEN_STATUE`、`TABLET_OF_TRUTH`、`UNREST_SITE`、`WELLSPRING`、`WHISPERING_HOLLOW`、`WOOD_CARVINGS`）与 [Enchantments.lean](../Sts2Model/Content/Enchantments.lean) `SLITHER` 抽牌改费钩子；经 `allOvergrowthEvents_modeled`、`vanillaEventEntries_nodup`（共 16 事件）及 4 项新引擎不变量纯内核证明，并由 [EventOvergrowthWave5BTests.lean](../Sts2Tests/EventOvergrowthWave5BTests.lean) 14 项端到端回归覆盖。
 
 ### Track E — 形式化证明补充与游戏版本追赶
 - **证明补充**：为新增引擎原语、状态转换不变量或队列/回放约束在 `Sts2Proofs/` 补齐定理，并用 `#print axioms` 核验仅依赖标准公理。

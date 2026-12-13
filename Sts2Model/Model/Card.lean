@@ -86,6 +86,21 @@ structure UnknownPointQuest where
   finalBlacklist : List RoomType
   deriving Repr, DecidableEq
 
+/-- Permanent-deck quest forcing unknown map points in a target act to be events and overriding
+    `Hook.ModifyNextEvent` to a specific event (`LanternKey.cs:21–37`). -/
+structure ForcedEventQuest where
+  actIndex : Nat
+  eventId  : ModelId
+  deriving Repr, DecidableEq
+
+/-- Permanent-deck quest attaching a gold payout to the target act's treasure node
+    (`SpoilsMap.cs:13–157`, `OneOffSynchronizer.cs:104–123`). -/
+structure SpoilsMapQuest where
+  actIndex   : Nat
+  goldAmount : Nat
+  coord      : Option (Nat × Nat) := none
+  deriving Repr, DecidableEq
+
 /-- Mutable card instance in deck or combat piles.
     Ref: `Core.Models/CardModel.cs`. -/
 structure CardInstance where
@@ -117,6 +132,9 @@ structure CardInstance where
   enchantment      : Option EnchantmentInstance := none
   affliction       : Option AfflictionInstance := none
   unknownPointQuest : Option UnknownPointQuest := none
+  restSiteHatchRelic : Option ModelId := none
+  forcedEventQuest  : Option ForcedEventQuest := none
+  spoilsMapQuest    : Option SpoilsMapQuest := none
   internalData     : InternalData := {}
   deriving Repr, DecidableEq, Inhabited
 

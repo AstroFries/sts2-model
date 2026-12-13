@@ -47,6 +47,26 @@ def genericMonsterDefs : List MonsterDef := [
       { id := "POKE", followUpId := "POKE" } ]
   , moves := [
       { moveId := "POKE", effect := (EffectM.attackAsc .allAllies (AscensionVal.const 1) 5 DamageProps.monsterMove true) } ] },
+  -- `MysteriousKnight.cs:8–16` (subclass of `FlailKnight.cs:18–83`): +6 Strength and +6 Plating on entry.
+  { id := "MYSTERIOUS_KNIGHT"
+  , initialStateId := "RAM_MOVE"
+  , nodes := [
+      { id := "WAR_CHANT", followUpId := "RAND" },
+      { id := "FLAIL_MOVE", followUpId := "RAND" },
+      { id := "RAM_MOVE", followUpId := "RAND" },
+      { id := "RAND", dynamicBranches := [
+          { target := { stateId := "WAR_CHANT", repeatType := .cannotRepeat }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "FLAIL_MOVE", repeatType := .canRepeatXTimes 2 }, conditions := [], weight := (1, 1) },
+          { target := { stateId := "RAM_MOVE", repeatType := .canRepeatXTimes 2 }, conditions := [], weight := (1, 1) } ] } ]
+  , moves := [
+      { moveId := "WAR_CHANT", effect := EffectM.applyPower .self (mkStrengthPower 3) (Dec.ofNat 3) },
+      { moveId := "FLAIL_MOVE", isAttackIntent := true
+      , effect := EffectM.attackAsc .allAllies { threshold := 9, baseVal := 9, ascVal := 10 } 2 },
+      { moveId := "RAM_MOVE", isAttackIntent := true
+      , effect := EffectM.attackAsc .allAllies { threshold := 9, baseVal := 15, ascVal := 17 } 1 } ]
+  , afterAddedToRoom := do
+      EffectM.applyPower .self (mkStrengthPower 6) (Dec.ofNat 6)
+      EffectM.applyPower .self (mkPlatingPower 6) (Dec.ofNat 6) },
   { id := "ONE_HP_MONSTER"
   , initialStateId := "NOTHING"
   , nodes := [

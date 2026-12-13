@@ -10,6 +10,7 @@ import Sts2Model.Content.Powers.Hive
 import Sts2Model.Content.Relics.Opening
 import Sts2Model.Content.Relics.CardFlow
 import Sts2Model.Content.Relics.Run
+import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Cards.Verify
 import Sts2Model.Content.Potions.Verify
 import Sts2Model.Content.Potions.Hooks
@@ -21,6 +22,7 @@ import Sts2Model.Content.Characters.Verify
 import Sts2Model.Content.Powers.Underdocks
 import Sts2Model.Content.Powers.Glory
 import Sts2Model.Content.Relics.EventAncient
+import Sts2Model.Content.Events.Overgrowth
 
 namespace Sts2Model.Content
 
@@ -308,6 +310,15 @@ def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
   else if mid == ModelId.mkDominion "KNOWLEDGE_DEMON_DOMINION" then knowledgeDemonDominionBehavior
   else HookBehavior.neutral
 
+def vanillaEventEntries : List (String × EventSpec) :=
+  questEventEntries ++ overgrowthEventEntries
+
+theorem vanillaEventEntries_nodup : (vanillaEventEntries.map Prod.fst).Nodup := by
+  decide
+
+def vanillaEventRegistry : EventRegistry :=
+  fun id => vanillaEventEntries.lookup id
+
 /-- Default original-game simulation environment over unified `Content`. -/
 def vanillaEffectEnv : EffectEnv :=
   { behaviorReg := vanillaBehaviorRegistry
@@ -333,7 +344,8 @@ def vanillaEffectEnv : EffectEnv :=
   , cardEffect := vanillaCardEffect
   , potionEffect := lookupVanillaPotion
   , monsterBlueprint := lookupVanillaMonster
-  , runRelic := vanillaRunRelicRegistry }
+  , runRelic := vanillaRunRelicRegistry
+  , eventSpec := vanillaEventRegistry }
 
 private def approximateCardEffect (card : CardInstance) : Option CardPlaySpec :=
   if card.cardType == .attack && Dec.zero < card.baseDamage then

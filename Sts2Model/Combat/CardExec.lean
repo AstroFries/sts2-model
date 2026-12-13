@@ -68,6 +68,7 @@ structure EffectEnv where
   potionEffect     : ModelId → Option PotionProgram := fun _ => none
   monsterBlueprint : ModelId → Option MonsterBlueprint := fun _ => none
   runRelic         : RunRelicRegistry := fun _ => RunRelicBehavior.neutral
+  eventSpec        : EventRegistry := fun _ => none
 
 def EffectEnv.toEffectCtx (env : EffectEnv) (actorPid : Option PlayerId) (actorCid : CreatureId)
     (chosenTarget : Option CreatureId := none) (cardSource : Option CardInstance := none)

@@ -9,6 +9,8 @@
 -/
 import Sts2Model.Run.Expedition
 import Sts2Model.Content.Monsters.Verify
+import Sts2Model.Content.Events.Quests
+import Sts2Model.Content.Events.Overgrowth
 
 namespace Sts2Model.Content
 
@@ -298,6 +300,10 @@ theorem overgrowthEncounterCounts :
 theorem allOvergrowthEncounterMonsters_modeled :
     (overgrowthEncounters.flatMap (·.possibleMonsters)).all
       (fun id => allMonsterDefs.any (·.id == id)) = true := by decide
+
+theorem allOvergrowthEvents_modeled :
+    overgrowthEvents.all (fun id => ((questEventEntries ++ overgrowthEventEntries).lookup id).isSome) = true := by
+  decide
 
 end Sts2Model.Content
 

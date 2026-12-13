@@ -15,8 +15,14 @@ inductive AncientRoomPhase where
   | settled
   deriving Repr, DecidableEq
 
+inductive EventRoomPhase where
+  | active (eventId : String) (page : String) (rng : Rng) (vars : InternalData := InternalData.empty)
+  | settled (eventId : String)
+  deriving Repr, DecidableEq
+
 inductive ExpeditionPhase where
-  | map | room | ancient (visit : AncientRoomPhase) | combat | rewards | nextAct | finalEvent
+  | map | room | ancient (visit : AncientRoomPhase) | event (visit : EventRoomPhase)
+  | combat | rewards | nextAct | finalEvent
   | merchantRelicSelection (slot : Nat)
   | merchantRemoval
   | relicCardChoice (cards : List CardInstance) (extraCard : Option String) (resume : ExpeditionPhase)
@@ -102,6 +108,7 @@ structure ExpeditionEncounter where
   enemies : List Creature
   escapeGoldRule : Option EscapeGoldRule := none
   rewards : List ExpeditionReward := []
+  extraRewards : List ExpeditionReward := []
   resumeParent : Bool := false
   defaultBossRewards : List ExpeditionReward := []
   deriving Repr, DecidableEq
@@ -141,6 +148,10 @@ inductive ExpeditionAction where
   | restKindle
   | restEvolve
   | restRestore
+  | restHatch
+  | openTreasureChest
+  | enterEvent (eventId : String)
+  | chooseEventOption (slot : Nat) (selectedCardIds : Option (List CardInstanceId) := none)
   | startEncounter (encounter : ExpeditionEncounter)
   | restoreRewards (rewards : List ExpeditionReward) (resumeParent : Bool := false)
   | combatInput (input : ExpeditionCombatInput)
@@ -176,6 +187,7 @@ structure Expedition where
   combat : Option CombatState := none
   encounter : Option ModelId := none
   rewards : List ExpeditionReward := []
+  extraRewards : List ExpeditionReward := []
   /-- Non-skippable parent rewards resume only when a nested pickup has finished. -/
   requiredRewardCurse : Option (List String) := none
   suspendedRewards : List (List ExpeditionReward × Option (List String)) := []
@@ -184,6 +196,8 @@ structure Expedition where
   nativeCharacterPools : Option CharacterPoolSpec := none
   resumeParent : Bool := false
   resumeAncient : Bool := false
+  resumeEvent : Option EventRoomPhase := none
+  openedTreasureChest : Bool := false
   nextInstanceId : Nat := 1000
   choiceSync : PlayerChoiceSynchronizer := {}
   pendingCard : Option PendingCardChoice := none
@@ -260,13 +274,14 @@ private def resolved (s : Expedition) : Expedition :=
   let doneAct := s.nav.runState.currentRoom == .boss && s.nav.currentCoord == lastBoss
   { s.setRoom .map with
     phase := if doneAct then .nextAct else .map
-    parentRooms := [], encounter := none, escapeGoldRule := none, rewards := [], resumeParent := false
+    parentRooms := [], encounter := none, escapeGoldRule := none, rewards := [], extraRewards := [], resumeParent := false
+    resumeEvent := none, openedTreasureChest := false
     merchantStock := none, usedRestSite := false, usedRestOptions := [] }
 
 private def resumeParentRoom (s : Expedition) (room : RoomType) (rest : List RoomType) : Expedition :=
   { s.setRoom room with
     phase := .room, parentRooms := rest, encounter := none
-    rewards := [], resumeParent := false }
+    rewards := [], extraRewards := [], resumeParent := false }
 
 private def preparePoint (env : EffectEnv) (s : Expedition) (kind : MapPointType) (room : RoomType) :
     Except String (Option (DeckAcquisition × List RunHistoryEntryEx × List (Nat × Nat × PlayerId × ModelId))) := do
@@ -368,6 +383,7 @@ private def rewardOrder : ExpeditionReward → Nat
   | .independent (.gold _) _ => 1
   | .independent (.potion _) _ => 2
   | .independent (.relic _) _ | .independent (.waxRelic _) _ => 3
+  | .independent (.cards [_] true true) _ => 4
   | _ => 5
 
 private def displayOrder (offers : List ExpeditionReward) : List ExpeditionReward :=
@@ -458,8 +474,8 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
   let rs := s.nav.runState
   let finalBoss := rs.currentRoom == .boss && rs.currentActIndex == 2
   if s.standardRewardPools.isNone || finalBoss then
-    -- Resolved defaults and the last boss can still receive relic-generated rewards.
-    let (offers, relics, next) ← populateCardRewards env.runRelic env.upgradeSpec p s.rewards rng
+    -- Resolved defaults and the last boss can still receive relic-generated rewards and CombatRoom.ExtraRewards.
+    let (offers, relics, next) ← populateCardRewards env.runRelic env.upgradeSpec p (s.rewards ++ s.extraRewards) rng
     let mut nav := s.nav
     let mut personal := s.personalRelicBag
     let mut stream := next
@@ -572,8 +588,11 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
                 counter := Int.ofNat (seen % n)
                 internalData := r.internalData.setNatNonZero key seen }
         | none => r
+  let (extraOffers, relicsFinal, extraRng) ←
+    if s.extraRewards.isEmpty then pure ([], relicsAfter, some curRng)
+    else populateCardRewards env.runRelic env.upgradeSpec { p with relics := relicsAfter } s.extraRewards (some curRng)
   let nav := { s.nav with potionOdds := rolled.potionOdds, rarityOdds := curOdds, grabBag := sharedBag }
-  return (nav, personalBag, displayOrder offers, relicsAfter, some curRng)
+  return (nav, personalBag, displayOrder (offers ++ extraOffers), relicsFinal, extraRng)
 
 private def acceptCombat (env : EffectEnv) (s : Expedition) (cs : CombatState)
     (outcome : CombatOutcome) : Except String Expedition := do
@@ -620,7 +639,7 @@ private def acceptCombat (env : EffectEnv) (s : Expedition) (cs : CombatState)
       nav := { nav with runState := rs' }, personalRelicBag := personalBag, nextInstanceId := after.nextId
       currentHp := after.hp, maxHp := after.maxHp, combat := none
       phase := if won then .rewards else .terminal .defeat
-      rewards }
+      rewards, extraRewards := [] }
 
 private def potionSource (env : EffectEnv) (s : Expedition) : Option RunPotionSource :=
   s.standardRewardPools.map fun pool => ⟨pool.potions, fun mid => (env.potionEffect mid).any (!·.isOpaque)⟩
@@ -652,7 +671,8 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
       (s.nav.runState.currentRoom == .boss && s.nav.runState.currentActIndex + 1 < s.actCount) do
     throw "default boss rewards require a boss before the last act"
   let rewards := e.defaultBossRewards ++ e.rewards
-  unless rewards.all (fun r => r.status == .pending) do throw "new encounters require pending rewards"
+  unless rewards.all (fun r => r.status == .pending) && e.extraRewards.all (fun r => r.status == .pending) do
+    throw "new encounters require pending rewards"
   let p ← s.singlePlayer
   if s.standardRewardPools.isSome then validateStandardRewards env s p e
   unless e.enemies.any (fun c => c.isAlive && c.isPrimaryEnemy) do throw "encounter has no living primary enemy"
@@ -707,6 +727,7 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
       encounter := some e.id
       escapeGoldRule := e.escapeGoldRule
       rewards := rewards
+      extraRewards := e.extraRewards
       resumeParent := e.resumeParent
       choiceSync := res.sync
       pendingCard := res.pending }
@@ -928,6 +949,7 @@ private def showCustomRewards (s : Expedition) (offers : List ExpeditionReward)
   if s.phase == .rewards then
     { next with suspendedRewards := (s.rewards, s.requiredRewardCurse) :: s.suspendedRewards }
   else if s.phase == .ancient .settled then { next with resumeAncient := true }
+  else if match s.phase with | .event _ => true | _ => false then next
   else { next with parentRooms := s.nav.runState.currentRoom :: s.parentRooms, resumeParent := true }
 
 /-- Reuse the original creation options, not the visible cards or map point. -/
@@ -1414,6 +1436,289 @@ private def openShop (env : EffectEnv) (s : Expedition) : Except String Expediti
     if available then next ← purchaseCard env next i true
   continueShop env next 0
 
+/-- `OneOffSynchronizer.DoTreasureRoomRewards` (`OneOffSynchronizer.cs:79–123`) &
+    `SpoilsMap.OnQuestComplete` (`SpoilsMap.cs:150–156`). -/
+private def openTreasureChestRoom (env : EffectEnv) (s : Expedition) : Except String Expedition := do
+  let p ← s.standardRoomPlayer env .treasure
+  unless !s.openedTreasureChest do throw "treasure chest already opened"
+  if !shouldGenerateTreasure env.runRelic p then
+    return { s with openedTreasureChest := true }
+  if s.isBlitz then
+    return { s with openedTreasureChest := true }
+  let streams := s.nav.rngsFor p.playerId
+  let some rng := streams.rewards | throw "missing player Rewards RNG"
+  let (rawGoldInt, nextRng) := rng.nextIntRange 42 53
+  let rawGold := rawGoldInt.toNat
+  let baseAmount :=
+    if s.nav.runState.ascensionLevel ≥ 3 then
+      ((Dec.ofNat rawGold).mul (Dec.ofScaled 75 2)).truncate.toNat
+    else rawGold
+  let (gained, hp1, maxHp1) := applyRunGoldGain env.runRelic p baseAmount s.currentHp s.maxHp
+  let mut nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some nextRng }
+  nav := { nav with runState.gold := nav.runState.gold + gained }
+  let mut hp := hp1
+  let mut maxHp := maxHp1
+  let mut owner := p
+  if let some pt := nav.actMap.getPoint nav.currentCoord then
+    let questsHere := nav.actMap.questsAt pt.coord
+    let matching := owner.deck.filter fun (c : CardInstance) =>
+      c.spoilsMapQuest.isSome && questsHere.contains c.modelId
+    for card in matching do
+      if let some q := card.spoilsMapQuest then
+        let (extraGold, hp', maxHp') := applyRunGoldGain env.runRelic owner q.goldAmount hp maxHp
+        hp := hp'
+        maxHp := maxHp'
+        nav := { nav with
+          runState.gold := nav.runState.gold + extraGold
+          completedQuests := nav.completedQuests ++
+            [(nav.runState.currentActIndex, nav.runState.totalFloors, owner.playerId, card.modelId)]
+          actMap := nav.actMap.removeQuest pt.coord card.modelId }
+        owner := { owner with deck := owner.deck.filter (·.instanceId != card.instanceId) }
+  return { s with
+    nav := { nav with runState.players := [owner] }
+    currentHp := hp, maxHp := maxHp
+    openedTreasureChest := true }
+
+/-- Execute one declarative `EventEffect` inside an active ordinary/shared event, threading
+    the per-event `Rng` and an early-halt flag (`TabletOfTruth.cs:103–108` kill return). -/
+private def applyEventEffect (env : EffectEnv) (s : Expedition) (rng : Rng)
+    (selected : Option (List CardInstanceId)) :
+    EventEffect → Except String (Expedition × Rng × Bool)
+  | .gainGold amount => do
+      let p ← s.singlePlayer
+      let (gained, hp', maxHp') := applyRunGoldGain env.runRelic p amount s.currentHp s.maxHp
+      pure ({ s with nav.runState.gold := s.nav.runState.gold + gained, currentHp := hp', maxHp := maxHp' }, rng, false)
+  | .gainGoldDec amount => do
+      let p ← s.singlePlayer
+      let (gained, hp', maxHp') := applyRunGoldGainDec env.runRelic p amount s.currentHp s.maxHp
+      pure ({ s with nav.runState.gold := s.nav.runState.gold + gained, currentHp := hp', maxHp := maxHp' }, rng, false)
+  | .loseGold amount =>
+      pure ({ s with nav.runState.gold := s.nav.runState.gold - amount }, rng, false)
+  | .loseAllGold =>
+      pure ({ s with nav.runState.gold := 0 }, rng, false)
+  | .gainMaxHp amount =>
+      let newMax := s.maxHp + amount
+      let newHp := if s.currentHp == 0 then 0 else min newMax (s.currentHp + amount)
+      pure ({ s with currentHp := newHp, maxHp := newMax }, rng, false)
+  | .loseMaxHp amount => do
+      let p ← s.singlePlayer
+      let acc : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, s.nextInstanceId⟩
+      let after ← loseRunMaxHp (some env.behaviorReg) s.nav.runState acc amount
+      let base := { s with nav.runState.players := [after.owner], currentHp := after.hp, maxHp := after.maxHp }
+      if after.hp == 0 && s.currentHp > 0 then pure ({ base with phase := .terminal .defeat, rewards := [] }, rng, false)
+      else pure (base, rng, false)
+  | .loseMaxHpOrKill amount => do
+      let p ← s.singlePlayer
+      let acc : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, s.nextInstanceId⟩
+      if amount < s.maxHp then
+        let after ← loseRunMaxHp (some env.behaviorReg) s.nav.runState acc amount
+        let base := { s with nav.runState.players := [after.owner], currentHp := after.hp, maxHp := after.maxHp }
+        if after.hp == 0 && s.currentHp > 0 then pure ({ base with phase := .terminal .defeat, rewards := [] }, rng, false)
+        else pure (base, rng, false)
+      else
+        let after ← loseRunMaxHp (some env.behaviorReg) s.nav.runState acc (s.maxHp - 1)
+        if after.hp == 0 && s.currentHp > 0 then
+          pure ({ s with nav.runState.players := [after.owner], currentHp := 0, maxHp := after.maxHp
+                         phase := .terminal .defeat, rewards := [] }, rng, true)
+        else if after.hp > 0 then
+          let (owner', hp', maxHp') ← applyRunDamage (some env.behaviorReg) s.nav.runState after.owner
+            after.hp after.maxHp after.hp DamageProps.nonCardHpLoss
+          let base := { s with nav.runState.players := [owner'], currentHp := hp', maxHp := maxHp' }
+          if hp' == 0 then pure ({ base with phase := .terminal .defeat, rewards := [] }, rng, true)
+          else pure (base, rng, true)
+        else
+          pure ({ s with nav.runState.players := [after.owner], currentHp := after.hp, maxHp := after.maxHp }, rng, true)
+  | .heal amount =>
+      let newHp := if s.currentHp == 0 then 0 else min s.maxHp (s.currentHp + amount)
+      pure ({ s with currentHp := newHp }, rng, false)
+  | .mimicRestSiteHeal => do
+      let p ← s.singlePlayer
+      let healed := restSiteHealWithRelics env.runRelic p s.currentHp s.maxHp
+      let bonus := if !p.isActiveForHooks then 0 else p.relics.foldl (fun n r =>
+        if r.isMelted then n else n + (env.runRelic r.modelId).afterRestHealMaxHp) 0
+      let next ← offerRunRewards env { s with currentHp := healed + bonus, maxHp := s.maxHp + bonus }
+        (restSiteHealRewards env.runRelic p)
+      pure (next, rng, false)
+  | .dealDamage amount props => do
+      let p ← s.singlePlayer
+      let (owner, hp', maxHp') ← applyRunDamage (some env.behaviorReg) s.nav.runState p s.currentHp s.maxHp amount props
+      let base := { s with nav.runState.players := [owner], currentHp := hp', maxHp := maxHp' }
+      if hp' == 0 && s.currentHp > 0 then pure ({ base with phase := .terminal .defeat, rewards := [] }, rng, false)
+      else pure (base, rng, false)
+  | .addCard entry => do
+      let p ← s.singlePlayer
+      let id := freshDeckId p.deck s.nextInstanceId
+      let some card := pickupCardFactory env entry p.playerId id | throw s!"unknown event card: {entry}"
+      let state : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, id⟩
+      let res ← state.add env.runRelic env.upgradeSpec card
+      let (players', map') := attachSpoilsMapToActMap [res.owner] s.nav.actMap s.nav.runState.currentActIndex
+      pure ({ s with
+        nav.runState.players := players', nav.runState.gold := res.gold, nav.actMap := map'
+        currentHp := res.hp, maxHp := res.maxHp, nextInstanceId := res.nextId }, rng, false)
+  | .removeChosenCards count => do
+      let p ← s.singlePlayer
+      let deck ← removeSelectedCards p.deck count selected
+      pure ({ s with nav.runState.players := [{ p with deck }] }, rng, false)
+  | .upgradeChosenCards count => do
+      let p ← s.singlePlayer
+      let eligible := p.deck.filter (Command.canOfferCardUpgradeWith env.upgradeSpec)
+      let ids ← selectDeckInstances (eligible.map (·.instanceId)) count selected
+      let deck ← upgradeDeckInstances env.upgradeSpec p.deck ids
+      pure ({ s with nav.runState.players := [{ p with deck }] }, rng, false)
+  | .upgradeRandomDeckCard upgradeAll => do
+      let p ← s.singlePlayer
+      let eligible := p.deck.filter (Command.canOfferCardUpgradeWith env.upgradeSpec)
+      if upgradeAll then
+        let deck ← upgradeDeckInstances env.upgradeSpec p.deck (eligible.map (·.instanceId))
+        pure ({ s with nav.runState.players := [{ p with deck }] }, rng, false)
+      else if eligible.isEmpty then
+        pure (s, rng, false)
+      else
+        let (picked?, rng') := rng.nextItem eligible
+        let deck ← match picked? with
+          | none => pure p.deck
+          | some card => upgradeDeckInstances env.upgradeSpec p.deck [card.instanceId]
+        pure ({ s with nav.runState.players := [{ p with deck }] }, rng', false)
+  | .transformChosenCardsRandom count => do
+      let p ← s.singlePlayer
+      let state : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, s.nextInstanceId⟩
+      let (nav', res, rng') ← transformDeckCardsWithRng env.runRelic env.upgradeSpec (pickupCardFactory env)
+        env.transformationPool s.nav state count rng selected
+      let (players', map') := attachSpoilsMapToActMap [res.owner] nav'.actMap nav'.runState.currentActIndex
+      pure ({ s with
+        nav := { nav' with runState.players := players', runState.gold := res.gold, actMap := map' }
+        currentHp := res.hp, maxHp := res.maxHp, nextInstanceId := res.nextId }, rng', false)
+  | .transformChosenBasicTo entry => do
+      let p ← s.singlePlayer
+      let state : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, s.nextInstanceId⟩
+      let (nav', res) ← transformDeckCardToFresh env.runRelic env.upgradeSpec (pickupCardFactory env)
+        s.nav state entry selected
+      let (players', map') := attachSpoilsMapToActMap [res.owner] nav'.actMap nav'.runState.currentActIndex
+      pure ({ s with
+        nav := { nav' with runState.players := players', runState.gold := res.gold, actMap := map' }
+        currentHp := res.hp, maxHp := res.maxHp, nextInstanceId := res.nextId }, rng, false)
+  | .enchantChosenCards kind amount count => do
+      let p ← s.singlePlayer
+      let deck ← enchantSelectedDeckCards kind amount count p.deck selected
+      pure ({ s with nav.runState.players := [{ p with deck }] }, rng, false)
+  | .obtainRelic mid => do
+      let p ← s.singlePlayer
+      pure (← applyRelicPickupWithCustomRewards env s p.playerId mid selected, rng, false)
+  | .pullAndObtainRelic => do
+      let p ← s.singlePlayer
+      let (mid, shared1, personal1, rng') := pullRewardRelic s.nav.grabBag s.personalRelicBag rng
+      let sMid := { s with nav.grabBag := shared1, personalRelicBag := personal1 }
+      pure (← applyRelicPickupWithCustomRewards env sMid p.playerId mid selected, rng', false)
+  | .offerRewards specs => do
+      pure (← offerRunRewards env s specs, rng, false)
+  | .offerUniformPotion => do
+      let p ← s.singlePlayer
+      let streams := s.nav.rngsFor p.playerId
+      let some rewRng := streams.rewards | throw "missing player Rewards RNG"
+      let some pool := s.standardRewardPools | throw "missing standard reward pools for event potion"
+      unless validOrderedPotionPool pool.potions do throw "invalid ordered potion reward pool"
+      match rewRng.nextItem pool.potions with
+      | (none, nextRng) =>
+          pure ({ s with nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some nextRng } }, rng, false)
+      | (some candidate, nextRng) =>
+          let nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some nextRng }
+          pure (showCustomRewards { s with nav } [.independent (.potion candidate.modelId)], rng, false)
+  | .completeAndRemoveDeckCards mid firstOnly => do
+      let p ← s.singlePlayer
+      let act := s.nav.runState.currentActIndex
+      let floor := s.nav.runState.totalFloors
+      if firstOnly then
+        match p.deck.findIdx? (·.modelId == mid) with
+        | none => pure (s, rng, false)
+        | some idx =>
+            let deck' := p.deck.eraseIdx idx
+            pure ({ s with
+              nav.runState.players := [{ p with deck := deck' }]
+              nav.completedQuests := s.nav.completedQuests ++ [(act, floor, p.playerId, mid)] }, rng, false)
+      else
+        let matching := p.deck.filter (·.modelId == mid)
+        let deck' := p.deck.filter (·.modelId != mid)
+        let records := matching.map fun _ => (act, floor, p.playerId, mid)
+        pure ({ s with
+          nav.runState.players := [{ p with deck := deck' }]
+          nav.completedQuests := s.nav.completedQuests ++ records }, rng, false)
+  | .setExtraFlag flag =>
+      pure ({ s with nav.runState := s.nav.runState.setExtraFlag flag }, rng, false)
+
+private def enterEventRoom (env : EffectEnv) (s : Expedition) (eventId : String) : Except String Expedition := do
+  let _ ← s.standardRoomPlayer env .event
+  let some spec := env.eventSpec eventId | throw s!"unknown event: {eventId}"
+  let forced := ActRoomSet.isForcedEventForAct s.nav.runState.players s.nav.runState.currentActIndex (ModelId.mkEvent spec.id)
+  let hasRelics := (s.personalRelicBag.getD s.nav.grabBag).hasAvailableRelics
+  unless spec.isAllowed s.nav.runState s.currentHp s.maxHp hasRelics || forced do
+    throw s!"event is not allowed: {spec.id}"
+  let rng0 := ActRoomSet.eventRng s.nav.runState.runSeed spec.isShared 0 spec.id
+  let (vars, rng1) := spec.calculateVars s.nav.runState s.currentHp s.maxHp rng0
+  pure { s with
+    nav.runState := s.nav.runState.addVisitedEvent (ModelId.mkEvent spec.id)
+    phase := .event (.active spec.id "INITIAL" rng1 vars) }
+
+private def launchEventCombat (env : EffectEnv) (s : Expedition) (spec : EventSpec)
+    (page : String) (rng : Rng) (vars : InternalData) (launch : EventCombatLaunch) : Except String Expedition := do
+  unless spec.isShared do throw s!"cannot enter combat in non-shared event: {spec.id}"
+  let p ← s.singlePlayer
+  let members := launch.members.map fun m => EncounterMember.mk m.entry m.minHp m.maxHp
+  let (enemies, niche') ← prepareEncounterEnemies env members s.nav.runState.rngSet.niche 200
+    launch.openingMove launch.slotName
+  let mut nextId := freshDeckId p.deck s.nextInstanceId
+  let mut specialRewards : List ExpeditionReward := []
+  for entry in launch.extraSpecialCards do
+    let some card := pickupCardFactory env entry p.playerId nextId | throw s!"unknown event reward card: {entry}"
+    nextId := nextId + 1
+    specialRewards := specialRewards ++ [.independent (.cards [card] true true)]
+  let resumeEv := if launch.shouldResume then
+    some (EventRoomPhase.active spec.id (launch.resumePage.getD page) rng vars)
+  else none
+  let parentRooms := if launch.shouldResume then .event :: s.parentRooms else s.parentRooms
+  let preCombat : Expedition :=
+    { s.setRoom .monster with
+      phase := .room
+      nav.runState.rngSet.niche := niche'
+      nextInstanceId := nextId
+      parentRooms
+      resumeEvent := resumeEv }
+  startEncounter env preCombat
+    { id := launch.encounterId, enemies, extraRewards := specialRewards, resumeParent := false }
+
+private def chooseEventOptionStep (env : EffectEnv) (s : Expedition) (eventId page : String)
+    (rng : Rng) (vars : InternalData) (slot : Nat) (selected : Option (List CardInstanceId)) :
+    Except String Expedition := do
+  let some spec := env.eventSpec eventId | throw s!"unknown event: {eventId}"
+  let opts := spec.options page s.nav.runState s.currentHp s.maxHp vars
+  let some opt := opts[slot]? | throw "event option index out of range"
+  unless !opt.isLocked do throw s!"event option is locked: {opt.optionId}"
+  let mut cur := s
+  let mut curRng := rng
+  let mut halted := false
+  for eff in opt.effects do
+    if !halted then
+      let (next, nextRng, stop) ← applyEventEffect env cur curRng selected eff
+      cur := next
+      curRng := nextRng
+      halted := stop
+      if cur.phase == .terminal .defeat then return cur
+  if let some mkLaunch := opt.enterCombat then
+    return ← launchEventCombat env cur spec page curRng vars (mkLaunch cur.nav.runState)
+  let nextPhase : EventRoomPhase := match opt.nextPage cur.nav.runState with
+    | some nextPage => .active eventId nextPage curRng vars
+    | none => .settled eventId
+  if cur.phase == .rewards then
+    pure { cur with resumeEvent := some nextPhase }
+  else if match cur.phase with | .event _ => true | _ => false then
+    pure { cur with phase := .event nextPhase }
+  else
+    -- Suspended relic choice/bundle/grid opened during event option: redirect its resume target.
+    match cur.phase with
+    | .relicCardChoice cards extra _ => pure { cur with phase := .relicCardChoice cards extra (.event nextPhase) }
+    | .relicBundleChoice bundles _ => pure { cur with phase := .relicBundleChoice bundles (.event nextPhase) }
+    | .relicCardGrid cards _ => pure { cur with phase := .relicCardGrid cards (.event nextPhase) }
+    | _ => pure cur
+
 /-- The sole transition entry point. An error carries no successor state. -/
 def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except String Expedition := do
   match s.phase, action with
@@ -1426,6 +1731,9 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let p ← s.singlePlayer
       applyRelicPickupWithCustomRewards env { s with phase := .ancient .settled } p.playerId mid selected payload
   | .ancient .settled, .leaveRoom => pure s.resolved
+  | .event (.active eventId page rng vars), .chooseEventOption slot selected =>
+      chooseEventOptionStep env s eventId page rng vars slot selected
+  | .event (.settled _), .leaveRoom => pure s.resolved
   | .relicCardChoice cards extra resume, .chooseRelicCard slot =>
       settlePickupChoice env { s with phase := resume } cards extra slot
   | .relicBundleChoice bundles resume, .chooseRelicBundle slot =>
@@ -1587,6 +1895,21 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         nav.runState.players := [restored]
         usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic restored
         usedRestOptions := s.usedRestOptions ++ [.restore] }
+  | .room, .restHatch => do
+      let p ← s.standardRoomPlayer env .restSite
+      unless !s.usedRestSite do throw "rest site already used"
+      if s.usedRestOptions.contains .hatch then throw "rest site option already used"
+      unless (availableRestSiteOptions env.runRelic p).contains .hatch do
+        throw "rest site hatch option is not available"
+      let some hatchMid := p.deck.findSome? (·.restSiteHatchRelic)
+        | throw "rest site hatch option is not available"
+      let hatched ← applyRelicPickupWithCustomRewards env s p.playerId hatchMid none
+      let owner ← hatched.singlePlayer
+      pure { hatched with
+        usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic owner
+        usedRestOptions := s.usedRestOptions ++ [.hatch] }
+  | .room, .openTreasureChest => openTreasureChestRoom env s
+  | .room, .enterEvent eventId => enterEventRoom env s eventId
   | .room, .leaveRoom =>
       if s.nav.runState.currentRoom == .shop && s.merchantStock.isNone &&
           s.nav.runState.players.any (autoShop env) then throw "automatic shop requires inventory"
@@ -1661,6 +1984,7 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let settled := s.settle i r (.claimed j none)
       applyRelicPickupWithCustomRewards env settled p.playerId mid selected (isWax := wax)
   | .map, .discardPotion slot | .room, .discardPotion slot | .ancient _, .discardPotion slot
+  | .event _, .discardPotion slot
   | .rewards, .discardPotion slot | .nextAct, .discardPotion slot | .finalEvent, .discardPotion slot =>
       let p ← s.singlePlayer
       checkPotionInventory s p
@@ -1681,6 +2005,10 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         pure { s with rewards := outer, requiredRewardCurse := curse, suspendedRewards := rest }
       else if s.resumeAncient then
         pure { s with phase := .ancient .settled, resumeAncient := false, rewards := [] }
+      else if let some evPhase := s.resumeEvent then
+        let parentRest := match s.parentRooms with | .event :: rest => rest | rest => rest
+        pure { s.setRoom .event with
+          phase := .event evPhase, resumeEvent := none, rewards := [], encounter := none, parentRooms := parentRest }
       else if s.resumeParent then
         match s.parentRooms with
         | room :: rest => do
@@ -1693,10 +2021,11 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
   | .nextAct, .enterNextAct map =>
       let next := s.nav.runState.currentActIndex + 1
       unless next < s.actCount do throw "last act is complete; enter the final event"
+      let (players', map') := attachSpoilsMapToActMap s.nav.runState.players map next
       pure { s with
-        phase := .map, nav.actMap := map, nav.currentCoord := map.startPoint
+        phase := .map, nav.actMap := map', nav.currentCoord := map'.startPoint
         nav.visited := [], nav.markedCombats := [], nav.unknownOdds := s.nav.unknownOdds.resetToBase
-        nav.runState.currentActIndex := next }
+        nav.runState.currentActIndex := next, nav.runState.players := players' }
   | .nextAct, .enterFinalEvent =>
       unless s.nav.runState.currentActIndex + 1 == s.actCount do throw "not the last act"
       let (playersRev, gFinal, hpFinal, maxFinal) := s.nav.runState.players.foldl (fun (acc, g, hp, mhp) p =>
@@ -1710,6 +2039,16 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         nav.runState.players := playersRev.reverse }
   | .finalEvent, .confirmVictory => pure { s with phase := .terminal .victory }
   | _, _ => throw "action is not allowed in the current expedition phase"
+
+/-- Pull the next allowed event from an `ActRoomSet` (applying `Hook.ModifyNextEvent`), enter it in
+    `Expedition`, and advance the room set's event counter (`ActModel.cs:463–469`, `RoomSet.cs:98–125`). -/
+def enterNextActEvent (env : EffectEnv) (s : Expedition) (rooms : ActRoomSet) :
+    Except String (Expedition × ActRoomSet) := do
+  let hasRelics := (s.personalRelicBag.getD s.nav.grabBag).hasAvailableRelics
+  let (some evId, rooms1, _) := rooms.pullNextEvent s.nav.runState s.currentHp s.maxHp env.eventSpec hasRelics
+    | throw "act room set has no events"
+  let entered ← s.step env (.enterEvent evId.entry)
+  pure (entered, rooms1.markVisited .event)
 
 /-- A final-act boss cannot open combat with invented normal drops, even at the first
     boss point of a double-boss act. Explicit extra rewards are separate. -/
@@ -1779,6 +2118,19 @@ theorem resolved_potion_rejected (env : EffectEnv) (s : Expedition) (r : Expedit
     (resolved : r.status ≠ .pending) :
     s.step env (.claimPotion i j) = .error "reward already resolved" := by
   simp [step, phase, rewardAt, found, ExpeditionReward.select, resolved]
+  rfl
+
+/-- `LuminousChoir.cs:48`, `WoodCarvings.cs:44`: choosing a locked event option is rejected
+    before running any effects or leaving the event. -/
+theorem lockedEventOption_rejected (env : EffectEnv) (s : Expedition)
+    (eventId page : String) (rng : Rng) (vars : InternalData) (slot : Nat)
+    (selected : Option (List CardInstanceId)) (spec : EventSpec) (opt : EventOptionSpec)
+    (hPhase : s.phase = .event (.active eventId page rng vars))
+    (hSpec : env.eventSpec eventId = some spec)
+    (hOpt : (spec.options page s.nav.runState s.currentHp s.maxHp vars)[slot]? = some opt)
+    (hLocked : opt.isLocked = true) :
+    s.step env (.chooseEventOption slot selected) = .error s!"event option is locked: {opt.optionId}" := by
+  simp [step, hPhase, chooseEventOptionStep, hSpec, hOpt, hLocked]
   rfl
 
 end Expedition
