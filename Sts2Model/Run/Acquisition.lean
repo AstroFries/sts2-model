@@ -851,13 +851,28 @@ def transformDeckCardToFresh (reg : RunRelicRegistry) (lookup : CardUpgradeLooku
   return ({ nav with relicCardHistory := history }, acc)
 
 /-- `CardSelectCmd.FromDeckForEnchantment` + `CardCmd.Enchant` (`CardSelectCmd.cs:505–523`,
-    `SapphireSeed.cs:49–54`, `WoodCarvings.cs:65–68`). -/
-def enchantSelectedDeckCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
-    (deck : List CardInstance) (selected : Option (List CardInstanceId)) :
+    `SapphireSeed.cs:49–54`, `WoodCarvings.cs:65–68`, `SelfHelpBook.cs:104–114`). -/
+def enchantSelectedDeckCardsFiltered (kind : DeckEnchantment) (amount : Int) (count : Nat)
+    (cardType : Option CardType) (deck : List CardInstance) (selected : Option (List CardInstanceId)) :
     Except String (List CardInstance) := do
-  let eligible := (deck.filter (kind.canEnchant · true)).map (·.instanceId)
+  let eligible := (deck.filter fun c =>
+    kind.canEnchant c true && cardType.all (c.cardType == ·)).map (·.instanceId)
   let ids ← selectDeckInstances eligible count selected
   deck.mapM fun c => if ids.contains c.instanceId then kind.applyToDeckCard amount c else pure c
+
+def enchantSelectedDeckCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
+    (deck : List CardInstance) (selected : Option (List CardInstanceId)) :
+    Except String (List CardInstance) :=
+  enchantSelectedDeckCardsFiltered kind amount count none deck selected
+
+/-- `CardSelectCmd.FromDeckForRemoval` with tag/Basic filter (`Amalgamator.cs:43,57,69–80`). -/
+def removeSelectedCardsMatching (tag : CardTag) (basicOnly : Bool) (count : Nat)
+    (deck : List CardInstance) (selected : Option (List CardInstanceId)) :
+    Except String (List CardInstance) := do
+  let eligible := (deck.filter fun c =>
+    c.isRemovable && c.hasTag tag && (!basicOnly || c.rarity == .basic)).map (·.instanceId)
+  let ids ← selectDeckInstances eligible count selected
+  pure (deck.filter fun c => !ids.contains c.instanceId)
 
 def preventsPotionProcurement (reg : RunRelicRegistry) (p : Player) : Bool :=
   p.isActiveForHooks && p.relics.any fun r => !r.isMelted && (reg r.modelId).preventPotionProcurement

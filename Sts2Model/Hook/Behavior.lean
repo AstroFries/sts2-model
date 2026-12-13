@@ -128,6 +128,7 @@ inductive HookEffect where
   | summonPet (player : PlayerId) (monsterId : ModelId) (currentHp maxHp : Nat)
       (isHittable : Bool := false)
       (initialPower : Option (ModelId × Int × PowerType × PowerStackType) := none)
+  | escapeCreature (target : CreatureId)
   deriving Repr, DecidableEq
 
 /-- One edit per combat card in an `AfterApplied` / `AfterRemoved` snapshot. -/

@@ -98,6 +98,15 @@ def shuffleDiscardIntoDraw (piles : PlayerPiles) (rng : Rng) (stable : Bool := f
   let (shuffled, rng') := Rng.unstableShuffle cards rng
   ({ piles with draw := shuffled, discard := [] }, rng')
 
+/-- `PerfectFit.ModifyShuffleOrder` (`PerfectFit.cs:10–17`): on non-initial shuffles,
+    each `PERFECT_FIT`-enchanted card present in the shuffled draw pile moves to index 0. -/
+def applyPerfectFitShuffleOrder (cards : List CardInstance) : List CardInstance :=
+  let isPerfectFit (c : CardInstance) : Bool :=
+    c.enchantment.any (·.modelId == ModelId.mkEnchantment "PERFECT_FIT")
+  let perfect := cards.filter isPerfectFit
+  let rest := cards.filter (fun c => !isPerfectFit c)
+  perfect.reverse ++ rest
+
 /-- Unconditionally shuffle discard + draw into draw and dispatch `AfterShuffle`.
     Ref: `CardPileCmd.Shuffle`. -/
 def shufflePlayerDraw (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
@@ -106,7 +115,8 @@ def shufflePlayerDraw (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerI
   let some pcs := player.combatState | return cs
   if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg modSubscribers then return cs
   let stable := cs.shuffleRng.isSome
-  let (piles, rng) := shuffleDiscardIntoDraw pcs.piles (cs.shuffleRng.getD cs.rng) stable
+  let (rawPiles, rng) := shuffleDiscardIntoDraw pcs.piles (cs.shuffleRng.getD cs.rng) stable
+  let piles := { rawPiles with draw := applyPerfectFitShuffleOrder rawPiles.draw }
   let next := cs.updatePlayer pid fun p => { p with combatState := some { pcs with piles } }
   let shuffled := if stable then { next with shuffleRng := some rng } else { next with rng }
   return runSnapshotHooks (snapshotCombatListeners shuffled modSubscribers) shuffled fun s ref =>
@@ -167,6 +177,23 @@ def upgradeCardWith (lookup : CardUpgradeLookup) (card : CardInstance) : Except 
     silently excluded: if selected, `upgradeCardWith` reports the unsupported rule. -/
 def canOfferCardUpgradeWith (lookup : CardUpgradeLookup) (card : CardInstance) : Bool :=
   (lookup card.modelId.entry).all (fun (maxLevel, _) => card.upgradeLevel < maxLevel)
+
+/-- `CardModel.DowngradeInternal` (`CardModel.cs:2336–2358`): resets canonical upgraded fields while
+    preserving non-upgrade keywords and enchantments. -/
+def downgradeCardWith (factory : CardFactory) (lookup : CardUpgradeLookup) (card : CardInstance) :
+    Except String CardInstance := do
+  if card.upgradeLevel == 0 then return card
+  let some base := factory card.modelId.entry card.ownerId card.instanceId
+    | throw s!"unknown card for downgrade: {card.modelId.entry}"
+  let some (_, some ops) := lookup card.modelId.entry
+    | throw s!"unmodeled card downgrade: {card.modelId.entry}"
+  let upgraded := base.applyUpgradeProgram ops
+  let localKeys := base.keywords.filter fun k => !upgraded.hasKeyword k || card.hasKeyword k
+  let added := card.keywords.filter fun k => !upgraded.hasKeyword k && !base.hasKeyword k
+  return { card with
+    upgradeLevel := 0, baseDamage := base.baseDamage, baseBlock := base.baseBlock
+    baseStarCost := base.baseStarCost, keywords := localKeys ++ added
+    energyCost := { card.energyCost with baseCost := card.energyCost.canonical } }
 
 /-- Upgrade the selected original instances in pile order, without moving them or writing to Deck. -/
 def upgradeCombatPileCards (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)

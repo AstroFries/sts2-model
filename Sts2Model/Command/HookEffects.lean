@@ -403,6 +403,8 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
       removePowerCommand acc reg oid (·.modelId == pid) modSubscribers
   | .summonPet pid monsterId curHp maxHp isHittable initPower =>
       summonCombatPet acc reg pid monsterId curHp maxHp isHittable initPower modSubscribers
+  | .escapeCreature target =>
+      escapeCreature acc reg target modSubscribers
 
 /-- Execute emitted hook commands in order. A card callback can attribute damage to its source. -/
 def executeHookEffects (cs : CombatState) (reg : BehaviorRegistry) (effects : List HookEffect)

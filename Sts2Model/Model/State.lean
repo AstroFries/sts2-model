@@ -259,8 +259,11 @@ structure RunState where
   rarityOddsOffset : Dec := Dec.ofScaled (-5) 2
   gold             : Nat := 99
   totalFloors      : Nat := 0
-  visitedEventIds  : List ModelId := []
-  extraFlags       : List String := []
+  visitedEventIds   : List ModelId := []
+  extraFlags        : List String := []
+  currentActAncient : Option ModelId := none
+  wongoPoints       : Nat := 0
+  earnedWongoPoints : Nat := 0
   deriving Repr, DecidableEq, Inhabited
 
 def RunState.addVisitedEvent (rs : RunState) (id : ModelId) : RunState :=

@@ -69,6 +69,9 @@ structure EffectEnv where
   monsterBlueprint : ModelId → Option MonsterBlueprint := fun _ => none
   runRelic         : RunRelicRegistry := fun _ => RunRelicBehavior.neutral
   eventSpec        : EventRegistry := fun _ => none
+  isRelicTradable  : RelicInstance → Bool := fun _ => true
+  isRelicAllowedInShops : ModelId → Bool := fun _ => true
+  curseModifierPool : List String := []
 
 def EffectEnv.toEffectCtx (env : EffectEnv) (actorPid : Option PlayerId) (actorCid : CreatureId)
     (chosenTarget : Option CreatureId := none) (cardSource : Option CardInstance := none)

@@ -99,6 +99,7 @@ import Sts2Model.Run.Rewards
 import Sts2Model.Run.Merchant
 import Sts2Model.Run.Acquisition
 import Sts2Model.Run.Rooms
+import Sts2Model.Run.CrystalSphere
 import Sts2Model.Run.Expedition
 
 import Sts2Model.Content.Characters.SharedPools
