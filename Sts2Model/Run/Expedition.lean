@@ -414,6 +414,7 @@ private def acceptCombat (env : EffectEnv) (s : Expedition) (cs : CombatState)
     let rs := s.nav.runState
     let rng := rs.rngSet
     let won := outcome == .victory
+    let p ← if won then applyVictoryDeckUpgrades env.runRelic env.upgradeSpec rs.currentRoom p else pure p
     let rngs := s.nav.rngsFor p.playerId
     let (nav, personalBag, rewards, relics, next) ← if won then
         resolveCombatRewards env s p rngs.rewards cs
@@ -668,6 +669,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
     (inRewards : Bool) : Except String Expedition := do
   let (nav, nextHp, nextMaxHp, nextCardId) ←
     obtainRunRelicWithState env.runRelic env.upgradeSpec s.nav s.currentHp s.maxHp s.nextInstanceId pid mid selected
+      (some env.behaviorReg)
   let personalAfter := s.personalRelicBag.map (·.removeRelic mid)
   let base : Expedition :=
     { s with
@@ -676,6 +678,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
       maxHp := nextMaxHp
       nextInstanceId := nextCardId
       personalRelicBag := personalAfter }
+  if nextHp == 0 && s.currentHp > 0 then return { base with phase := .terminal .defeat, rewards := [] }
   match (env.runRelic mid).pickup with
   | .offerCustomPotions count =>
       if count == 0 then pure base
@@ -871,12 +874,16 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let p ← s.standardRoomPlayer env .restSite
       unless !s.usedRestSite do throw "rest site already used"
       if s.usedRestOptions.contains .heal then throw "rest site option already used"
-      let nextHp := restSiteHealWithRelics env.runRelic p s.currentHp s.maxHp
+      let healed := restSiteHealWithRelics env.runRelic p s.currentHp s.maxHp
+      -- `AfterRestSiteHeal` runs after the percentage heal on the old maximum.
+      let bonus := if !p.isActiveForHooks then 0 else p.relics.foldl (fun n r =>
+        if r.isMelted then n else n + (env.runRelic r.modelId).afterRestHealMaxHp) 0
+      let s := { s with currentHp := healed + bonus, maxHp := s.maxHp + bonus }
       let disableRemaining := shouldDisableRemainingRestSiteOptions env.runRelic p
       let usedOpts := s.usedRestOptions ++ [.heal]
       let bonusPots := restSiteHealBonusPotions env.runRelic p
       if bonusPots == 0 then
-        pure { s with currentHp := nextHp, usedRestSite := disableRemaining, usedRestOptions := usedOpts }
+        pure { s with usedRestSite := disableRemaining, usedRestOptions := usedOpts }
       else
         let some pool := s.standardRewardPools | throw "missing standard reward pools for rest site heal potions"
         let rngs := s.nav.rngsFor p.playerId
@@ -890,7 +897,6 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         let nav' := s.nav.setPlayerRngs p.playerId { rngs with rewards := some curRng }
         pure { s with
           nav := nav'
-          currentHp := nextHp
           usedRestSite := disableRemaining
           usedRestOptions := usedOpts
           parentRooms := s.nav.runState.currentRoom :: s.parentRooms

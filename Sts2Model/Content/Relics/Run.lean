@@ -23,33 +23,56 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   let event (id : String) (counter : Int) : String × RunRelicBehavior :=
     (id, { rarity := some .event, initialCounter := counter
          , modeledInStandardRoom := true, modeledInStandardReward := true })
+  let pickup (id : String) (rarity : RelicRarity) (effect : RunRelicPickup) : String × RunRelicBehavior :=
+    (id, { rarity := some rarity, pickup := effect
+         , modeledInStandardRoom := true, modeledInStandardReward := true })
   [ event "BATH_ROBES" 0
+  , combatRunStd "BATH_TOWEL" .event
   , ("BIG_MUSHROOM", { rarity := some .event, pickup := .gainMaxHp 20
                      , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "BIIIG_HUG" .ancient (.removeDeckCards 4)
   , event "BONE_TEA" 1
   , combatRunStd "CHOSEN_CHEESE" .event
   , combatRunStd "CROSSBOW" .ancient
   , combatRunStd "DAUGHTER_OF_THE_WIND" .event
   , event "EMBER_TEA" 5
+  , pickup "EMPTY_CAGE" .ancient (.removeDeckCards 2)
+  , combatRunStd "FAKE_ANCHOR" .event
+  , combatRunStd "FAKE_BLOOD_VIAL" .event
   , event "FAKE_HAPPY_FLOWER" 0
+  , pickup "FAKE_LEES_WAFFLE" .event (.healPercent 10)
   , ("FAKE_MANGO", { rarity := some .event, pickup := .gainMaxHp 3
                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "FAKE_ORICHALCUM" .event
+  , combatRunStd "FAKE_SNECKO_EYE" .event
+  , combatRunStd "FAKE_STRIKE_DUMMY" .event
   , ("FAKE_VENERABLE_TEA_SET",
       { rarity := some .event
       , roomEntered := [.setInternalBoolOnRoom .restSite InternalKey.venerableTeaSetArmed true]
       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "FRAGRANT_MUSHROOM" .event (.upgradeRandomDeckCards none 2 15)
   , ("IRON_CLUB", { rarity := some .ancient, initialCounter := 0
                   , modeledInStandardRoom := true, modeledInStandardReward := true })
   , combatRunStd "LOST_WISP" .event
   , combatRunStd "MR_STRUGGLES" .event
+  , pickup "NEOWS_TALISMAN" .ancient (.upgradeLastBasic [.strike, .defend])
+  , pickup "POMANDER" .ancient (.upgradeDeckCards 1)
+  , pickup "PRECARIOUS_SHEARS" .ancient (.removeDeckCards 2 16)
+  , pickup "PRECISE_SCISSORS" .ancient (.removeDeckCards 1)
   , combatRunStd "ROYAL_POISON" .event
+  , pickup "SAND_CASTLE" .ancient (.upgradeRandomDeckCards none 6)
   , ("SIGNET_RING", { rarity := some .ancient, pickup := .gainGold 888
                     , modeledInStandardRoom := true, modeledInStandardReward := true })
   , combatRunStd "SNECKO_EYE" .ancient
+  , ("STONE_HUMIDIFIER", { rarity := some .ancient, afterRestHealMaxHp := 5
+                         , modeledInStandardRoom := true, modeledInStandardReward := true })
   , combatRunStd "SWORD_OF_JADE" .event
   , combatRunStd "THROWING_AXE" .ancient
   , combatRunStd "TORMENTOUS_COLLAR" .event
   , combatRunStd "VELVET_CHOKER" .ancient
+  , ("WAR_HAMMER", { rarity := some .ancient, upgradeDeckOnVictory := some (.elite, 4)
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "YUMMY_COOKIE" .ancient (.upgradeDeckCards 4)
   ]
 
 def runRelicEntries : List (String × RunRelicBehavior) :=
@@ -331,12 +354,12 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("WAR_PAINT",
       { rarity := some .common
-      , pickup := .upgradeRandomDeckCards .skill 2
+      , pickup := .upgradeRandomDeckCards (some .skill) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   , ("WHETSTONE",
       { rarity := some .common
-      , pickup := .upgradeRandomDeckCards .attack 2
+      , pickup := .upgradeRandomDeckCards (some .attack) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   ] ++ eventAncientRunEntries

@@ -239,6 +239,10 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 普通事件奖励已确定后，用 `.obtainRelic (ModelId.mkRelic "EMBER_TEA")` 领取，不要手造无计数器的遗物实例。Ember Tea 生效五场，Bone Tea 仅升级下一场的首手；Fake Venerable Tea Set 在进入营火后蓄能，下次能量重置时消耗。此入口不替事件结算选项或代价。
 
+固定选牌的古神选项传**永久牌实例 ID**。例如第二槽为 Empty Cage 且可移除牌超过两张时，用 `.chooseAncientRelic 1 (some [4, 1])`；不能重复或选择 Eternal。若可选数量不超过要求，原版自动全选，此时只传 `.chooseAncientRelic 1`。同一规则用于 Pomander、Yummy Cookie、Precise Scissors、Precarious Shears 和 Biiig Hug。
+
+Sand Castle、Fragrant Mushroom 领取时以及 War Hammer 精英战胜利时，必须提供 `PlayerRunRngs.nonCombatGeneration`，即使没有可升级牌也消耗一次父流。`.upgradeRandomDeckCards` 的类型过滤器为 `Option CardType`（不限类型用 `none`，限技能用 `some .skill`）。带伤害的领取优先走 `Expedition.step`，直接调用 `obtainRunRelicWithState` 时需传 `behaviors := some env.behaviorReg`，以结算减伤与防死。
+
 用 `Expedition.startTunnelerWeak` 启动已进入的二幕普通房。潜地格挡跨回合保留；打破时替换下一次行动为一轮眩晕，之后回到 Bite。未破盾则一直使用 From Below。奖励仍由调用方给出。
 
 `Expedition.startInsatiableBoss` 接受已进入的二幕首领房和已解析奖励。第一招先为各玩家挂独立沙坑，再把三张 Frantic Escape 随机放入抽牌堆、三张放入弃牌堆。沙坑在敌方回合晚阶段先倒数，到零强制击杀其目标和该玩家的 Osty；打出 Frantic Escape 为自己的实例加一，并使该牌本场费用增加一。

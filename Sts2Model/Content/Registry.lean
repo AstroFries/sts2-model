@@ -193,10 +193,11 @@ theorem allSharedRelics_modeled :
       (runRelicEntries.map Prod.fst).contains r.1 || (relicEntries.map Prod.fst).contains r.1) = true := by
   decide
 
-/-- Every event/ancient pickup without a run effect has an executable combat hook. -/
+/-- Each resolved event/ancient pickup has an acquisition, room, victory or combat effect. -/
 theorem eventAncientPickups_modeled :
     eventAncientRunEntries.all (fun (id, behavior) =>
-      behavior.pickup != .none || (relicEntries.map Prod.fst).contains id) = true := by
+      behavior.pickup != .none || behavior.afterRestHealMaxHp > 0 || behavior.upgradeDeckOnVictory.isSome ||
+      (relicEntries.map Prod.fst).contains id) = true := by
   decide
 
 private def relicMap : Std.HashMap String (CombatState → HookBehavior) :=

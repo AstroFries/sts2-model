@@ -281,16 +281,67 @@ private def resolvePickupCards (kind : DeckEnchantment) (amount : Int) (selectio
           return current.set (current.findIdx (·.instanceId == id)) updated) deck
         return (deck, some next)
 
-private def upgradeRandomDeckByType (upgradeSpec : CardUpgradeLookup) (cardType : CardType)
+/-- Fixed-size deck prompts auto-resolve when all eligible cards fit.
+    Ref: `CardSelectCmd.cs:365–380,573–611`. -/
+def selectDeckInstances (eligible : List CardInstanceId) (count : Nat)
+    (selected : Option (List CardInstanceId)) : Except String (List CardInstanceId) :=
+  if eligible.length ≤ count then
+    if selected.isNone then .ok eligible else .error "unexpected automatic deck selection"
+  else match selected with
+    | none => .error "missing deck selection"
+    | some ids =>
+      if ids.length == count && ids.eraseDups.length == count && ids.all eligible.contains then .ok ids
+      else .error "invalid deck selection"
+
+private def upgradeDeckInstances (lookup : CardUpgradeLookup) (deck : List CardInstance)
+    (ids : List CardInstanceId) : Except String (List CardInstance) :=
+  deck.mapM fun c => if ids.contains c.instanceId then Command.upgradeCardWith lookup c else pure c
+
+/-- `StableShuffle(...).Take(count)`: sort only eligible cards. The parent advances
+    once even when no cards qualify (`ListExtensions.cs:22–31,45–48`). -/
+def stableUpgradeTargets (eligible : List CardInstance) (count : Nat) (rng : Rng) :
+    List CardInstanceId × Rng :=
+  let (shuffled, next) := Rng.unstableShuffle (eligible.mergeSort Command.stableCombatCardOrder) rng
+  ((shuffled.take count).map (·.instanceId), next)
+
+private def upgradeRandomDeck (lookup : CardUpgradeLookup) (cardType : Option CardType)
     (count : Nat) (deck : List CardInstance) (rng : Option Rng) :
     Except String (List CardInstance × Option Rng) := do
   let some parent := rng | throw "missing player non-combat generation RNG"
-  let upgradable := deck.filter fun c => c.cardType == cardType && Command.canOfferCardUpgradeWith upgradeSpec c
-  let (shuffled, next) := Rng.unstableShuffle (upgradable.mergeSort Command.stableCombatCardOrder) parent
-  let chosenIds := (shuffled.take count).map (·.instanceId)
-  let deck' ← deck.mapM fun c =>
-    if chosenIds.contains c.instanceId then Command.upgradeCardWith upgradeSpec c else pure c
-  return (deck', some next)
+  let eligible := deck.filter fun c => cardType.all (· == c.cardType) && Command.canOfferCardUpgradeWith lookup c
+  let (ids, next) := stableUpgradeTargets eligible count parent
+  return (← upgradeDeckInstances lookup deck ids, some next)
+
+/-- Permanent upgrades after victory, before rolling rewards (`WarHammer.cs:19–33`).
+    Use the player's live stream, including any changes during the battle. -/
+def applyVictoryDeckUpgrades (runRelics : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (room : RoomType) (p : Player) : Except String Player := do
+  if !p.isActiveForHooks then return p
+  let mut owner := p
+  for r in p.relics do
+    if r.isMelted then continue
+    if let some (target, count) := (runRelics r.modelId).upgradeDeckOnVictory then
+      if room == target then
+        let (deck, next) ← upgradeRandomDeck lookup none count owner.deck owner.nonCombatGenerationRng
+        owner := { owner with deck, nonCombatGenerationRng := next }
+  return owner
+
+/-- Use the same damage and death-prevention hooks as combat, but without combat
+    piles or an active turn (`CreatureCmd.cs:285`, `FragrantMushroom.cs:31`). -/
+private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegistry))
+    (rs : RunState) (p : Player) (hp maxHp amount : Nat) (props : ValueProp) :
+    Except String (Player × Nat × Nat) := do
+  let some registry := behaviors | throw "missing damage hooks for relic pickup"
+  let pc : Creature := { id := p.creatureId, modelId := p.characterId, playerId := some p.playerId
+                         side := .player, currentHp := hp, maxHp }
+  let state : CombatState :=
+    { isInProgress := false, allies := [pc], players := [p], modifiers := rs.modifiers
+      badges := rs.badges, runModels := rs.runModels, dominion := rs.dominion, roomType := rs.currentRoom }
+  let (next, _) := Command.damageSingleTarget state (registry state) pc.id (Dec.ofNat amount) props none none
+  if let some error := next.deathEffectError then throw error
+  let some player := next.findPlayer p.playerId | throw "pickup damage lost its player"
+  let some creature := next.findCreature pc.id | throw "pickup damage lost the player creature"
+  return (player, creature.currentHp, creature.maxHp)
 
 private def duplicateDeckCardPickup (runRelics : RunRelicRegistry) (owner : Player) (gold currentHp maxHp : Nat)
     (nextCardId : CardInstanceId) (selected : Option (List CardInstanceId)) :
@@ -313,7 +364,8 @@ private def duplicateDeckCardPickup (runRelics : RunRelicRegistry) (owner : Play
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
 def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
     (nav : RunNavigationState) (currentHp maxHp : Nat) (nextCardId : CardInstanceId)
-    (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId) := none) :
+    (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId) := none)
+    (behaviors : Option (CombatState → BehaviorRegistry) := none) :
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
@@ -322,12 +374,30 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
   let owner := { owner with relics := owner.relics ++ [relic] }
   let nav := { nav with grabBag := nav.grabBag.removeRelic mid }
   let rngs := nav.rngsFor pid
+  let (owner, currentHp, maxHp) ← match beh.pickup with
+    | .upgradeRandomDeckCards _ _ (loss + 1) =>
+        applyPickupDamage behaviors nav.runState owner currentHp maxHp (loss + 1) DamageProps.nonCardHpLoss
+    | _ => pure (owner, currentHp, maxHp)
   let (deck, next) ← match beh.pickup with
     | .enchantDeck kind amount selection =>
         resolvePickupCards kind amount selection owner.deck selected rngs.nonCombatGeneration
-    | .upgradeRandomDeckCards cardType count => do
+    | .upgradeRandomDeckCards cardType count _ => do
         unless selected.isNone do throw "unexpected deck upgrade selection"
-        upgradeRandomDeckByType upgradeSpec cardType count owner.deck rngs.nonCombatGeneration
+        upgradeRandomDeck upgradeSpec cardType count owner.deck rngs.nonCombatGeneration
+    | .upgradeDeckCards count => do
+        let eligible := owner.deck.filter (Command.canOfferCardUpgradeWith upgradeSpec)
+        let ids ← selectDeckInstances (eligible.map (·.instanceId)) count selected
+        pure (← upgradeDeckInstances upgradeSpec owner.deck ids, rngs.nonCombatGeneration)
+    | .upgradeLastBasic tags => do
+        unless selected.isNone do throw "unexpected deck upgrade selection"
+        let ids := tags.filterMap fun tag =>
+          owner.deck.foldl (fun last c =>
+            if c.rarity == .basic && c.hasTag tag then some c.instanceId else last) none
+        pure (← upgradeDeckInstances upgradeSpec owner.deck ids, rngs.nonCombatGeneration)
+    | .removeDeckCards count _ => do
+        let eligible := owner.deck.filter CardInstance.isRemovable
+        let ids ← selectDeckInstances (eligible.map (·.instanceId)) count selected
+        pure (owner.deck.filter (fun c => !ids.contains c.instanceId), rngs.nonCombatGeneration)
     | .duplicateDeckCard =>
         pure (owner.deck, rngs.nonCombatGeneration)
     | _ => do
@@ -349,6 +419,12 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
           else if healFull then newMax
           else min newMax (currentHp + amount)
         pure (nav, { owner with deck }, newHp, newMax, nextCardId)
+    | .healPercent percent =>
+        pure (nav, owner, min maxHp (currentHp + maxHp * percent / 100), maxHp, nextCardId)
+    | .removeDeckCards _ (damage + 1) => do
+        let (p, hp, cap) ← applyPickupDamage behaviors nav.runState { owner with deck } currentHp maxHp
+          (damage + 1) DamageProps.nonCardUnpowered
+        pure (nav, p, hp, cap, nextCardId)
     | .gainMaxPotionSlots count =>
         let updated := { owner with deck, potions := owner.potions ++ List.replicate count none }
         pure (nav, updated, currentHp, maxHp, nextCardId)

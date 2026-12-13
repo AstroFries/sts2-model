@@ -109,7 +109,8 @@
 | **Wave 3C-3** | Track G | 已完成：[18 个遭遇](../Sts2Model/Content/Encounters/Glory.lean)、`gloryActSpec`、`Expedition.startGloryEncounter` 与名单核证 | Wave 3C-2 | `12–16` | `Acts/Glory.cs`, `Encounters/*.cs` |
 | **Wave 4A** | Track R | 已完成：剩余 6 位古神的 [AncientSpec](../Sts2Model/Content/Encounters/Ancients.lean)、`enterResolvedAncient` 与 13 件可领取遗物；未覆盖效果留在 4B | 标准单人、已解析选项 | `10–16` | `Models.Events/{Neow,Darv,Orobas,Tezcatara,Tanx,Vakuu}.cs`, `Relics/*.cs` |
 | **Wave 4B-1** | Track R | 已完成：[20 件事件/古神遗物](../Sts2Tests/EventRelicWave4B1Tests.lean)，其中 18 个新 ID，复用 Snecko Eye 与 Throwing Axe | Wave 4A | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
-| **Wave 4B-2 起** | Track R | 分批补齐剩余事件专属/池外遗物（每波 15–20 件，直至 `316/316` 全部行为注册表归位） | 按需分批 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
+| **Wave 4B-2** | Track R | 已完成：[18 件事件/古神遗物](../Sts2Tests/EventRelicWave4B2Tests.lean)，永久牌选取、精英胜利升级、拾取伤害与营火结算 | Wave 4B-1 | `10–18` | `CardSelectCmd.cs`, `ListExtensions.cs`, `Models.Relics/*.cs` |
+| **Wave 4B-3 起** | Track R | 分批补齐剩余事件专属/池外遗物（每波 15–20 件，直至 `316/316` 全部行为注册表归位） | 按需分批 | `10–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
 | **Wave 5** | Track E | 通用 `EventSpec` 抽象 + 各幕普通/共享事件 + 最后 5 张 Quest 牌（[Special.lean](../Sts2Model/Content/Cards/Special.lean) 推至 **`717/717` = 100%**） | 先锁定 `EventSpec` 接口 | `12–18` | `EventModel.cs`, `Events/*.cs`, `Cards/{ByrdonisEgg,Dowsing,Guilty,LanternKey,SpoilsMap}.cs` |
 
 ---
