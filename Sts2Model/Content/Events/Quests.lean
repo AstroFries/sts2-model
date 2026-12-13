@@ -118,9 +118,6 @@ def questEventEntries : List (String × EventSpec) :=
   , ("THE_LEGENDS_WERE_TRUE", theLegendsWereTrueEvent)
   , ("WAR_HISTORIAN_REPY", warHistorianRepyEvent) ]
 
-def vanillaEventRegistry : EventRegistry :=
-  fun id => questEventEntries.lookup id
-
 theorem questEventEntries_length : questEventEntries.length = 4 := rfl
 
 theorem questEventEntries_nodup : (questEventEntries.map Prod.fst).Nodup := by

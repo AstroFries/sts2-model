@@ -22,6 +22,7 @@ import Sts2Model.Content.Characters.Verify
 import Sts2Model.Content.Powers.Underdocks
 import Sts2Model.Content.Powers.Glory
 import Sts2Model.Content.Relics.EventAncient
+import Sts2Model.Content.Events.Overgrowth
 
 namespace Sts2Model.Content
 
@@ -308,6 +309,15 @@ def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
     (lookupPotionHookBehavior mid.entry).elim HookBehavior.neutral (· cs)
   else if mid == ModelId.mkDominion "KNOWLEDGE_DEMON_DOMINION" then knowledgeDemonDominionBehavior
   else HookBehavior.neutral
+
+def vanillaEventEntries : List (String × EventSpec) :=
+  questEventEntries ++ overgrowthEventEntries
+
+theorem vanillaEventEntries_nodup : (vanillaEventEntries.map Prod.fst).Nodup := by
+  decide
+
+def vanillaEventRegistry : EventRegistry :=
+  fun id => vanillaEventEntries.lookup id
 
 /-- Default original-game simulation environment over unified `Content`. -/
 def vanillaEffectEnv : EffectEnv :=

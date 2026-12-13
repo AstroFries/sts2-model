@@ -119,6 +119,7 @@ import Sts2Model.Content.Encounters.Hive
 import Sts2Model.Content.Encounters.Glory
 import Sts2Model.Content.Relics.EventAncient
 import Sts2Model.Content.Events.Quests
+import Sts2Model.Content.Events.Overgrowth
 
 namespace Sts2Model
 

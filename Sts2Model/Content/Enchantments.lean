@@ -45,6 +45,17 @@ private def imbuedBehavior : HookBehavior :=
           else []
       | _ => [] }
 
+private def slitherBehavior : HookBehavior :=
+  { afterCardDrawn := fun ctx cs card _ =>
+      match ctx.ref with
+      | .enchantment pid cid _ =>
+          if card.instanceId == cid && card.ownerId == pid &&
+              (cs.findPlayer pid).any (fun p => p.combatState.any fun pcs =>
+                pcs.piles.hand.any (·.instanceId == cid)) then
+            [.randomizeDrawnCardCost pid cid]
+          else []
+      | _ => [] }
+
 def enchantmentEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("GLAM", fun _ => disableOnPlayBehavior)
   , ("VIGOROUS", fun _ => disableOnPlayBehavior)
@@ -53,6 +64,7 @@ def enchantmentEntries : List (String × (CombatState → HookBehavior)) :=
   , ("GOOPY", fun _ => goopyBehavior)
   , ("SLUMBERING_ESSENCE", fun _ => slumberingEssenceBehavior)
   , ("IMBUED", fun _ => imbuedBehavior)
+  , ("SLITHER", fun _ => slitherBehavior)
   ]
 
 end Sts2Model.Content
