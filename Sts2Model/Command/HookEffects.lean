@@ -225,6 +225,45 @@ def tickDeckCard (card : CardInstance) (key : String) (limit : Nat) : Option Car
   if seen ≥ limit then none
   else some { card with internalData := card.internalData.setNatNonZero key seen }
 
+/-- `PlayerCmd.AddPet<T>`: summon an allied pet creature into combat, apply any
+    room-entry power (such as `WUPPYS_LOYALTY_POWER`) before clamping initial HP,
+    and dispatch `Hook.AfterCreatureAddedToCombat`. -/
+private def summonCombatPet (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (monsterId : ModelId) (currentHp maxHp : Nat) (isHittable : Bool)
+    (initialPower : Option (ModelId × Int × PowerType × PowerStackType))
+    (subs : List (ModId × ModelId)) : CombatState :=
+  if cs.allies.any (fun c => c.modelId == monsterId && c.petOwnerId == some pid) then cs
+  else match cs.findPlayer pid with
+  | none => cs
+  | some player =>
+      if player.combatState.isNone then cs
+      else
+        let (newCid, cs1) := cs.allocInstanceId
+        let pet : Creature :=
+          { id := newCid
+          , modelId := monsterId
+          , side := .player
+          , petOwnerId := some pid
+          , currentHp := maxHp
+          , maxHp := maxHp
+          , isHittableFlag := isHittable }
+        let cs2 := { cs1 with allies := cs1.allies ++ [pet] }
+        let cs3 := cs2.updatePlayer pid fun p =>
+          { p with combatState := p.combatState.map fun pcs =>
+              { pcs with petIds := pcs.petIds ++ [newCid] } }
+        let cs4 := match initialPower with
+          | none => cs3
+          | some (pId, amt, pType, stackType) =>
+              let tmpl : PowerInstance :=
+                { instanceId := 0, modelId := pId, ownerId := newCid
+                , powerType := pType, stackType := stackType }
+              (applyPower cs3 reg tmpl newCid (Dec.ofInt amt) none subs).1
+        let cs5 :=
+          if currentHp < maxHp then
+            cs4.updateCreature newCid fun c => { c with currentHp := currentHp, isHittableFlag := isHittable }
+          else cs4
+        dispatchCreatureAddedToCombat cs5 reg newCid subs
+
 /-- Execute a single non-batch hook effect. -/
 private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (eff : HookEffect)
     (modSubscribers : List (ModId × ModelId)) (source : Option CardInstance) : CombatState :=
@@ -362,6 +401,8 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
       clearPlayerAffliction acc pid affId
   | .removePowerById oid pid =>
       removePowerCommand acc reg oid (·.modelId == pid) modSubscribers
+  | .summonPet pid monsterId curHp maxHp isHittable initPower =>
+      summonCombatPet acc reg pid monsterId curHp maxHp isHittable initPower modSubscribers
 
 /-- Execute emitted hook commands in order. A card callback can attribute damage to its source. -/
 def executeHookEffects (cs : CombatState) (reg : BehaviorRegistry) (effects : List HookEffect)

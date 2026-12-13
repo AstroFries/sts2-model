@@ -622,10 +622,13 @@ def executeActionQueue (cs : CombatState) (exec : ActionExecutorState) (reg : Be
 /-- Execute start-of-side-turn hooks (`Poison` tick, `Plating` decay, `Plasma` orbs on player turn).
     Ref: `Hook.cs:1214–1225` (fresh normal and late passes) and `CombatManager.cs:805–814`. -/
 def runSideTurnStartLifecycle (cs : CombatState) (reg : BehaviorRegistry) (side : CombatSide)
-    (modSubscribers : List (ModId × ModelId) := []) : CombatState × CombatOutcome :=
+    (modSubscribers : List (ModId × ModelId) := [])
+    (onlyParticipants : Option (List CreatureId) := none) : CombatState × CombatOutcome :=
   if !cs.isInProgress then (cs, .ongoing)
   else
-    let participants := (cs.getTeammatesOf side).filter (·.isAlive) |>.map (·.id)
+    let participants := match onlyParticipants with
+      | some ids => ids.filter fun id => (cs.findCreature id).any Creature.isAlive
+      | none => (cs.getTeammatesOf side).filter (·.isAlive) |>.map (·.id)
     let cs1 :=
       if cs.isEnding || isCombatEnding cs reg modSubscribers then cs
       else runSnapshotHooks (snapshotCombatListeners cs modSubscribers) cs fun state ref =>
@@ -642,7 +645,10 @@ def runSideTurnStartLifecycle (cs : CombatState) (reg : BehaviorRegistry) (side 
         executeHookEffects state reg effects modSubscribers
     let cs2 :=
       if side == .player then
-        late.players.foldl (fun acc p => triggerTurnStartOrbs acc reg p.playerId modSubscribers) late
+        late.players.foldl (fun acc p =>
+          if onlyParticipants.all (·.contains p.creatureId) then
+            triggerTurnStartOrbs acc reg p.playerId modSubscribers
+          else acc) late
       else late
     checkWinCondition (checkAllPlayersDead cs2) reg modSubscribers
 
@@ -683,7 +689,14 @@ def runSideTurnEndLifecycle (cs : CombatState) (reg : BehaviorRegistry) (side : 
       if c.isAlive && (side != .player || c.isPlayer) then some c.id else none
     let phase := fun s hook => runSideEndHookPhase s reg side participants modSubscribers hook
     let sampled := phase cs (·.beforeSideTurnEndVeryEarly)
-    let early := phase sampled (·.beforeSideTurnEndEarly)
+    let early := runSnapshotHooks (snapshotCombatListeners sampled modSubscribers) sampled fun s ref =>
+      let hook := reg ref.modelId
+      let ctx := resolveListenerCtx s ref
+      let next := executeHookEffects s reg (hook.beforeSideTurnEndEarly ctx s side participants) modSubscribers
+      (hook.beforeSideTurnEndEarlyExhaustHand ctx next side participants).foldl (fun st pid =>
+        let handIds := ((st.findPlayer pid).bind (·.combatState)).elim [] fun pcs =>
+          pcs.piles.hand.map (·.instanceId)
+        handIds.foldl (fun st' cid => (exhaustCard st' reg pid cid false modSubscribers).1) st) next
     let normal := phase early (·.beforeSideTurnEnd)
     let (checked, outcome) := checkWinCondition (checkAllPlayersDead normal) reg modSubscribers
     if !checked.isInProgress then return (checked, outcome)

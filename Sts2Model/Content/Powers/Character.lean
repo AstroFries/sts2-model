@@ -270,7 +270,7 @@ private def serpentFormBehavior : HookBehavior :=
     (fun owner amount => .damageRandomEnemy (some owner) (Dec.ofInt amount) DamageProps.nonCardUnpowered)
 
 private def shadowmeldBehavior : HookBehavior :=
-  { modifyBlockMultiplicative := fun ctx target _ _ _ =>
+  { modifyBlockMultiplicative := fun ctx target _ _ _ _ =>
       if ctx.ownerId == some target.id && ctx.amount > 0 then Dec.ofNat (2 ^ ctx.amount.toNat) else Dec.one
   , afterSideTurnEnd := fun ctx _ _ participants => removeAtOwnerTurnEnd ctx participants }
 

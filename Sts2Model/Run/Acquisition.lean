@@ -706,6 +706,10 @@ def transformTargets (deck : List CardInstance) (selection : TransformSelection)
     | some src =>
       unless src.isRemovable do throw "untransformable transcendence starter card"
       return [src.instanceId]
+  | .allByModel fromEntry _ _ =>
+    unless selected.isNone do throw "unexpected automatic card selection"
+    return (deck.filter fun c =>
+      c.isRemovable && c.modelId == ModelId.mkCard fromEntry).map (·.instanceId)
 
 private def buildFixedTransformCard (lookup : CardUpgradeLookup) (factory : CardFactory)
     (pid : PlayerId) (nextId : CardInstanceId) (src : CardInstance)
@@ -732,7 +736,7 @@ private def transformDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLoo
   if ids.isEmpty then return (nav, s)
   let streams := nav.rngsFor pid
   let needsRng := match selection with
-    | .chosenToCard .. | .firstTranscendence .. => false
+    | .chosenToCard .. | .firstTranscendence .. | .allByModel .. => false
     | _ => true
   let mut rng? := streams.transformations
   if needsRng && rng?.isNone then throw "missing player Transformations RNG"
@@ -754,6 +758,9 @@ private def transformDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLoo
             let some entry := pairs.lookup src.modelId.entry
               | throw s!"missing transcendence target: {src.modelId.entry}"
             buildFixedTransformCard lookup factory pid acc.nextId src entry false
+        | .allByModel _ toEntry preserveUpgrades =>
+            let some raw := factory toEntry pid acc.nextId | throw s!"unknown transformation card: {toEntry}"
+            if preserveUpgrades && src.upgradeLevel > 0 then Command.upgradeCardWith lookup raw else pure raw
         | _ => do
             let some stream := rng? | throw "missing player Transformations RNG"
             let (some entry, next) := stream.nextItem (← pool acc.owner src) | throw "empty transformation pool"
@@ -861,6 +868,12 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         let (deck, storedCards) ← storeDeckCards upgradeSpec owner currentHp count selected
         pure ({ owner with deck }, { relic with storedCards, counter := Int.ofNat storedCards.length },
               freshDeckId owner.deck nextCardId)
+    | .initWuppy defaultMaxHp =>
+        let maxHpVal := relic.internalData.getNatD InternalKey.wuppyMaxHp defaultMaxHp
+        let relic' := { relic with
+          counter := if relic.counter < 0 then Int.ofNat maxHpVal else relic.counter
+          internalData := relic.internalData.setNatNonZero InternalKey.wuppyMaxHp maxHpVal }
+        pure (owner, relic', nextCardId)
     | _ => pure (owner, relic, nextCardId)
   let owner := { owner with relics := owner.relics ++ [relic] }
   let nav := if beh.stackable then nav else { nav with grabBag := nav.grabBag.removeRelic mid }
@@ -981,6 +994,38 @@ def obtainRunRelicWithHp (runRelics : RunRelicRegistry) (nav : RunNavigationStat
 def obtainRunRelic (runRelics : RunRelicRegistry) (nav : RunNavigationState) (pid : PlayerId) (mid : ModelId)
     (selected : Option (List CardInstanceId) := none) : Except String RunNavigationState :=
   (obtainRunRelicWithHp runRelics nav 0 0 pid mid selected).map Prod.fst
+
+/-- Execute `EvolveRestSiteOption` (`RelicCmd.Replace` + replacement pickup, e.g. `BYRDPIP` -> `BYRDINE`). -/
+def replaceEvolveRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
+    (nav : RunNavigationState) (currentHp maxHp : Nat) (nextCardId : CardInstanceId)
+    (pid : PlayerId) (cardFactory : CardFactory)
+    (transformPool : Player → CardInstance → Except String (List String) :=
+      fun _ _ => .error "missing transformation pool") :
+    Except String (RunNavigationState × Nat × Nat × CardInstanceId × ModelId) := do
+  let some owner := nav.runState.players.find? (·.playerId == pid) | throw s!"unknown relic recipient: {pid}"
+  unless owner.isActiveForHooks do throw "rest site evolve is not available"
+  let some idx := owner.relics.findIdx? (fun r =>
+    !r.isMelted && (runRelics r.modelId).addsRestSiteOption == some .evolve && r.counter ≥ 6)
+    | throw "rest site evolve option is not available"
+  let orig := owner.relics[idx]!
+  let some nextMid := (runRelics orig.modelId).restSiteEvolveTarget
+    | throw s!"missing evolve replacement target for {orig.modelId.entry}"
+  let nextBeh := runRelics nextMid
+  let some nextRarity := nextBeh.rarity | throw s!"unknown replacement relic: {nextMid.entry}"
+  let replacement : RelicInstance := { modelId := nextMid, rarity := nextRarity, counter := nextBeh.initialCounter }
+  let ownerReplaced := { owner with relics := owner.relics.set idx replacement }
+  let nav0 := if nextBeh.stackable then nav else { nav with grabBag := nav.grabBag.removeRelic nextMid }
+  let (nav1, owner1, nextHp, nextMaxHp, nextIdOut) ← match nextBeh.pickup with
+    | .none => pure (nav0, ownerReplaced, currentHp, maxHp, nextCardId)
+    | .transformDeck selection => do
+        unless nav0.runState.players.length == 1 do throw "unsupported multiplayer transformation"
+        let state : DeckAcquisition := ⟨ownerReplaced, nav0.runState.gold, currentHp, maxHp, nextCardId⟩
+        let (nav', result) ← transformDeckCards runRelics upgradeSpec cardFactory transformPool nav0 state selection none
+        pure ({ nav' with runState.gold := result.gold }, result.owner, result.hp, result.maxHp, result.nextId)
+    | _ => throw s!"unsupported evolve replacement pickup: {nextMid.entry}"
+  let navFinal := { nav1 with runState.players := nav1.runState.players.map fun p =>
+    if p.playerId == pid then owner1 else p }
+  return (navFinal, nextHp, nextMaxHp, nextIdOut, nextMid)
 
 -- ============================================================================
 -- Run Card Modifiers & Deck Addition (`CardCmd.AddToDeck`, Reward/Shop Hooks)

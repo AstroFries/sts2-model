@@ -139,6 +139,8 @@ inductive ExpeditionAction where
   | restCook (cardIds : List CardInstanceId)
   | restClone
   | restKindle
+  | restEvolve
+  | restRestore
   | startEncounter (encounter : ExpeditionEncounter)
   | restoreRewards (rewards : List ExpeditionReward) (resumeParent : Bool := false)
   | combatInput (input : ExpeditionCombatInput)
@@ -1558,6 +1560,33 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
         nav.runState.players := [kindled]
         usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic kindled
         usedRestOptions := s.usedRestOptions ++ [.kindle] }
+  | .room, .restEvolve => do
+      let p ← s.standardRoomPlayer env .restSite
+      unless !s.usedRestSite do throw "rest site already used"
+      if s.usedRestOptions.contains .evolve then throw "rest site option already used"
+      unless (availableRestSiteOptions env.runRelic p).contains .evolve do
+        throw "rest site evolve option is not available"
+      let (nav', hp', maxHp', nextId', nextMid) ← replaceEvolveRelicWithState env.runRelic env.upgradeSpec
+        s.nav s.currentHp s.maxHp s.nextInstanceId p.playerId (pickupCardFactory env) env.transformationPool
+      let personalAfter := if (env.runRelic nextMid).stackable then s.personalRelicBag
+        else s.personalRelicBag.map (·.removeRelic nextMid)
+      let owner := (nav'.runState.players.find? (·.playerId == p.playerId)).getD p
+      pure { s with
+        nav := nav', currentHp := hp', maxHp := maxHp', nextInstanceId := nextId'
+        personalRelicBag := personalAfter
+        usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic owner
+        usedRestOptions := s.usedRestOptions ++ [.evolve] }
+  | .room, .restRestore => do
+      let p ← s.standardRoomPlayer env .restSite
+      unless !s.usedRestSite do throw "rest site already used"
+      if s.usedRestOptions.contains .restore then throw "rest site option already used"
+      unless (availableRestSiteOptions env.runRelic p).contains .restore do
+        throw "rest site restore option is not available"
+      let restored ← restoreRestSiteRelic env.runRelic p
+      pure { s with
+        nav.runState.players := [restored]
+        usedRestSite := shouldDisableRemainingRestSiteOptions env.runRelic restored
+        usedRestOptions := s.usedRestOptions ++ [.restore] }
   | .room, .leaveRoom =>
       if s.nav.runState.currentRoom == .shop && s.merchantStock.isNone &&
           s.nav.runState.players.any (autoShop env) then throw "automatic shop requires inventory"

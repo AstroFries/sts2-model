@@ -645,6 +645,10 @@ theorem dispatchCurrentHpChanged_preserves_orbCapacities (cs : CombatState) (reg
         cases eff with
         | applyPowerById => exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
         | updateRelicData => exact patchRelicData_preserves_orbCapacities _ _ _ _
+        | setRelicCounter =>
+            apply updatePlayer_preserves_orbCapacities
+            intro p
+            exact ⟨rfl, rfl⟩
       · rfl
 
 theorem healWithHooks_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
@@ -2068,13 +2072,13 @@ theorem lizardTail_prevents_death_once_only (ctx : ListenerCtx) (cs : CombatStat
 theorem vambrace_doubles_first_block_card_only_and_requires_move (ctx : ListenerCtx) (target : Creature)
     (blk : Dec) (card : CardInstance) (props : ValueProp) (hPid : ctx.playerId = some card.ownerId) :
     (props.isCardOrMonsterMove = false →
-      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) = Dec.one) ∧
+      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) none = Dec.one) ∧
     (ctx.internalData.getBoolD InternalKey.vambraceUsed false = true →
-      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) = Dec.one) ∧
+      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) none = Dec.one) ∧
     (props.isCardOrMonsterMove = true →
       ctx.internalData.getBoolD InternalKey.vambraceUsed false = false →
       ctx.internalData.getNat? InternalKey.vambraceCardId = none →
-      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) = Dec.ofNat 2) := by
+      vambraceBehavior.modifyBlockMultiplicative ctx target blk props (some card) none = Dec.ofNat 2) := by
   refine ⟨?_, ?_, ?_⟩
   · intro hNoMove
     simp [vambraceBehavior, hNoMove]

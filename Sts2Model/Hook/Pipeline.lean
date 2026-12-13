@@ -135,7 +135,7 @@ def modifyBlockWithListeners (listeners : List ListenerCtx) (reg : BehaviorRegis
     let mods' := if !(Dec.eqVal delta Dec.zero) then mods ++ [ctx.ref] else mods
     (acc', mods')) (afterEnch, [])
   let (afterMul, mods2) := listeners.foldl (fun (acc, mods) ctx =>
-    let factor := (reg ctx.ref.modelId).modifyBlockMultiplicative ctx target acc props cardSource
+    let factor := (reg ctx.ref.modelId).modifyBlockMultiplicative ctx target acc props cardSource cardPlay
     let acc' := Dec.mul acc factor
     let mods' := if !(Dec.eqVal factor Dec.one) then mods ++ [ctx.ref] else mods
     (acc', mods')) (afterAdd, [])
@@ -378,7 +378,7 @@ def isCombatEnding (cs : CombatState) (reg : BehaviorRegistry)
 def shouldTakeExtraTurn (cs : CombatState) (reg : BehaviorRegistry) (player : Player)
     (modSubscribers : List (ModId × ModelId) := []) : Bool × Option ListenerRef :=
   let listeners := (snapshotCombatListeners cs modSubscribers).map (resolveListenerCtx cs)
-  let (ok1, s1) := evalShouldAny listeners fun ctx => (reg ctx.ref.modelId).shouldTakeExtraTurnEarly ctx player
+  let (ok1, s1) := evalShouldAny listeners fun ctx => (reg ctx.ref.modelId).shouldTakeExtraTurnEarly ctx cs player
   if ok1 then (true, s1)
   else evalShouldAny listeners fun ctx => (reg ctx.ref.modelId).shouldTakeExtraTurn ctx player
 

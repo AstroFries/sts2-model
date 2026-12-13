@@ -138,6 +138,7 @@ inductive TransformSelection where
   | firstBasics (maxHpLoss : Nat)
   | allBasics
   | firstTranscendence (pairs : List (String × String))
+  | allByModel (fromEntry toEntry : String) (preserveUpgrades : Bool := false)
   deriving Repr, DecidableEq
 
 inductive GeneratedDeckPickup where
@@ -185,6 +186,7 @@ inductive RunRelicPickup where
   | requiredRelicsThenCurse (pool : List String) (count : Nat) (curses : List String)
   | transformDeck (selection : TransformSelection)
   | replaceStarterRelic (upgrades : List (String × String)) (fallback : String)
+  | initWuppy (defaultMaxHp : Nat := 60)
   deriving Repr, DecidableEq
 
 /-- Original hooks operate on detached reward/merchant options or a previously unpiled card. -/
@@ -223,7 +225,7 @@ inductive RunDeckCardAddedEffect where
   deriving Repr, DecidableEq
 
 inductive RestSiteOptionKind where
-  | heal | smith | lift | dig | cook | clone | kindle
+  | heal | smith | lift | dig | cook | clone | kindle | evolve | restore
   deriving Repr, DecidableEq, Inhabited
 
 inductive RewardCardOfferKind where
@@ -274,6 +276,7 @@ structure RunRelicBehavior where
   freeTravelMaxUses           : Option Nat := none
   disableOnPurchase           : Bool := false
   restSiteKindleAmount        : Option Nat := none
+  restSiteEvolveTarget        : Option ModelId := none
   keepRemainingRestSiteOptions : Bool := false
   modeledInStandardRoom       : Bool := false
   modeledInStandardReward     : Bool := false

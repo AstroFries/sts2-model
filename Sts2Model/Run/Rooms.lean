@@ -136,16 +136,23 @@ def availableRestSiteOptions (runRelics : RunRelicRegistry) (p : Player) : List 
   let base := [.heal, .smith]
   if !p.isActiveForHooks then base
   else
-    let extra := p.relics.filterMap fun r =>
-      if r.isMelted then none
+    let extra := p.relics.foldl (fun acc r =>
+      if r.isMelted then acc
       else
         let beh := runRelics r.modelId
-        match beh.addsRestSiteOption, beh.restSiteLiftMax with
-        | some .lift, some (maxLifts, key) =>
-            if r.internalData.getNatD key 0 < maxLifts then some .lift else none
-        | some .cook, _ => if p.deck.countP (·.isRemovable) ≥ 2 then some .cook else none
-        | some opt, _ => some opt
-        | none, _ => none
+        let opt? := match beh.addsRestSiteOption, beh.restSiteLiftMax with
+          | some .lift, some (maxLifts, key) =>
+              if r.internalData.getNatD key 0 < maxLifts then some .lift else none
+          | some .cook, _ => if p.deck.countP (·.isRemovable) ≥ 2 then some .cook else none
+          | some .evolve, _ => if r.counter ≥ 6 then some .evolve else none
+          | some .restore, _ =>
+              let maxHp := r.internalData.getNatD InternalKey.wuppyMaxHp 60
+              if r.counter < Int.ofNat maxHp && !acc.contains .restore then some .restore else none
+          | some opt, _ => some opt
+          | none, _ => none
+        match opt? with
+        | some opt => acc ++ [opt]
+        | none => acc) []
     base ++ extra
 
 /-- Execute `LiftRestSiteOption` for an active relic with remaining lift capacity (`Girya`). -/
@@ -174,6 +181,21 @@ def kindleRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except Str
   let some delta := (runRelics r.modelId).restSiteKindleAmount
     | throw "rest site kindle option is not available"
   return { p with relics := p.relics.set idx { r with counter := r.counter + Int.ofNat delta } }
+
+/-- Execute `RestoreRestSiteOption` (`Wuppy.cs:148–163`, `RestoreRestSiteOption.cs`):
+    restore every injured `Wuppy` relic on `p` to its `MaxHp`. -/
+def restoreRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except String Player := do
+  unless p.isActiveForHooks do throw "rest site restore is not available"
+  let needsRestore (r : RelicInstance) : Bool :=
+    !r.isMelted && (runRelics r.modelId).addsRestSiteOption == some .restore &&
+      r.counter < Int.ofNat (r.internalData.getNatD InternalKey.wuppyMaxHp 60)
+  unless p.relics.any needsRestore do throw "rest site restore option is not available"
+  let relics := p.relics.map fun r =>
+    if !r.isMelted && (runRelics r.modelId).addsRestSiteOption == some .restore then
+      let maxHp := r.internalData.getNatD InternalKey.wuppyMaxHp 60
+      { r with counter := Int.ofNat maxHp }
+    else r
+  return { p with relics }
 
 /-- `Hook.ModifyRestSiteHealRewards` preserves listener order for reward population. -/
 def restSiteHealRewards (runRelics : RunRelicRegistry) (p : Player) : List RunRewardSpec :=
