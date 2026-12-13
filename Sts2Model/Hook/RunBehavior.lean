@@ -13,7 +13,7 @@ open Sts2Model.Model
 /-- Permanent enchantments implemented by the run command. All are nonstackable. -/
 inductive DeckEnchantment where
   | goopy | instinct | momentum | sharp | adroit | nimble | swift | glam | royallyApproved
-  | imbued | tezcatarasEmber | clone | sown | slither
+  | imbued | tezcatarasEmber | clone | sown | slither | spiral | steady
   deriving Repr, DecidableEq
 
 namespace DeckEnchantment
@@ -33,6 +33,8 @@ def modelId : DeckEnchantment → ModelId
   | .clone => ModelId.mkEnchantment "CLONE"
   | .sown => ModelId.mkEnchantment "SOWN"
   | .slither => ModelId.mkEnchantment "SLITHER"
+  | .spiral => ModelId.mkEnchantment "SPIRAL"
+  | .steady => ModelId.mkEnchantment "STEADY"
 
 def fromModelId (mid : ModelId) : Option DeckEnchantment :=
   if mid.category != ModelCategory.enchantment.slug then none
@@ -51,6 +53,8 @@ def fromModelId (mid : ModelId) : Option DeckEnchantment :=
     | "CLONE" => some .clone
     | "SOWN" => some .sown
     | "SLITHER" => some .slither
+    | "SPIRAL" => some .spiral
+    | "STEADY" => some .steady
     | _ => none
 
 /-- `EnchantmentModel.CanEnchant` plus the concrete tag/type restriction. -/
@@ -59,20 +63,22 @@ def canEnchant (kind : DeckEnchantment) (card : CardInstance) (inDeck : Bool := 
     (match card.cardType with | .status | .curse | .quest => false | _ => true) &&
     (match kind with
      | .goopy => card.hasTag .defend
-     | .adroit | .swift | .glam | .tezcatarasEmber | .clone | .sown => true
+     | .adroit | .swift | .glam | .tezcatarasEmber | .clone | .sown | .steady => true
      | .slither => !card.hasKeyword .unplayable && !card.energyCost.costsX
+     | .spiral => card.rarity == .basic && (card.hasTag .strike || card.hasTag .defend)
      | .nimble => card.gainsBlock
      | .instinct | .momentum | .sharp => card.cardType == .attack
      | .royallyApproved => card.cardType == .attack || card.cardType == .skill
      | .imbued => card.cardType == .skill)
 
-/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`, `TezcatarasEmber`). -/
+/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`, `TezcatarasEmber`, `Steady`). -/
 def applyToCard (kind : DeckEnchantment) (amount : Int) (card : CardInstance)
     (inDeck : Bool) : Except String CardInstance :=
   if kind.canEnchant card inDeck then
     let attached := { card with enchantment := some { modelId := kind.modelId, amount } }
     let withKw := match kind with
       | .goopy => attached.addKeyword .exhaust
+      | .steady => attached.addKeyword .retain
       | .royallyApproved => (attached.addKeyword .innate).addKeyword .retain
       | .tezcatarasEmber =>
           let delta := -attached.energyCost.getWithModifiers attached.isCanonical CostModifiers.none
@@ -98,6 +104,7 @@ theorem applyToDeckCard_preserves_identity (kind : DeckEnchantment) (amount : In
   split at applied
   · split at applied
     · cases applied; exact addKeyword_preserves_identity _ .exhaust
+    · cases applied; exact addKeyword_preserves_identity _ .retain
     · cases applied
       have h1 := addKeyword_preserves_identity
         { card with enchantment := some { modelId := DeckEnchantment.modelId .royallyApproved, amount } } .innate
@@ -295,6 +302,12 @@ abbrev RunRelicRegistry := ModelId → RunRelicBehavior
 -- Generic Ordinary / Shared Event Specifications (`EventModel.cs`)
 -- ============================================================================
 
+/-- Card-generation rules used by events calling `CardFactory.CreateForReward(..., 1, options)` then adding directly to deck. -/
+inductive EventGeneratedCardKind where
+  | colorlessDefaultOdds
+  | classRareUniformNoUpgrade
+  deriving Repr, DecidableEq
+
 /-- Atomic effect executed when a player selects an event option (`EventModel.cs`).
     All operations delegate to existing `Run/` acquisition, HP, gold, reward, and combat paths. -/
 inductive EventEffect where
@@ -309,6 +322,8 @@ inductive EventEffect where
   | mimicRestSiteHeal
   | dealDamage (amount : Nat) (props : ValueProp)
   | addCard (entry : String)
+  | addRandomCard (entries : List String)
+  | addGeneratedRewardCard (kind : EventGeneratedCardKind)
   | removeChosenCards (count : Nat)
   | upgradeChosenCards (count : Nat)
   | upgradeRandomDeckCard (upgradeAll : Bool)
@@ -316,18 +331,22 @@ inductive EventEffect where
   | transformChosenBasicTo (entry : String)
   | enchantChosenCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
   | obtainRelic (modelId : ModelId)
+  | obtainRelicWithData (modelId : ModelId) (initialData : InternalData)
+  | obtainRandomRelic (entries : List String)
   | pullAndObtainRelic
   | offerRewards (specs : List RunRewardSpec)
   | offerUniformPotion
+  | offerSpecificPotion (entry : String)
   | completeAndRemoveDeckCards (modelId : ModelId) (firstOnly : Bool)
   | setExtraFlag (flag : String)
   deriving Repr, DecidableEq
 
 /-- Encounter member specification used by shared combat events. -/
 structure EventCombatMember where
-  entry : String
-  minHp : Nat
-  maxHp : Nat
+  entry               : String
+  minHp               : Nat
+  maxHp               : Nat
+  startingHpReduction : Nat := 0
   deriving Repr, DecidableEq
 
 /-- Combat launch specification for `EventModel.EnterCombatWithoutExitingEvent`. -/
@@ -337,6 +356,7 @@ structure EventCombatLaunch where
   openingMove       : Nat → Option String := fun _ => none
   slotName          : Nat → String := fun _ => ""
   extraSpecialCards : List String := []
+  extraRunRewards   : List RunRewardSpec := []
   shouldResume      : Bool := false
   resumePage        : Option String := none
 
@@ -345,6 +365,8 @@ structure EventOptionSpec where
   optionId    : String
   isLocked    : Bool := false
   effects     : List EventEffect := []
+  /-- Evaluated against the post-effect state to update event `vars` and advance Event `Rng`. -/
+  postVars    : RunState → Nat → Nat → InternalData → Rng → InternalData × Rng := fun _ _ _ vars rng => (vars, rng)
   /-- Evaluated against the post-effect `RunState` to choose the next page (`none` = finished). -/
   nextPage    : RunState → Option String := fun _ => none
   /-- Optional combat encounter triggered by this option (only valid on `isShared` events). -/

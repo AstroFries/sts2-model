@@ -402,7 +402,7 @@ def isModeledWireEnchantment (entry : String) : Bool :=
   isReplayEnchantment entry ||
     entry == "SLUMBERING_ESSENCE" || entry == "ADROIT" || entry == "SHARP" || entry == "NIMBLE" || entry == "INSTINCT"
     || entry == "CORRUPTED" || entry == "MOMENTUM" || entry == "VIGOROUS"
-    || entry == "SWIFT" || entry == "SOWN" || entry == "GOOPY" || entry == "SLITHER"
+    || entry == "SWIFT" || entry == "SOWN" || entry == "GOOPY" || entry == "SLITHER" || entry == "STEADY"
 
 structure WireUnknownPointQuest where
   visits : Nat
