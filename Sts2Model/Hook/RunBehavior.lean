@@ -254,6 +254,7 @@ structure RunRelicBehavior where
   restSiteHealAdditive        : Dec := Dec.zero
   merchantPriceMultiplier     : Dec := Dec.one
   shouldRefillMerchant        : Bool := false
+  purchaseAllOnShopEntry      : Bool := false
   goldGainMultiplier          : Dec := Dec.one
   afterGoldGainedMaxHp        : Nat := 0
   extraCombatGoldRewards      : List Nat := []

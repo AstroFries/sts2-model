@@ -57,10 +57,10 @@ def buyMerchantDeckCard (upgradeSpec : CardUpgradeLookup) (p : Player) (price go
 /-- Ordinary merchant purchase, using the resolved price and the modeled add-to-deck hooks. -/
 def buyMerchantCard (upgradeSpec : CardUpgradeLookup) (p : Player) (stock : MerchantStock)
     (slot gold : Nat) (fresh : CardInstanceId)
-    (runRelics : RunRelicRegistry := fun _ => RunRelicBehavior.neutral) :
+    (runRelics : RunRelicRegistry := fun _ => RunRelicBehavior.neutral) (free := false) :
     Except String (Player × MerchantStock × Nat) := do
   let some (some offer) := stock.cards[slot]? | throw "merchant card slot is not stocked"
-  let (p, gold) ← buyMerchantDeckCard upgradeSpec p offer.price gold fresh (fun _ => pure offer.card) runRelics
+  let (p, gold) ← buyMerchantDeckCard upgradeSpec p (if free then 0 else offer.price) gold fresh (fun _ => pure offer.card) runRelics
   return (p, { stock with cards := stock.cards.set slot none }, gold)
 
 /-- Edit the selected instance only; failures leave the deck unchanged. -/
@@ -89,8 +89,8 @@ def removeMerchantCard (p : Player) (stock : MerchantStock) (cid : CardInstanceI
 
 /-- Shop removal service with `Hook.ModifyMerchantPrice` discounts (`MembershipCard`, `TheCourier`). -/
 def removeMerchantCardWithRelics (runRelics : RunRelicRegistry) (p : Player) (stock : MerchantStock)
-    (cid : CardInstanceId) (ascension times gold : Nat) : Except String (Player × MerchantStock × Nat) :=
-  let price := effectiveMerchantPrice runRelics p (merchantRemovalPrice ascension times)
+    (cid : CardInstanceId) (ascension times gold : Nat) (free := false) : Except String (Player × MerchantStock × Nat) :=
+  let price := if free then 0 else effectiveMerchantPrice runRelics p (merchantRemovalPrice ascension times)
   if stock.removalUsed then .error "merchant removal already used"
   else if gold < price then .error "insufficient gold for merchant removal"
   else do

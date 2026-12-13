@@ -788,3 +788,9 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `Models.Relics/FurCoat.cs:52–178`、`Map/ActMap.cs:82–95`、`Random/Rng.cs` 的玩家与模型构造器。按列、行遍历普通和精英战，使用局部种子洗牌，排除其他玩家的标记，保留有效存档坐标。开场记录受影响的玩家和楼层，只处理可攻击敌人。战中入场的所有敌人都设为 1 HP。见 `Commands/CreatureCmd.cs:907–923`、`Sts2Proofs.setHpToOne_preserves_orbCapacities`。
 - `Models.Relics/MassiveScroll.cs:18–46`、`Factories/CardFactory.cs:93–109`。已解析的多人拾取通过 `Expedition.offerMultiplayerRelic` 使用接收者的 Rewards 流，从职业和无色池中按原顺序筛选多人专用牌。选择或跳过后仅登记未选牌。延续单人 Expedition 的入口约束。
 - [8 项行为测试](../Sts2Tests/EventRelicWave4B9Tests.lean) 覆盖实际路线、换幕、重载、双玩家标记隔离、开战与召唤差异、确定性选牌和拒绝路径。Nonupeipe 旧负例迁至非法附加选牌，另测真实领取。
+
+### Wave 4B-10 领主阳伞与商店购买
+
+- `Models.Relics/LordsParasol.cs:26–146`、`Entities.Merchant/MerchantInventory.cs:127–158`。Expedition 以库存装配完成为自动购买起点。按职业牌、无色牌、遗物、药水的顺序各访问原始槽位一次。自动购买触发的选牌和嵌套奖励会阻止离店，结算后从下一槽位继续。商店普通购买与自动购买共享扣款、入牌组和补货逻辑。
+- `MerchantEntry.cs:89–119`、`MerchantPotionEntry.cs:72–89`、`MerchantCardRemovalEntry.cs:46–82`、`MawBank.cs:52–69`。零花费保留存钱罐，药水满槽或禁用时保留对应商品，最后强制手动确认可移除实例并增加跨店次数。见 `Sts2Proofs.freeRemoval_consumes_one`、`freeCardPurchase_preserves_gold`。
+- `Models.Relics/{BizarreLamp,Bread,Brimstone,BurningSticks,ChemicalX,MysticLighter,NinjaScroll,RingingTriangle,RunicCapacitor,ScreamingFlagon,TheAbacus,UndyingSigil,VitruvianMinion}.cs` 继承空拾取。补登记局外入口，启用 Lava Lamp、Wing Charm、Punch Dagger、Gnarled Hammer、Kifuda 的后续标准房间与奖励。见 `Sts2Model.Content.allShopRelics_obtainable` 和 [8 项回归](../Sts2Tests/EventRelicWave4B10Tests.lean)。

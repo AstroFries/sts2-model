@@ -848,4 +848,64 @@ theorem meltFirstWax_inventory (rs : List RelicInstance) :
     cases h : (r.isWax && !r.isMelted) <;>
       simp [meltFirstWax, h, ih.1, ih.2]
 
+private theorem removal_decreases_deck (cid : CardInstanceId) (xs ys : List CardInstance)
+    (ok : editDeckCard cid (fun c => if c.isRemovable then .ok none else .error "card cannot be removed") xs = .ok ys) :
+    ys.length + 1 = xs.length := by
+  induction xs generalizing ys with
+  | nil => simp [editDeckCard] at ok
+  | cons a xs ih =>
+    rw [editDeckCard] at ok
+    split at ok
+    · cases ha : a.isRemovable <;> simp [ha] at ok
+      subst ys
+      rfl
+    · cases he : editDeckCard cid (fun c => if c.isRemovable then .ok none else .error "card cannot be removed") xs with
+      | error => simp [he, Except.map] at ok
+      | ok tail =>
+        simp [he, Except.map] at ok
+        subst ys
+        simp [ih tail he]
+
+/-- Free removal is still a single use of the service and removes one instance,
+    independently of Inflation, discounts and the previous shop count. -/
+theorem freeRemoval_consumes_one (reg : RunRelicRegistry) (p q : Player) (stock sold : MerchantStock)
+    (cid : CardInstanceId) (asc times gold paid : Nat)
+    (ok : removeMerchantCardWithRelics reg p stock cid asc times gold true = .ok (q,sold,paid)) :
+    q.deck.length + 1 = p.deck.length ∧ sold.removalUsed = true ∧ paid = gold := by
+  unfold removeMerchantCardWithRelics at ok
+  cases he : editDeckCard cid (fun c => if c.isRemovable then .ok none else .error "card cannot be removed") p.deck with
+  | error => cases hu : stock.removalUsed <;> simp [hu, he, Bind.bind, Except.bind] at ok
+  | ok deck =>
+    cases hu : stock.removalUsed <;> simp [hu, he, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
+    rcases ok with ⟨rfl,rfl,rfl⟩
+    exact ⟨removal_decreases_deck cid _ _ he, rfl, rfl⟩
+
+/-- Ignoring price buys exactly the designated slot. Deck-trigger effects
+    are applied by Expedition after the shop has reported the gold spent. -/
+theorem freeCardPurchase_preserves_gold (lookup : CardUpgradeLookup) (reg : RunRelicRegistry)
+    (p q : Player) (stock sold : MerchantStock) (slot gold fresh left : Nat)
+    (ok : buyMerchantCard lookup p stock slot gold fresh reg true = .ok (q,sold,left)) :
+    left = gold ∧ sold = { stock with cards := stock.cards.set slot none } := by
+  have zero : effectiveMerchantPrice reg p 0 = 0 := by
+    unfold effectiveMerchantPrice
+    split
+    · rfl
+    · have z (xs : List RelicInstance) (a : Dec) (h : a.mantissa = 0) :
+          (xs.foldl (fun acc r =>
+            if r.isMelted then acc else acc.mul (reg r.modelId).merchantPriceMultiplier) a).mantissa = 0 := by
+        induction xs generalizing a with
+        | nil => exact h
+        | cons r rs ih =>
+          rw [List.foldl_cons]
+          apply ih
+          split <;> simp [Dec.mul, h]
+      simp [Dec.truncate, z p.relics (Dec.ofNat 0) rfl]
+  unfold buyMerchantCard at ok
+  split at ok
+  next offer he =>
+    cases h : addNewCardToDeck reg lookup p offer.card fresh <;>
+      simp [buyMerchantDeckCard, zero, Bind.bind, Except.bind, Pure.pure, Except.pure, h] at ok
+    exact ⟨ok.2.2.symm, ok.2.1.symm⟩
+  next => contradiction
+
 end Sts2Proofs

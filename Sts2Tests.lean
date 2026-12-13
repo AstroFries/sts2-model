@@ -52,3 +52,4 @@ import Sts2Tests.EventRelicWave4B8QuestTests
 import Sts2Tests.EventRelicWave4B8ToothTests
 import Sts2Tests.EventRelicWave4B8Tests
 import Sts2Tests.EventRelicWave4B9Tests
+import Sts2Tests.EventRelicWave4B10Tests
