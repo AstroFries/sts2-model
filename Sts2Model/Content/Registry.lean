@@ -202,7 +202,7 @@ theorem eventAncientPickups_modeled :
       !behavior.roomEntered.isEmpty || behavior.freeTravelMaxUses.isSome ||
       !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
       behavior.sacrificeCardsForRelicEvery.isSome || behavior.rerollCardRewards ||
-      behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
+      behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty || behavior.purchaseAllOnShopEntry ||
       (relicEntries.map Prod.fst).contains id) = true := by
   decide
 
@@ -369,6 +369,14 @@ theorem allRewardRelics_obtainable :
     (sharedRelicPoolRows ++ allCharacterPoolData.flatMap (·.relicPoolRows)).all (fun row =>
       ![RelicRarity.common, .uncommon, .rare].contains row.2.1 || (runRelicEntries.lookup row.1).any (fun b =>
         b.rarity == some row.2.1 && b.modeledInStandardReward && b.modeledInStandardRoom)) = true := by
+  decide
+
+set_option maxRecDepth 4096 in
+/-- All shop-exclusive entries can be picked up without disabling the rest of the shop. -/
+theorem allShopRelics_obtainable :
+    (sharedRelicPoolRows ++ allCharacterPoolData.flatMap (·.relicPoolRows)).all (fun row =>
+      row.2.1 != .shop || (runRelicEntries.lookup row.1).any (fun b =>
+        b.rarity == some .shop && b.modeledInStandardReward && b.modeledInStandardRoom)) = true := by
   decide
 
 end Sts2Model.Content

@@ -195,6 +195,8 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
                         , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "SEA_GLASS" .ancient (.classCardGrid 5)
   , combatRunStd "TOASTY_MITTENS" .ancient
+  , ("LORDS_PARASOL", { rarity := some .ancient, purchaseAllOnShopEntry := true
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "FUR_COAT" .ancient (.markCombatRooms 8)
   , pickup "GOLDEN_COMPASS" .ancient
       (let route := [MapPointType.monster, .unknown, .monster, .restSite, .monster, .restSite,
@@ -260,8 +262,22 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
       , cardModifier := .consumeRewardUpgrade 3
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
+  , combatRunStd "BIZARRE_LAMP" .shop
+  , combatRunStd "BREAD" .shop
+  , combatRunStd "BRIMSTONE" .shop
+  , combatRunStd "BURNING_STICKS" .shop
+  , combatRunStd "CHEMICAL_X" .shop
+  , combatRunStd "MYSTIC_LIGHTER" .shop
+  , combatRunStd "NINJA_SCROLL" .shop
+  , combatRunStd "RINGING_TRIANGLE" .shop
+  , combatRunStd "RUNIC_CAPACITOR" .shop
+  , combatRunStd "SCREAMING_FLAGON" .shop
+  , combatRunStd "THE_ABACUS" .shop
+  , combatRunStd "UNDYING_SIGIL" .shop
+  , combatRunStd "VITRUVIAN_MINION" .shop
   , ("LAVA_LAMP",
       { rarity := some .shop
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , initialCounter := 0
       , roomEntered := [.resetCounterOnNonCombat]
       , cardModifier := .lavaLampUpgrade })
@@ -387,12 +403,15 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
       , cardModifier := .enchantDetached .nimble 2 false })
   , ("PUNCH_DAGGER",
       { rarity := some .shop
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , pickup := .enchantDeck .momentum 5 (.range 1 1) })
   , ("GNARLED_HAMMER",
       { rarity := some .shop
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , pickup := .enchantDeck .sharp 3 (.range 0 3) })
   , ("KIFUDA",
       { rarity := some .shop
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , pickup := .enchantDeck .adroit 3 (.range 0 3) })
   , ("MOLTEN_EGG",
       { rarity := some .rare
@@ -408,6 +427,7 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
       , cardModifier := .eggUpgrade .skill true })
   , ("WING_CHARM",
       { rarity := some .shop
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , cardModifier := .enchantRandomReward .swift 1 })
   , ("WHITE_BEAST_STATUE",
       { rarity := some .rare
