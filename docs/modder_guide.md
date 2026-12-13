@@ -233,9 +233,9 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 用 `s.step vanillaEffectEnv (.chooseAncientRelic slot)` 领取，槽位从 0 开始。`AncientSpec.supportedPickups` 列出可领取项，拒绝未实现效果。Tanx 的 Tri-Boomerang 若有超过三张可附魔攻击牌，必须提交三张不同的永久牌实例，例如 `.chooseAncientRelic 2 (some [8, 1, 4])`；恰好三张时省略选择。成功后 `.leaveRoom`。
 
-二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。入场先结算治疗；选中已建模的 Pael’s Claw、Pael’s Blood 或 Pael’s Horn 后才可 `.leaveRoom`。这不生成古神或候选，也不把未建模的遗物当成无效果领取。
+二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。入场先结算治疗；选中已建模的 Pael’s Claw、Pael’s Blood、Pael’s Horn 或 Pael’s Tears 后才可 `.leaveRoom`。这不生成古神或候选，也不把未建模的遗物当成无效果领取。
 
-三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet、Glitter、Signet Ring、Jewelry Box 与 Looming Fruit。Darv 还可领取 Snecko Eye、Velvet Choker，Tanx 还可领取 Crossbow、Iron Club、Throwing Axe 和 Tanx’s Whistle。
+三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet、Glitter、Signet Ring、Jewelry Box、Looming Fruit 与 Delicate Frond。Darv 还可领取 Snecko Eye、Velvet Choker、Black Star 和仅限二幕的 Sozu，Tanx 还可领取 Crossbow、Iron Club、Throwing Axe 和 Tanx’s Whistle。
 
 普通事件奖励已确定后，用 `.obtainRelic (ModelId.mkRelic "EMBER_TEA")` 领取，不要手造无计数器的遗物实例。Ember Tea 生效五场，Bone Tea 仅升级下一场的首手；Fake Venerable Tea Set 在进入营火后蓄能，下次能量重置时消耗。此入口不替事件结算选项或代价。
 
@@ -244,6 +244,10 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 Sand Castle、Fragrant Mushroom 领取时以及 War Hammer 精英战胜利时，必须提供 `PlayerRunRngs.nonCombatGeneration`，即使没有可升级牌也消耗一次父流。`.upgradeRandomDeckCards` 的类型过滤器为 `Option CardType`（不限类型用 `none`，限技能用 `some .skill`）。带伤害的领取优先走 `Expedition.step`，直接调用 `obtainRunRelicWithState` 时需传 `behaviors := some env.behaviorReg`，以结算减伤与防死。
 
 固定赠牌用 `.grantDeckCards "RELAX" 2`，逐张创建永久实例。直接调用 `obtainRunRelicWithState` 时要传 `cardFactory := env.cardFactory`，缺失卡牌会报错。Preserved Fog 先按上面的规则移除三张再加 Folly；Sere Talon 先减 9 点生命上限再加三张 Wish。Bing Bong 会复制 Dolly’s Mirror 加入的牌，但不会复制自己的副本；Darkstone Periapt 对每张新入堆的诅咒分别生效。
+
+Alchemical Coffer、Phial Holster 和 Delicate Frond 需要 `standardRewardPools.potions`（职业池在前、共享池在后）与玩家 `nonCombatGeneration`。前者只填四个新槽，第二件给一个新槽并向最早的空槽放两瓶，第三件在战斗开始时逐瓶补满。Sozu 拒绝获得新药，不会清空已有药水。
+
+通过 `Expedition.step` 领取 Lost Coffer 时提供玩家 `rewards` 流与卡牌、药水池。先抽三张候选牌再抽药水，显示时药水是第 0 项、选牌是第 1 项。逐项领取或跳过后 `.leaveRewards` 回到 `.ancient .settled`，再 `.leaveRoom`。Small Capsule 的遗物在展示时就从袋中移除，跳过不放回。Dream Catcher 在营火治疗后提供遭遇牌，结算后返回原营火。
 
 用 `Expedition.startTunnelerWeak` 启动已进入的二幕普通房。潜地格挡跨回合保留；打破时替换下一次行动为一轮眩晕，之后回到 Bite。未破盾则一直使用 From Below。奖励仍由调用方给出。
 

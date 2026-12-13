@@ -608,6 +608,8 @@ def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
           if ctx.playerId == some card.ownerId && card.cardType == .power then amount.add Dec.one else amount })
   , ("VELVET_CHOKER", fun _ => velvetChokerBehavior)
   , ("BLOOD_SOAKED_ROSE", fun _ => ancientEnergyBonus)
+  , ("SOZU", fun _ =>
+      { ancientEnergyBonus with shouldProcurePotion := fun ctx _ _ p => ctx.playerId != some p.playerId })
   ]
 
 end Sts2Model.Content

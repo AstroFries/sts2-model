@@ -740,3 +740,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `NeowsTorment.cs:19–23`、`PaelsHorn.cs:17–26`、`JewelryBox.cs:19–23`、`Storybook.cs:17–21`、`TanxsWhistle.cs:17–21` 分别加入 Neow’s Fury、两张 Relax、Apotheosis、Brightest Flame 和 Whistle。`LoomingFruit.cs:45` 复用增加 31 最大生命的拾取。`relicDeckGrants_modeled` 核证赠牌均有出牌定义。
 - `CursedPearl.cs:19–23` 先加 Greed 再获 333 金；`BloodSoakedRose.cs:31–43` 加 Enthralled 并提高能量上限；`PreservedFog.cs:20–27` 先移除三张再加 Folly。`SereTalon.cs:31–40` 先损失 9 最大生命再加三张 Wish；`CreatureCmd.cs:955–971`、`Creature.cs:493–500` 先结算溢出伤害，再设置上限。
 - `HandDrill.cs:21`、`Thumbscrew.cs:11`、`ForgottenSoul.cs:18`、`ObsidianVice.cs:21` 的已有战斗行为接入事件拾取。[16 项回归](../Sts2Tests/EventRelicWave4B3Tests.lean)。
+
+### Wave 4B-4：药水抽样、混合奖励与战斗计数
+
+- `PotionFactory.cs:45–53,77–96`、`PotionCmd.cs:28–49`、`Player.cs:635–660`：批量抽药在本批中不放回，先生成后入槽。`AlchemicalCoffer.cs:20–30` 指定新增槽，`PhialHolster.cs:26–33` 找首个空槽。`DelicateFrond.cs:12–22` 逐瓶重抽、失败即停，`Sozu.cs:17–30` 阻止获得并加 1 最大能量。`rollDistinctPotions_length`、`rollDistinctPotions_subset`、`rollDistinctPotions_nodup` 证明数量、归属和 ID 唯一性。
+- `LostCoffer.cs:16–24`、`DreamCatcher.cs:16–25`、`CardFactory.cs:245–265`、`CardRarityOdds.cs:136–151`：前者用基础概率，后者读写遭遇偏移。`RewardsSet.cs:126–146` 先生成，后按 `RewardsSetIndex` 排列。
+- `SmallCapsule.cs:13–20`、`BlackStar.cs:13–26`、`LavaRock.cs:38–64`、`WongosMysteryTicket.cs:72–110` 通过 `RelicFactory.cs:29–32,53–57` 从前端取出遗物。`SwordOfStone.cs:40–51` 第五次精英胜利时按 `RelicCmd.cs:74–82` 原位替换；`victoryReplacements_modeled` 核证替换目标。[12 项跨房间回归](../Sts2Tests/EventRelicWave4B4Tests.lean)。
+- `PaelsTears.cs:34–60`、`SealOfGold.cs:17–32`、`PollinousCore.cs:59–71,88–121` 和 `TheBoot.cs:26–48`：剩余能量、金币换能量、跨战斗抽牌计数、动力伤害下限。[4 项战斗回归](../Sts2Tests/EventRelicWave4B4CombatTests.lean)。

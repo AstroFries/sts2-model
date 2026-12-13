@@ -93,6 +93,20 @@ inductive DeckGrantEffect where
   | gainGoldAfter (amount : Nat)
   deriving Repr, DecidableEq
 
+/-- Custom rewards are populated in declaration order, then sorted for display.
+    Encounter cards affect rarity pity; other cards use base odds. -/
+inductive RunRewardSpec where
+  | potion
+  | relic
+  | cards (encounter : Bool)
+  deriving Repr, DecidableEq
+
+inductive CombatRelicBonus where
+  | inRoom (room : RoomType) (count : Nat)
+  | onceInAct (act : Nat) (room : RoomType) (count : Nat)
+  | onCountdown (count : Nat)
+  deriving Repr, DecidableEq
+
 inductive RunRelicPickup where
   | none
   | enchantDeck (kind : DeckEnchantment) (amount : Int) (selection : DeckSelection)
@@ -107,8 +121,8 @@ inductive RunRelicPickup where
   | healPercent (percent : Nat)
   | grantDeckCards (entry : String) (count : Nat) (effect : DeckGrantEffect := .none)
   | duplicateDeckCard
-  | offerCustomPotions (count : Nat)
-  | offerCustomCards (count : Nat)
+  | stockPotions (slots count : Nat) (newSlotsOnly : Bool)
+  | offerRewards (offers : List RunRewardSpec)
   deriving Repr, DecidableEq
 
 /-- Original hooks operate on detached reward/merchant options or a previously unpiled card. -/
@@ -168,6 +182,10 @@ structure RunRelicBehavior where
   suppressTreasureMaxVisits   : Option Nat := none
   cardModifier                : RunCardModifierKind := .none
   forcePotionReward           : Bool := false
+  preventPotionProcurement    : Bool := false
+  fillPotionsBeforeCombat     : Bool := false
+  combatRelicBonus            : Option CombatRelicBonus := none
+  replaceOnVictory            : Option (RoomType × Nat × ModelId) := none
   extraCombatCardRewards      : List ExtraCombatCardRewardSpec := []
   restSiteHealAdditive        : Dec := Dec.zero
   merchantPriceMultiplier     : Dec := Dec.one
@@ -181,7 +199,7 @@ structure RunRelicBehavior where
   unknownRoomBlacklist        : List RoomType := []
   addsRestSiteOption          : Option RestSiteOptionKind := none
   restSiteLiftMax             : Option (Nat × String) := none
-  restSiteHealPotionRewards   : Nat := 0
+  restSiteHealRewards         : List RunRewardSpec := []
   afterRestHealMaxHp          : Nat := 0
   upgradeDeckOnVictory        : Option (RoomType × Nat) := none
   keepRemainingRestSiteOptions : Bool := false

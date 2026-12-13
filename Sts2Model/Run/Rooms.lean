@@ -163,11 +163,10 @@ def liftRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except Strin
     internalData := r.internalData.setNatNonZero key nextLifts }
   return { p with relics := p.relics.set idx r' }
 
-/-- `Hook.ModifyRestSiteHealRewards` (`TinyMailbox`: 2 potion rewards). -/
-def restSiteHealBonusPotions (runRelics : RunRelicRegistry) (p : Player) : Nat :=
-  if !p.isActiveForHooks then 0
-  else p.relics.foldl (fun acc r =>
-    if r.isMelted then acc else acc + (runRelics r.modelId).restSiteHealPotionRewards) 0
+/-- `Hook.ModifyRestSiteHealRewards` preserves listener order for reward population. -/
+def restSiteHealRewards (runRelics : RunRelicRegistry) (p : Player) : List RunRewardSpec :=
+  if !p.isActiveForHooks then []
+  else p.relics.flatMap fun r => if r.isMelted then [] else (runRelics r.modelId).restSiteHealRewards
 
 -- ============================================================================
 -- Encounter Member Preparation (`CombatState.CreateCreature`, Niche HP)

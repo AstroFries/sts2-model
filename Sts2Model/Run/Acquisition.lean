@@ -392,15 +392,26 @@ private def upgradeRandomDeck (lookup : CardUpgradeLookup) (cardType : Option Ca
   let (ids, next) := stableUpgradeTargets eligible count parent
   return (← upgradeDeckInstances lookup deck ids, some next)
 
-/-- Permanent upgrades after victory, before rolling rewards (`WarHammer.cs:19–33`).
+/-- Permanent upgrades and in-place replacements after victory, before rolling rewards
+    (`WarHammer.cs:19–33`, `SwordOfStone.cs:40–51`, `RelicCmd.cs:74–82`).
     Use the player's live stream, including any changes during the battle. -/
-def applyVictoryDeckUpgrades (runRelics : RunRelicRegistry) (lookup : CardUpgradeLookup)
+def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLookup)
     (room : RoomType) (p : Player) : Except String Player := do
   if !p.isActiveForHooks then return p
   let mut owner := p
-  for r in p.relics do
+  for r in p.relics, i in [:p.relics.length] do
     if r.isMelted then continue
-    if let some (target, count) := (runRelics r.modelId).upgradeDeckOnVictory then
+    let behavior := runRelics r.modelId
+    if let some (target, threshold, replacement) := behavior.replaceOnVictory then
+      if room == target then
+        let counter := r.counter + 1
+        let updated ← if counter < threshold then pure { r with counter } else do
+          let next := runRelics replacement
+          let some rarity := next.rarity | throw s!"unknown replacement relic: {replacement.entry}"
+          unless next.pickup == .none do throw s!"unsupported replacement pickup: {replacement.entry}"
+          pure { modelId := replacement, rarity, counter := next.initialCounter }
+        owner := { owner with relics := owner.relics.set i updated }
+    if let some (target, count) := behavior.upgradeDeckOnVictory then
       if room == target then
         let (deck, next) ← upgradeRandomDeck lookup none count owner.deck owner.nonCombatGenerationRng
         owner := { owner with deck, nonCombatGenerationRng := next }
@@ -465,13 +476,38 @@ private def grantDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
   if let .gainGoldAfter amount := effect then acc := acc.gainGold reg amount
   return acc
 
+def preventsPotionProcurement (reg : RunRelicRegistry) (p : Player) : Bool :=
+  p.isActiveForHooks && p.relics.any fun r => !r.isMelted && (reg r.modelId).preventPotionProcurement
+
+/-- The native out-of-combat pool includes potions not eligible for in-combat generation. -/
+structure RunPotionSource where
+  pool : List RewardPotionCandidate
+  modeled : ModelId → Bool
+
+private def stockPotions (reg : RunRelicRegistry) (p : Player) (source : Option RunPotionSource)
+    (rng : Option Rng) (slots count : Nat) (newSlotsOnly : Bool) : Except String (Player × Rng) := do
+  let some source := source | throw "missing out-of-combat potion pool"
+  let some stream := rng | throw "missing player NonCombatGeneration RNG"
+  -- Generate the whole batch before trying to procure any potion, even if blocked or full.
+  let (batch, next) ← rollDistinctPotions source.pool count stream
+  let mut owner := { p with potions := p.potions ++ List.replicate slots none }
+  if preventsPotionProcurement reg p then return (owner, next)
+  for candidate in batch, i in [:count] do
+    unless source.modeled candidate.modelId do throw s!"unknown generated potion: {candidate.modelId.entry}"
+    let potion : PotionInstance := ⟨candidate.modelId⟩
+    if newSlotsOnly then
+      owner := { owner with potions := owner.potions.set (p.potions.length + i) (some potion) }
+    else if let some filled := owner.addPotionToFirstEmptySlot potion then
+      owner := filled
+  return (owner, next)
+
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
 def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
     (nav : RunNavigationState) (currentHp maxHp : Nat) (nextCardId : CardInstanceId)
     (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId) := none)
     (behaviors : Option (CombatState → BehaviorRegistry) := none)
-    (cardFactory : CardFactory := fun _ _ _ => none) :
+    (cardFactory : CardFactory := fun _ _ _ => none) (potionSource : Option RunPotionSource := none) :
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
@@ -529,6 +565,9 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         let (p, hp, cap) ← applyPickupDamage behaviors nav.runState { owner with deck } currentHp maxHp
           (damage + 1) DamageProps.nonCardUnpowered
         pure (nav, p, hp, cap, nextCardId)
+    | .stockPotions slots count newSlotsOnly => do
+        let (p, stream) ← stockPotions runRelics owner potionSource rngs.nonCombatGeneration slots count newSlotsOnly
+        pure (nav.setPlayerRngs pid { rngs with nonCombatGeneration := some stream }, p, currentHp, maxHp, nextCardId)
     | .gainMaxPotionSlots count =>
         let updated := { owner with deck, potions := owner.potions ++ List.replicate count none }
         pure (nav, updated, currentHp, maxHp, nextCardId)
