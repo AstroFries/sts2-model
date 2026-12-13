@@ -176,7 +176,7 @@ def potionRewardVector (startsFull : Bool) : Except String String := do
       won.nav.runState.rngSet == filled.nav.runState.rngSet && won.nextInstanceId == filled.nextInstanceId &&
       (← runPlayer skipped).potions == slots &&
       failedWith (send unsupported (.claimPotion 0)) "unmodeled potion reward: POWDERED_DEMISE" &&
-      failedWith (send sozu (.claimPotion 1)) "unmodeled potion procurement hook: SOZU" do
+      failedWith (send sozu (.claimPotion 1)) "potion procurement not allowed" do
     throw "potion choice touched a random stream or admitted unsupported semantics"
   let flags := [
     originalClaim.isOk == !startsFull,

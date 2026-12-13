@@ -193,11 +193,13 @@ theorem allSharedRelics_modeled :
       (runRelicEntries.map Prod.fst).contains r.1 || (relicEntries.map Prod.fst).contains r.1) = true := by
   decide
 
-/-- Each resolved event/ancient pickup has an acquisition, room, victory or combat effect. -/
+/-- Each resolved event/ancient pickup has an acquisition, room, reward or combat effect. -/
 theorem eventAncientPickups_modeled :
     eventAncientRunEntries.all (fun (id, behavior) =>
       behavior.pickup != .none || behavior.afterRestHealMaxHp > 0 || behavior.upgradeDeckOnVictory.isSome ||
-      !behavior.onDeckCardAdded.isEmpty || (relicEntries.map Prod.fst).contains id) = true := by
+      !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
+      behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
+      (relicEntries.map Prod.fst).contains id) = true := by
   decide
 
 private def relicMap : Std.HashMap String (CombatState → HookBehavior) :=
@@ -332,6 +334,14 @@ theorem relicDeckGrants_modeled :
     eventAncientRunEntries.all (fun (_, b) => match b.pickup with
       | .grantDeckCards id count _ => count > 0 && specialCards.any (fun d => d.id == id && d.onPlay.isSome)
       | _ => true) = true := by
+  decide
+
+/-- An in-place victory replacement may not silently skip a pickup program. -/
+theorem victoryReplacements_modeled :
+    eventAncientRunEntries.all (fun (_, b) => match b.replaceOnVictory with
+      | some (_, n, mid) => n > 0 && eventAncientRunEntries.any (fun (id, next) =>
+          mid == ModelId.mkRelic id && next.rarity.isSome && next.pickup == .none)
+      | none => true) = true := by
   decide
 
 end Sts2Model.Content

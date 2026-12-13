@@ -44,14 +44,14 @@ def paelAncient : AncientSpec :=
   { id := "PAEL"
     actIndex := 1
     validOffers := validPaelOffers
-    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN"].map ModelId.mkRelic }
+    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN", "PAELS_TEARS"].map ModelId.mkRelic }
 
 def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
     actIndex := 2
     validOffers := validNonupeipeOffers
     supportedPickups := ["DIAMOND_DIADEM", "BLESSED_ANTLER", "BEAUTIFUL_BRACELET", "GLITTER",
-      "SIGNET_RING", "JEWELRY_BOX", "LOOMING_FRUIT"].map ModelId.mkRelic }
+      "SIGNET_RING", "JEWELRY_BOX", "LOOMING_FRUIT", "DELICATE_FROND"].map ModelId.mkRelic }
 
 private def inPool (mid : ModelId) (entries : List String) : Bool :=
   mid.category == ModelCategory.relic.slug && entries.contains mid.entry
@@ -98,7 +98,8 @@ def neowAncient : AncientSpec :=
     validOffers := validNeowOffers
     supportedPickups := ["BOOMING_CONCH", "GOLDEN_PEARL", "NUTRITIOUS_OYSTER",
       "SILKEN_TRESS", "SILVER_CRUCIBLE", "NEOWS_TALISMAN", "POMANDER", "PRECARIOUS_SHEARS",
-      "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL"].map ModelId.mkRelic }
+      "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL",
+      "LAVA_ROCK", "LOST_COFFER", "PHIAL_HOLSTER", "SMALL_CAPSULE"].map ModelId.mkRelic }
 
 /-- Shared across acts 2 and 3. Dusty Tome, when rolled, replaces the last slot. -/
 def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool :=
@@ -114,8 +115,8 @@ def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool
 def darvAncient (actIndex : Nat) : AncientSpec :=
   { id := "DARV", actIndex
     validOffers := validDarvOffers actIndex
-    supportedPickups := ((if actIndex == 1 then ["ECTOPLASM"] else []) ++
-      ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER", "EMPTY_CAGE"]).map ModelId.mkRelic }
+    supportedPickups := ((if actIndex == 1 then ["ECTOPLASM", "SOZU"] else []) ++
+      ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER", "EMPTY_CAGE", "BLACK_STAR"]).map ModelId.mkRelic }
 
 /-- The disabled third option is an event text key, never an obtainable relic. -/
 def orobasLockedOption : ModelId :=
@@ -135,7 +136,7 @@ def validOrobasOffers (p : Player) (offers : List ModelId) : Bool :=
 
 def orobasAncient : AncientSpec :=
   { id := "OROBAS", actIndex := 1, validOffers := validOrobasOffers
-    supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE"].map ModelId.mkRelic }
+    supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE", "ALCHEMICAL_COFFER"].map ModelId.mkRelic }
 
 def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
   match offers with
@@ -148,7 +149,7 @@ def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
 
 def tezcataraAncient : AncientSpec :=
   { id := "TEZCATARA", actIndex := 1, validOffers := validTezcataraOffers
-    supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK"].map ModelId.mkRelic }
+    supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK", "SEAL_OF_GOLD"].map ModelId.mkRelic }
 
 def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
   let allowed := fun mid =>

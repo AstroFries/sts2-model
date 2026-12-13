@@ -132,7 +132,7 @@ private theorem rewardRarity_rare_wrap (stock : RewardRarityStock)
     Rarity pity updates from the roll, not the fallback rarity. -/
 def rollStandardCombatCardsCount (upgradeSpec : CardUpgradeLookup)
     (candidates : List RewardCardCandidate) (actIndex : Nat) (kind : CardRarityOddsType)
-    (odds : CardRarityOddsF32) (rng : Rng) (count : Nat) :
+    (odds : CardRarityOddsF32) (rng : Rng) (count : Nat) (baseOddsOnly : Bool := false) :
     Except String (List RolledRewardCard × CardRarityOddsF32 × Rng) := do
   unless actIndex < 3 do throw "standard combat card rewards require act index 0, 1, or 2"
   unless kind == .regularEncounter || kind == .eliteEncounter || kind == .bossEncounter do
@@ -143,7 +143,12 @@ def rollStandardCombatCardsCount (upgradeSpec : CardUpgradeLookup)
   let mut odds := odds
   let mut rng := rng
   for i in [:count] do
-    let (rolled, nextOdds, rarityRng) := odds.roll kind rng
+    -- `CardFactory.RollForRarity`: Other neither reads nor advances the encounter offset.
+    let (rolled, nextOdds, rarityRng) := if baseOddsOnly then
+        let (rarity, next) := CardRarityOddsF32.rollWithoutChangingFutureOdds
+          { odds with currentValue := 0 } kind rng
+        (rarity, odds, next)
+      else odds.roll kind rng
     let some ⟨rarity, nonempty⟩ := stock.nextAvailable rolled |
       throw "not enough eligible cards for a standard combat reward"
     let bucket := stock.get rarity
@@ -239,6 +244,23 @@ def rollPotionCandidate (pool : List RewardPotionCandidate) (rng : Rng) :
     let candidate := choices[picked.1]'(Rng.nextInt_lt afterRarity h)
     return (candidate, picked.2)
   else throw s!"missing potion candidates for {repr rarity}"
+
+/-- `PotionFactory.CreateRandomPotionsOutOfCombat` on the ordered, unlocked pool
+    after any blacklist. An exhausted rolled rarity fails rather than wrapping. -/
+def rollDistinctPotions (pool : List RewardPotionCandidate) (count : Nat) (rng : Rng) :
+    Except String (List RewardPotionCandidate × Rng) :=
+  if validOrderedPotionPool pool then go pool count rng
+  else .error "invalid ordered potion reward pool"
+where
+  go (pool : List RewardPotionCandidate) (count : Nat) (rng : Rng) :
+      Except String (List RewardPotionCandidate × Rng) :=
+    match count with
+    | 0 => .ok ([], rng)
+    | n + 1 => do
+      let (picked, next) ← rollPotionCandidate pool rng
+      let remaining := if n = 0 then pool else pool.filter (·.modelId != picked.modelId)
+      let (rest, finalRng) ← go remaining n next
+      return (picked :: rest, finalRng)
 
 /-- A0 monster-room gold proportions represented by the native encounter rules.
     RewardsSet.cs:225–230 omits the reward entirely at zero, before population. -/

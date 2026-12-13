@@ -90,9 +90,34 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , ("WAR_HAMMER", { rarity := some .ancient, upgradeDeckOnVictory := some (.elite, 4)
                    , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "YUMMY_COOKIE" .ancient (.upgradeDeckCards 4)
+  , pickup "ALCHEMICAL_COFFER" .ancient (.stockPotions 4 4 true)
+  , ("BLACK_STAR", { rarity := some .ancient, combatRelicBonus := some (.inRoom .elite 1)
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("DELICATE_FROND", { rarity := some .ancient, fillPotionsBeforeCombat := true
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("DREAM_CATCHER", { rarity := some .event, restSiteHealRewards := [.cards true]
+                      , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("LAVA_ROCK", { rarity := some .ancient, initialCounter := 0, combatRelicBonus := some (.onceInAct 0 .boss 2)
+                  , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "LOST_COFFER" .ancient (.offerRewards [.cards false, .potion])
+  , ("PAELS_TEARS", { rarity := some .ancient, initialCounter := 0
+                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "PHIAL_HOLSTER" .ancient (.stockPotions 1 2 false)
+  , event "POLLINOUS_CORE" 0
+  , combatRunStd "SEAL_OF_GOLD" .ancient
+  , pickup "SMALL_CAPSULE" .ancient (.offerRewards [.relic])
+  , ("SOZU", { rarity := some .ancient, preventPotionProcurement := true
+             , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("SWORD_OF_STONE", { rarity := some .event, initialCounter := 0
+                       , replaceOnVictory := some (.elite, 5, ModelId.mkRelic "SWORD_OF_JADE")
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "THE_BOOT" .event
+  , ("WONGOS_MYSTERY_TICKET",
+      { rarity := some .event, initialCounter := 5, combatRelicBonus := some (.onCountdown 3)
+        modeledInStandardRoom := true, modeledInStandardReward := true })
   ]
 
-def runRelicEntries : List (String × RunRelicBehavior) :=
+private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
   -- 6 Starter relics (not obtainable via pools/shops, valid inside standard rooms & rewards)
   [ starterStd "BURNING_BLOOD"
   , starterStd "CRACKED_CORE"
@@ -303,7 +328,7 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("CAULDRON",
       { rarity := some .shop
-      , pickup := .offerCustomPotions 5
+      , pickup := .offerRewards (List.replicate 5 .potion)
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   , ("DINGY_RUG",
@@ -351,7 +376,7 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("ORRERY",
       { rarity := some .shop
-      , pickup := .offerCustomCards 5
+      , pickup := .offerRewards (List.replicate 5 (.cards false))
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   , ("ROYAL_STAMP",
@@ -366,7 +391,7 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("TINY_MAILBOX",
       { rarity := some .uncommon
-      , restSiteHealPotionRewards := 2
+      , restSiteHealRewards := [.potion, .potion]
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   , ("WAR_PAINT",
@@ -379,10 +404,21 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , pickup := .upgradeRandomDeckCards (some .attack) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
-  ] ++ eventAncientRunEntries
+  ]
 
-theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup :=
-  nodup_of_sortStr _ (by decide)
+def runRelicEntries : List (String × RunRelicBehavior) :=
+  baseRunRelicEntries ++ eventAncientRunEntries
+
+theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup := by
+  unfold runRelicEntries
+  rw [List.map_append]
+  refine List.nodup_append.mpr ⟨nodup_of_sortStr _ (by decide), nodup_of_sortStr _ (by decide), ?_⟩
+  have disjoint : (baseRunRelicEntries.map Prod.fst).all (fun id =>
+      !(eventAncientRunEntries.map Prod.fst).contains id) = true := by decide
+  intro a ha b hb eq
+  subst b
+  have absent := List.all_eq_true.mp disjoint a ha
+  simp [hb] at absent
 
 private def runRelicMap : Std.HashMap String RunRelicBehavior :=
   Std.HashMap.ofList runRelicEntries

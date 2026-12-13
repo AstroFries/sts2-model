@@ -467,7 +467,7 @@ private def testOrrery : Bool :=
   | .error _ => false
   | .ok sOrr =>
       let offerCount := sOrr.rewards.countP fun
-        | .independent (.rolledCards cs) _ => cs.length == 3
+        | .independent (.cards cs ..) _ => cs.length == 3 && cs.all fun c => c.cardType != .skill || c.upgradeLevel == 1
         | _ => false
       match sOrr.step vanillaEffectEnv (.chooseCard 0 0) >>= fun sChosen =>
           ([1, 2, 3, 4].foldlM (fun acc i => acc.step vanillaEffectEnv (.skipReward i)) sChosen) >>=

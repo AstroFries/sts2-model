@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-3 已完成，下一棒为 4B-4**，范围见 Track B。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-4 已完成，下一棒为 4B-5**，范围见 Track B。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -58,7 +58,8 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 - **Wave 4B-1**：[20 件可领取遗物](../Sts2Model/Content/Relics/Run.lean)，含 14 件事件遗物和 6 件古神遗物。Snecko Eye、Throwing Axe 复用既有战斗钩子，其他 18 件首次注册。`relicEntries` 170 项、`runRelicEntries` 98 项，去重 219/316；古神可领取共 25 件。见 [16 项回归](../Sts2Tests/EventRelicWave4B1Tests.lean)。
 - **Wave 4B-2**：新增 18 件可领取遗物（10 古神、8 事件），11 个新 ID。`relicEntries` 170 项、`runRelicEntries` 116 项，去重 230/316；古神可领取 35 件。永久牌升级、移除、拾取伤害与营火结算见 [16 项回归](../Sts2Tests/EventRelicWave4B2Tests.lean)。
 - **Wave 4B-3**：新增 16 件可领取遗物（10 古神、6 事件），11 个新 ID。战斗 171 项、局外 131 项，去重 241/316；古神可领取 45 件。固定加牌、诅咒和复制联动见 [16 项回归](../Sts2Tests/EventRelicWave4B3Tests.lean)。
-- **Wave 4B-4**：按 [任务卡](collaboration.md) 每批 15–20 件。`Catalog.allRelics` 减两张表的 ID 并集尚余 75 件；另查仅有战斗钩子的拾取缺口。建议先核对 Alchemical Coffer、Phial Holster、Lost Coffer 的奖励池和随机流。Dowsing Rod、Neow’s Sacrifice 需先补对应诅咒的延迟行为，不能只加牌。普通事件的选项生成归 Wave 5。
+- **Wave 4B-4**：新增 15 个遗物 ID（10 古神、5 事件）。战斗 176 项、局外 146 项，去重 256/316；古神可领取 55 件。见 [12 项奖励与拾取回归](../Sts2Tests/EventRelicWave4B4Tests.lean) 和 [4 项战斗回归](../Sts2Tests/EventRelicWave4B4CombatTests.lean)。
+- **Wave 4B-5**：按 [任务卡](collaboration.md) 每批 15–20 件。`Catalog.allRelics` 减两张表的 ID 并集尚余 60 件。建议优先处理 Arcane Scroll、Glass Eye、Hefty Tablet、Lead Paperweight：区分均匀抽样、禁止升级掷骰、可跳过选牌以及选后追加诅咒。Dowsing Rod、Neow’s Sacrifice 需先补对应诅咒的延迟行为，不能只加牌。普通事件的选项生成归 Wave 5。
 - **能力（Powers）**：多数未实现能力对应尚未建模的怪物或事件/古神遗物机制，按 `Content/Powers/{Core,Combat,Character}.lean` 分类补全并注册入 `powerEntries`。
   - **重要技巧**：`powerEntries` 长度已达 139，直接 `by decide` 会触发 Lean 内核 `maxRecDepth`；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 按 `corePowerEntries` / `combatPowerEntries` / `characterPowerEntries` 三段调用 `nodup_of_sortStr _ (by decide)` 再以 `nodup_append_of_check` 归并（全过程纯内核 `decide`，勿用 `native_decide` 或 `List.mergeSort`）。
 - **遗物（Relics）**：战斗遗物钩子放在 `Content/Relics/{Opening,Combat,CardFlow}.lean` 与 `Content/Registry.lean` `poolRelicEntries`（`relicEntries_nodup` 已使用 `nodup_of_sortStr`）；局外遗物策略统一注册在 [Content/Relics/Run.lean](../Sts2Model/Content/Relics/Run.lean) 并经由 [Hook/RunBehavior.lean](../Sts2Model/Hook/RunBehavior.lean) 与 [Run/Acquisition.lean](../Sts2Model/Run/Acquisition.lean) / [Run/Rooms.lean](../Sts2Model/Run/Rooms.lean) 通用派发。全 6 名角色 48 个职业遗物、6 个初始遗物及 **118 个共享遗物池已 100% 完备**（均经纯内核定理核证），后续仅余事件/古神池外专属遗物。

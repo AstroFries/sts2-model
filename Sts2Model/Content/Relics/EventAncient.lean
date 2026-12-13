@@ -1,5 +1,6 @@
 /- Combat hooks for resolved event and ancient relic pickups. -/
 import Sts2Model.Content.Relics.Opening
+import Sts2Model.Command.OstyCmd
 
 namespace Sts2Model.Content
 
@@ -47,6 +48,57 @@ private def mrStruggles : HookBehavior :=
           [.damageEnemies p.creatureId (Dec.ofNat pcs.turnNumber) DamageProps.nonCardUnpowered]
       else [] }
 
+/-- `PaelsTears.cs:34–60`: sample before the owner's turn ends, not after energy resets. -/
+private def paelsTears : HookBehavior :=
+  { beforeSideTurnEnd := fun ctx cs _ participants =>
+      match ctx.playerId.bind cs.findPlayer with
+      | some p =>
+          if participants.contains p.creatureId then
+            let leftover := p.combatState.any (·.energy > 0)
+            [.setRelicCounter p.playerId ctx.ref.modelId (if leftover then 1 else 0)]
+          else []
+      | none => []
+    afterSideTurnStart := fun ctx _ _ participants =>
+      match ctx.playerId, ctx.ownerId with
+      | some pid, some owner =>
+          if participants.contains owner && ctx.amount > 0 then [.gainEnergy pid 2] else []
+      | _, _ => []
+    afterCombatEnd := fun ctx _ =>
+      ctx.playerId.elim [] fun pid => [.setRelicCounter pid ctx.ref.modelId 0] }
+
+/-- `SealOfGold.cs:17–32`: check affordability before gaining energy, then pay. -/
+private def sealOfGold : HookBehavior :=
+  { afterSideTurnStart := fun ctx cs _ participants =>
+      match ctx.playerId.bind cs.findPlayer with
+      | some p =>
+          if participants.contains p.creatureId && p.gold ≥ 3 then
+            [.gainEnergy p.playerId 1, .loseGold p.playerId 3]
+          else []
+      | none => [] }
+
+/-- `PollinousCore.cs:39–43,59–71,88–121`: TurnsSeen survives combat; only
+    a successful draw modification clears it. -/
+private def pollinousCore : HookBehavior :=
+  { beforeHandDraw := fun ctx _ p =>
+      if ctx.playerId == some p.playerId then
+        [.run (.setRelicCounter p.playerId ctx.ref.modelId (ctx.amount + 1))]
+      else []
+    modifyHandDraw := fun ctx p count =>
+      if ctx.playerId == some p.playerId && ctx.amount ≥ 4 then count.add (Dec.ofNat 2) else count
+    afterModifyingHandDraw := fun ctx _ =>
+      ctx.playerId.elim [] fun pid => [.setRelicCounter pid ctx.ref.modelId 0] }
+
+/-- `TheBoot.cs:26–48`: compare nullable dealer and Osty identities, then
+    raise only positive powered attack HP loss in the late post-Osty pass. -/
+private def theBoot (cs : CombatState) : HookBehavior :=
+  { modifyHpLostAfterOstyLate := fun ctx target amount props dealer _ =>
+      let source := dealer.map (·.id)
+      if ctx.ownerId != some target.id && props.isPoweredAttack &&
+          amount ≥ Dec.one && amount < Dec.ofNat 5 &&
+          (source == ctx.ownerId || source == (ctx.playerId.bind (Command.findOsty cs)).map (·.id)) then
+        Dec.ofNat 5
+      else amount }
+
 def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("BATH_ROBES", fun _ => bathRobes)
   , ("BIG_MUSHROOM", fun _ =>
@@ -79,6 +131,10 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
           [.applyPowerById owner (ModelId.mkPower "STRENGTH_POWER") 3 .buff true none] })
   , ("TORMENTOUS_COLLAR", fun cs =>
       if cs.roomType == .elite then openingEnemyDebuffRelic (ModelId.mkPower "WEAK_POWER") 2 else {})
+  , ("PAELS_TEARS", fun _ => paelsTears)
+  , ("SEAL_OF_GOLD", fun _ => sealOfGold)
+  , ("POLLINOUS_CORE", fun _ => pollinousCore)
+  , ("THE_BOOT", theBoot)
   ]
 
 end Sts2Model.Content
