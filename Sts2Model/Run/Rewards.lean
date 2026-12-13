@@ -195,6 +195,34 @@ def rollStandardCombatCards (upgradeSpec : CardUpgradeLookup)
     Except String (List RolledRewardCard × CardRarityOddsF32 × Rng) :=
   rollStandardCombatCardsCount upgradeSpec candidates actIndex kind odds rng 3
 
+/-- Kaleidoscope.cs:22–28,33–49. Supply the other unlocked classes in pool ModelId
+    order (the sort in ListExtensions.cs:22–30), each in its own native card order.
+    Each shuffle starts from that same list. Each card gets a fresh blacklist, base
+    regular odds and an upgrade roll (CardFactory.cs:90–104,215–262,290–307). -/
+def rollMixedClassRewards (upgradeSpec : CardUpgradeLookup)
+    (pools : List (List RewardCardCandidate)) (actIndex : Nat) (odds : CardRarityOddsF32)
+    (nonCombat rewards : Rng) (finish : RolledRewardCard → Rng → Except String (CardInstance × Rng)) :
+    Except String (List (List CardInstance) × Rng × Rng) := do
+  let first := Rng.unstableShuffle pools nonCombat
+  let a ← group first.1 rewards
+  let second := Rng.unstableShuffle pools first.2
+  let b ← group second.1 a.2
+  return ([a.1, b.1], second.2, b.2)
+where
+  one (pool : List RewardCardCandidate) (rng : Rng) : Except String (CardInstance × Rng) := do
+    let (cards, _, next) ← rollStandardCombatCardsCount upgradeSpec pool actIndex
+      .regularEncounter odds rng 1 true
+    let card :: _ := cards | throw "missing mixed-class reward card"
+    -- Each CreateForReward(1) runs its modifiers before the next draw (WingCharm.cs:21–42).
+    finish card next
+  group (shuffled : List (List RewardCardCandidate)) (rng : Rng) :
+      Except String (List CardInstance × Rng) := do
+    let x :: y :: z :: _ := shuffled | throw "mixed-class rewards require three other classes"
+    let a ← one x rng
+    let b ← one y a.2
+    let c ← one z b.2
+    return ([a.1, b.1, c.1], c.2)
+
 /-- `LastingCandy`: roll one Power card from reward candidates (preferring cards not already offered),
     using `CardFactory.CreateForReward(Owner, 1, ...)` semantics (`CreationSource.Other` / A0 rarity odds). -/
 def rollLastingCandyPowerCard (upgradeSpec : CardUpgradeLookup)

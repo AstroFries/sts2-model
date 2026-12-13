@@ -93,6 +93,7 @@ structure TimelineState where
   runHistory       : List RunHistoryEntryEx := []
   attributions     : List DamageAttribution := []
   pendingCards     : List PendingCardChoice := []
+  pendingTurn      : Option PendingCardChoice := none
   cardChoiceError  : Option String := none
   actionError      : Option String := none
   deriving Repr, BEq, Inhabited
@@ -400,6 +401,23 @@ def bumpCounters (st : TimelineState) : TimelineState :=
         nextChecksumId := st.counters.nextChecksumId + 1
         choiceIds := st.choiceSync.nextChoiceIds } }
 
+/-- A round transition is not a queued card action: its answer resumes setup
+    directly, without inventing a queue action ID for a later `resumeAction`. -/
+private def applyTurnResult (st : TimelineState) (stepIdx : Nat)
+    (result : Except String HeadlessCardResult) : TimelineState :=
+  match result with
+  | .error msg => { st with actionError := some s!"step {stepIdx}: {msg}" }
+  | .ok r =>
+      if let some msg := r.error then { st with actionError := some s!"step {stepIdx}: {msg}" }
+      else
+        { st with
+          combat := some r.combat
+          pendingTurn := r.pending
+          choiceSync := r.sync
+          choiceStream := r.stream
+          combatHistory := st.combatHistory ++ r.history.map (fun e => { stepIdx, entry := e })
+          attributions := st.attributions ++ r.attributions }
+
 /-- Advance `TimelineState` deterministically by one `TimelineEvent`. -/
 def replayStep (env : EffectEnv) (st : TimelineState) (ev : TimelineEvent) : TimelineState :=
   if st.actionError.isSome then st else
@@ -409,14 +427,16 @@ def replayStep (env : EffectEnv) (st : TimelineState) (ev : TimelineEvent) : Tim
         match ce.eventType with
         | .none => st
         | .gameAction =>
-            let pid := ce.playerId.getD ev.actorPlayerId
-            match ce.payload with
-            | none => st
-            | some pl =>
-                let (atp, pDriven, isPlayCard) := payloadMeta pl
-                let (qs1, _, _) := st.queueSet.enqueue pid atp pDriven isPlayCard pl
-                let fuel := totalQueuedCount qs1 + 4
-                drainReadyQueueFuel fuel env ev.seqIdx { st with queueSet := qs1 }
+            if st.pendingTurn.isSome then { st with actionError := some "turn-start choice pending" }
+            else
+              let pid := ce.playerId.getD ev.actorPlayerId
+              match ce.payload with
+              | none => st
+              | some pl =>
+                  let (atp, pDriven, isPlayCard) := payloadMeta pl
+                  let (qs1, _, _) := st.queueSet.enqueue pid atp pDriven isPlayCard pl
+                  let fuel := totalQueuedCount qs1 + 4
+                  drainReadyQueueFuel fuel env ev.seqIdx { st with queueSet := qs1 }
         | .hookAction =>
             let hid := ce.hookId.getD st.queueSet.nextHookId
             let qs1 := { st.queueSet with nextHookId := max st.queueSet.nextHookId (hid + 1) }
@@ -442,9 +462,13 @@ def replayStep (env : EffectEnv) (st : TimelineState) (ev : TimelineEvent) : Tim
             let cid := ce.choiceId.getD 0
             let res := ce.choiceResult.getD .skipped
             let sync' := st.choiceSync.recordChoice pid cid res
-            { st with
-              choiceSync := sync'
-              choiceStream := st.choiceStream ++ [(pid, cid, res)] }
+            let stream := st.choiceStream ++ [(pid, cid, res)]
+            match st.combat, st.pendingTurn with
+            | some cs, some pending =>
+                if pending.accepts cs pid cid res then
+                  applyTurnResult st ev.seqIdx (resumeCardPlay env cs pending ev.seqIdx stream sync')
+                else { st with cardChoiceError := some "invalid turn-start choice" }
+            | _, _ => { st with choiceSync := sync', choiceStream := stream }
     | .pauseActionForChoice aid opts =>
         let (qs1, _) := st.queueSet.pauseActionForPlayerChoice aid opts
         { st with queueSet := qs1 }
@@ -452,19 +476,13 @@ def replayStep (env : EffectEnv) (st : TimelineState) (ev : TimelineEvent) : Tim
         match st.combat with
         | none => st
         | some cs =>
-            if Sts2Model.Mechanics.tuneTurnNeedsHistory cs then
+            if st.pendingTurn.isSome then { st with actionError := some "turn-start choice pending" }
+            else if Sts2Model.Mechanics.tuneTurnNeedsHistory cs then
               { st with actionError := some s!"step {ev.seqIdx}: missing combat history for turn-end Tune" }
             else if rippleBasinTurnNeedsHistory cs then
               { st with actionError := some s!"step {ev.seqIdx}: missing combat history for turn-end Ripple Basin" }
             else
-              match execEnemyTurnHeadless env cs ev.seqIdx st.choiceStream with
-              | .error err => { st with actionError := some s!"step {ev.seqIdx}: {err}" }
-              | .ok (cs', mHist, mAttrs, stream', _) =>
-                  { st with
-                    combat := some cs'
-                    choiceStream := stream'
-                    combatHistory := st.combatHistory ++ mHist.map (fun e => { stepIdx := ev.seqIdx, entry := e })
-                    attributions := st.attributions ++ mAttrs }
+              applyTurnResult st ev.seqIdx (execEnemyTurnResumable env cs ev.seqIdx st.choiceStream st.choiceSync)
     | .runSync rEv => applyOutOfCombatSync st ev rEv
     | .opaqueStep delta =>
         if delta.powerDeltas.any (fun p => p.2.1 == ModelId.mkPower "IMPALED_POWER") then

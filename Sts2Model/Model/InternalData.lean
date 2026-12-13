@@ -213,6 +213,7 @@ def dampenCasters : String := "dampen.casters"
 def mawBankBought : String := "mawBank.bought"
 def musicBoxCardId : String := "musicBox.cardId"
 def musicBoxUsed : String := "musicBox.used"
+def guiltyCombats : String := "guilty.combatsSeen"
 
 end InternalKey
 

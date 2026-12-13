@@ -94,12 +94,14 @@ private def darvActs : Except String Bool := do
   let book := relics ["RUNIC_PYRAMID", "BLACK_STAR", "DUSTY_TOME"]
   let limited := relics ["SOZU", "ECTOPLASM", "RUNIC_PYRAMID"]
   let v ← act2.enterResolvedAncient "DARV" limited
-  let late ← act3.enterResolvedAncient "DARV" book
+  let ready := { act3 with nav.playerRngs := [(1, { rewards := some (Rng.ofSeed 43) })] }
+  let late ← ready.enterResolvedAncient "DARV" book
   let fight1 ← fight (← send late (.chooseAncientRelic 0))
   let hand := (← hero fight1).piles.hand
   let hand2 := (← hero (← send fight1 (.combatInput .endTurn))).piles.hand
   return v.currentHp == 72 && !(act3.enterResolvedAncient "DARV" limited).isOk &&
-    !(act2.enterResolvedAncient "DARV" book.reverse).isOk && !(send late (.chooseAncientRelic 2)).isOk &&
+    !(ready.enterResolvedAncient "DARV" book.reverse).isOk && !(act3.enterResolvedAncient "DARV" book).isOk &&
+    !(send late (.chooseAncientRelic 2 (some [1]))).isOk &&
     hand2.length == 10 && hand.all (fun c => hand2.any (·.instanceId == c.instanceId))
 
 private def ectoplasm : Except String Bool := do
@@ -120,7 +122,7 @@ private def orobas : Except String Bool := do
   let tooth := slots.set 2 (ModelId.mkRelic "ARCHAIC_TOOTH")
   let some bash := instantiateCard "BASH" 1 16 | throw "missing Bash"
   let starter := { p with relics := [{ modelId := ModelId.mkRelic "BURNING_BLOOD", rarity := .starter }] }
-  let v ← base.enterResolvedAncient "OROBAS" slots
+  let v ← base.enterResolvedAncient "OROBAS" slots (some silentCharacterId)
   let h ← hero (← fight (← send v (.chooseAncientRelic 1)))
   return !validOrobasOffers p touch && !validOrobasOffers p tooth && validOrobasOffers starter touch &&
     !validOrobasOffers starter slots && validOrobasOffers { p with deck := [bash] } tooth &&

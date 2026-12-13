@@ -52,7 +52,7 @@ private def sandCastle : Except String Bool := do
   let p ← player base
   let offers := [ModelId.mkRelic "SEA_GLASS", ModelId.mkRelic "SAND_CASTLE", orobasLockedOption]
   let takeCastle := fun (s : Expedition) => do
-    step (← s.enterResolvedAncient "OROBAS" offers) (.chooseAncientRelic 1)
+    step (← s.enterResolvedAncient "OROBAS" offers (some silentCharacterId)) (.chooseAncientRelic 1)
   let result ← takeCastle base
   let reversed ← takeCastle { base with nav.runState.players := [{ p with deck := p.deck.reverse }] }
   -- Explicit model-ID order, independent of pile order and of the implementation's comparator.

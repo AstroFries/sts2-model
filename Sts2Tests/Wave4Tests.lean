@@ -1,7 +1,7 @@
 /-
   Executable scenario & regression suite covering Wave 4 shared primitives,
   19 combat pool/potion/tinkering cards, `CURIOUS_POWER` / `IMPROVEMENT_POWER`,
-  and strict `712/717` coverage (`5` unmodeled = 5 Quest).
+  and strict coverage of all but the remaining quest cards.
 -/
 import Sts2Model
 import Sts2Model.Run.Expedition
@@ -96,14 +96,14 @@ private def playerState (cs : CombatState) (pid : PlayerId := 1) : PlayerCombatS
 private def playerPiles (cs : CombatState) (pid : PlayerId := 1) : PlayerPiles :=
   (playerState cs pid).piles
 
-private def checkStrictCoverage712 : Bool :=
+private def checkStrictCoverage : Bool :=
   let wave4Ids :=
     [ "INFERNAL_BLADE", "STOKE", "WHITE_NOISE", "BUNDLE_OF_JOY", "LARGESSE"
     , "MANIFEST_AUTHORITY", "QUASAR", "BLOT_OUT_THE_SKY", "ALCHEMIZE", "DISCOVERY"
     , "JACKPOT", "JACK_OF_ALL_TRADES", "SPLASH", "THE_HIEROPHANT", "THE_LOVERS"
     , "ABUNDANCE", "DISTRACTION", "MAD_SCIENCE", "METAMORPHOSIS" ]
-  let modeled := (allCardDefs.filter (·.onPlay.isSome)).length == 712
-  let unmodeled := (allCardDefs.filter (·.onPlay.isNone)).length == 5
+  let modeled := (allCardDefs.filter (·.onPlay.isSome)).length == 713
+  let unmodeled := (allCardDefs.filter (·.onPlay.isNone)).length == 4
   let poolsFull :=
     ironcladCards.length == 90 && ironcladCards.all (·.onPlay.isSome) &&
     silentCards.length == 91 && silentCards.all (·.onPlay.isSome) &&
@@ -113,7 +113,7 @@ private def checkStrictCoverage712 : Bool :=
     foolCards.length == 90 && foolCards.all (·.onPlay.isSome) &&
     colorlessCards.length == 66 && colorlessCards.all (·.onPlay.isSome) &&
     tokensCards.length == 39 && (tokensCards.filter (·.onPlay.isSome)).length == 39 &&
-    specialCards.length == 68 && (specialCards.filter (·.onPlay.isSome)).length == 63
+    specialCards.length == 68 && (specialCards.filter (·.onPlay.isSome)).length == 64
   let waveOk := wave4Ids.length == 19 && wave4Ids.all fun id =>
     (lookupCardDef id).any (·.onPlay.isSome)
   let strictOk := Sts2Tests.Wave1Tests.checkQuestAndKnowledgeCards
@@ -435,7 +435,7 @@ private def checkMadScienceAndPowers : Bool :=
   vioOk && sapOk && chokeOk && enOk && wisOk && chOk && curOk && impOk
 
 def allWave4Tests : List (String × Bool) :=
-  [ ("wave4_strict_coverage_712", checkStrictCoverage712)
+  [ ("wave4_strict_coverage", checkStrictCoverage)
   , ("wave4_direct_pool_generation_cards", checkDirectPoolGenerationCards)
   , ("wave4_choose_screen_and_alchemize", checkChooseScreenAndAlchemize)
   , ("wave4_mad_science_and_powers", checkMadScienceAndPowers) ]

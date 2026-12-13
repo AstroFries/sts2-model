@@ -2414,4 +2414,16 @@ theorem adaptable_retention_and_hitting (ctx : ListenerCtx) (c : Creature) :
       ctx.ownerId = some c.id ∧ ctx.internalData.getBoolD InternalKey.adaptableReviving = true) := by
   simp [adaptableBehavior]
 
+/-- A suspended mandatory exhaust cannot use a stale card, a foreign choice ID or a skip. -/
+theorem mandatoryExhaust_accepts_live (p : PendingCardChoice) (cs : CombatState)
+    (action : p.action = .exhaustHand) (lo : p.minimum = 1) (hi : p.maximum = 1)
+    (pid : PlayerId) (id : Nat) (cid : CardInstanceId) :
+    p.accepts cs pid id (.cards [cid]) =
+      (!p.automatic && pid == p.chooser && id == p.choiceId &&
+       (p.candidates.contains cid &&
+        (CardChoiceAction.candidates (p.behaviorReg cs) p.upgradeSpec .exhaustHand cs pid).contains cid)) ∧
+    p.accepts cs pid id .skipped = false := by
+  have singleton : [cid].eraseDups = [cid] := by rfl
+  simp [PendingCardChoice.accepts, action, lo, hi, singleton]
+
 end Sts2Proofs

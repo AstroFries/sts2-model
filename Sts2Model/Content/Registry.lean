@@ -200,6 +200,7 @@ theorem eventAncientPickups_modeled :
       behavior.upgradeDeckEveryNCombats.isSome || behavior.addsRestSiteOption.isSome ||
       !behavior.roomEntered.isEmpty || behavior.freeTravelMaxUses.isSome ||
       !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
+      behavior.sacrificeCardsForRelicEvery.isSome ||
       behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
       (relicEntries.map Prod.fst).contains id) = true := by
   decide
@@ -313,6 +314,8 @@ def vanillaEffectEnv : EffectEnv :=
   , upgradeSpec := lookupCardUpgrade
   , combatCardPool := vanillaCombatCardPool lookupCardDef
   , transformationPool := vanillaTransformationPool lookupCardDef
+  , unlockedClasses := unlockedClassIds
+  , classRewardCards := vanillaClassRewardCards lookupCardDef
   , combatPotionPool := vanillaCombatPotionPool
   , outOfCombatPotionPool := vanillaOutOfCombatPotionPool
   , cardEffect := vanillaCardEffect

@@ -249,7 +249,7 @@ def offered (s : Episode) : List OfferedAction := Id.run do
       (run.nav.runState.currentActIndex == 2 || s.course[run.nav.runState.currentActIndex + 1]?.isSome)
       "missing supported next act"]
   | .finalEvent => return [⟨.proceed, none⟩]
-  | .ancient _ | .relicCardChoice .. | .relicBundleChoice .. | .terminal _ => return []
+  | .ancient _ | .relicCardChoice .. | .relicBundleChoice .. | .relicCardGrid .. | .terminal _ => return []
 
 private def Episode.go (s : Episode) (input : ExpeditionAction) : Except String Episode := do
   let run ← s.run.step vanillaEffectEnv input
