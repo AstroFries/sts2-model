@@ -669,7 +669,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
     (inRewards : Bool) : Except String Expedition := do
   let (nav, nextHp, nextMaxHp, nextCardId) ←
     obtainRunRelicWithState env.runRelic env.upgradeSpec s.nav s.currentHp s.maxHp s.nextInstanceId pid mid selected
-      (some env.behaviorReg)
+      (some env.behaviorReg) env.cardFactory
   let personalAfter := s.personalRelicBag.map (·.removeRelic mid)
   let base : Expedition :=
     { s with
@@ -783,7 +783,7 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
   | .room, .buyMerchantCard slot =>
       let p ← s.standardRoomPlayer env .shop
       let some stock := s.merchantStock | throw "missing merchant stock"
-      let fresh := p.deck.foldl (fun id c => max id (c.instanceId + 1)) s.nextInstanceId
+      let fresh := freshDeckId p.deck s.nextInstanceId
       let (p, stock, nav, gold) ← match stock.native with
         | none =>
             let (p, stock, gold) ← buyMerchantCard env.upgradeSpec p stock slot s.nav.runState.gold fresh env.runRelic
@@ -804,11 +804,11 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
             else pure (none, s.nav)
           let updated := { native with cards := native.cards.set slot replacement }
           pure (p, { stock with native := some updated }, navAfter, gold)
-      let (p, gold, hp', maxHp') := afterDeckCardAdded env.runRelic p gold s.currentHp s.maxHp
+      let result ← afterDeckCardAdded env.runRelic env.upgradeSpec ⟨p, gold, s.currentHp, s.maxHp, fresh + 1⟩
       pure { s with
-        merchantStock := some stock, nextInstanceId := fresh + 1
-        currentHp := hp', maxHp := maxHp'
-        nav := { nav with runState.players := [p], runState.gold := gold } }
+        merchantStock := some stock, nextInstanceId := result.nextId
+        currentHp := result.hp, maxHp := result.maxHp
+        nav := { nav with runState.players := [result.owner], runState.gold := result.gold } }
   | .room, .buyMerchantPotion slot =>
       let p ← s.standardRoomPlayer env .shop
       let some stock := s.merchantStock | throw "missing merchant stock"
@@ -973,17 +973,15 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let offer ← r.select j
       let p ← s.singlePlayer
       let card ← selectRewardCard env p.playerId offer k
-      let id := p.deck.foldl (fun n c => max n (c.instanceId + 1)) s.nextInstanceId
-      let p ← addNewCardToDeck env.runRelic env.upgradeSpec p card id
-      let settled := s.settle i r (.claimed j (some k))
-      let (p', gold', hp', maxHp') := afterDeckCardAdded env.runRelic p settled.nav.runState.gold settled.currentHp settled.maxHp
+      let state : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, freshDeckId p.deck s.nextInstanceId⟩
+      let result ← state.add env.runRelic env.upgradeSpec card
       pure
-        { settled with
-          nav.runState.players := [p']
-          nav.runState.gold := gold'
-          currentHp := hp'
-          maxHp := maxHp'
-          nextInstanceId := id + 1 }
+        { s.settle i r (.claimed j (some k)) with
+          nav.runState.players := [result.owner]
+          nav.runState.gold := result.gold
+          currentHp := result.hp
+          maxHp := result.maxHp
+          nextInstanceId := result.nextId }
   | .rewards, .claimPotion i j =>
       let r ← s.rewardAt i
       let .potion mid ← r.select j | throw "reward is not a potion"

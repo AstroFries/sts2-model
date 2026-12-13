@@ -217,19 +217,18 @@ private def testBookOfFiveRings : Bool :=
   let ring : RelicInstance :=
     { modelId := ModelId.mkRelic "BOOK_OF_FIVE_RINGS", rarity := .common, counter := 0 }
   let p0 : Player := (mkNav [ring] 0 []).runState.players[0]!
-  let (p4, _, hp4, _) := Id.run do
-    let mut cur := (p0, 0, 30, 70)
-    for _ in [:4] do
-      cur := afterDeckCardAdded vanillaRunRelicRegistry cur.1 cur.2.1 cur.2.2.1 cur.2.2.2
-    pure cur
-  let (p5, _, hp5, _) := afterDeckCardAdded vanillaRunRelicRegistry p4 0 hp4 70
-  let (pDead, _, hpDead, _) := afterDeckCardAdded vanillaRunRelicRegistry p4 0 0 70
-  let ring4 := p4.relics[0]!
-  let ring5 := p5.relics[0]!
-  let ringDead := pDead.relics[0]!
-  hp4 == 30 && ring4.counter == 4 &&
-    hp5 == 50 && ring5.counter == 0 && ring5.internalData.getNatD InternalKey.bookOfFiveRingsCardsAdded 0 == 5 &&
-    hpDead == 0 && ringDead.counter == 4
+  let run : Except String Bool := do
+    let add := fun (s : DeckAcquisition) =>
+      s.add vanillaRunRelicRegistry lookupCardUpgrade (mkCard! "STRIKE_IRONCLAD" 1 s.nextId)
+    let mut fourth : DeckAcquisition := ⟨p0, 0, 30, 70, 1⟩
+    for _ in [:4] do fourth ← add fourth
+    let fifth ← add fourth
+    let dead ← add { fourth with hp := 0 }
+    let ring5 := fifth.owner.relics[0]!
+    return fourth.hp == 30 && fourth.owner.relics[0]!.counter == 4 &&
+      fifth.hp == 50 && ring5.counter == 0 && ring5.internalData.getNatD InternalKey.bookOfFiveRingsCardsAdded 0 == 5 &&
+      dead.hp == 0 && dead.owner.relics[0]!.counter == 4
+  run.toOption == some true
 
 private def testBowlerHat : Bool :=
   let hat : RelicInstance := { modelId := ModelId.mkRelic "BOWLER_HAT", rarity := .uncommon }

@@ -532,4 +532,28 @@ theorem selectDeckInstances_exact (eligible ids : List CardInstanceId) (count : 
         exact ⟨valid.1.1.trans (Nat.min_eq_left (Nat.le_of_not_ge large)).symm, fun _ h => valid.2 _ h⟩
       · contradiction
 
+/-- A counter restored below existing IDs cannot cause an alias, even when a pickup
+    removes the highest ID before adding the next card. -/
+theorem freshDeckId_bounds (deck : List CardInstance) (next : CardInstanceId) :
+    next ≤ freshDeckId deck next ∧ ∀ c ∈ deck, c.instanceId < freshDeckId deck next := by
+  induction deck generalizing next with
+  | nil => simp [freshDeckId]
+  | cons head tail ih =>
+    let seed := max next (head.instanceId + 1)
+    have h := ih seed
+    change next ≤ freshDeckId tail seed ∧ ∀ c ∈ head :: tail, c.instanceId < freshDeckId tail seed
+    refine ⟨Nat.le_trans (Nat.le_max_left ..) h.1, ?_⟩
+    intro c hc
+    rcases List.mem_cons.mp hc with rfl | ht
+    · exact Nat.le_trans (Nat.le_max_right ..) h.1
+    · exact h.2 c ht
+
+/-- A curse-triggered increase heals only the capacity actually gained. -/
+theorem deckGainMaxHp_preserves_deficit (s : DeckAcquisition) (amount : Nat)
+    (hp : s.hp ≤ s.maxHp) (cap : s.maxHp ≤ Creature.statCap) :
+    let t := s.gainMaxHp amount
+    t.maxHp ≤ Creature.statCap ∧ s.hp ≤ t.hp ∧ t.maxHp - t.hp = s.maxHp - s.hp := by
+  simp only [DeckAcquisition.gainMaxHp]
+  omega
+
 end Sts2Proofs
