@@ -385,7 +385,7 @@ inductive EventEffect where
   | discardPotionAt (slot : Nat)
   | offerRewards (specs : List RunRewardSpec)
   | offerUniformPotion
-  | offerSpecificPotion (entry : String)
+  | offerSpecificPotion (entry : String) (count : Nat := 1)
   | offerPotionOfRarity (rarity : PotionRarity)
   | offerEventRngRelic
   | chooseGeneratedCardsGrid (kind : EventGeneratedGridKind) (generatedCount pickCount : Nat)

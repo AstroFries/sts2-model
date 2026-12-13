@@ -30,6 +30,7 @@ import Sts2Tests.EventOvergrowthWave5BTests
 import Sts2Tests.EventUnderdocksWave5CTests
 import Sts2Tests.EventHiveWave5DTests
 import Sts2Tests.EventGloryWave5ETests
+import Sts2Tests.EventSharedWave5FTests
 
 namespace Sts2Tests.RunDomain
 
@@ -68,7 +69,8 @@ def unitTests : List (String × Bool) :=
     Sts2Tests.EventOvergrowthWave5BTests.allEventOvergrowthWave5BTests ++
     Sts2Tests.EventUnderdocksWave5CTests.allEventUnderdocksWave5CTests ++
     Sts2Tests.EventHiveWave5DTests.allEventHiveWave5DTests ++
-    Sts2Tests.EventGloryWave5ETests.allEventGloryWave5ETests
+    Sts2Tests.EventGloryWave5ETests.allEventGloryWave5ETests ++
+    Sts2Tests.EventSharedWave5FTests.allEventSharedWave5FTests
 
 def corpus : Sts2Tests.Corpus.CorpusSpec := Sts2Tests.Corpus.runCorpus
 

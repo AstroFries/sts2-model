@@ -124,6 +124,7 @@ import Sts2Model.Content.Events.Overgrowth
 import Sts2Model.Content.Events.Underdocks
 import Sts2Model.Content.Events.Hive
 import Sts2Model.Content.Events.Glory
+import Sts2Model.Content.Events.SharedA
 
 namespace Sts2Model
 
