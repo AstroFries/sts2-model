@@ -18,6 +18,19 @@ private def starterStd (id : String) : String × RunRelicBehavior :=
 private def combatRunStd (id : String) (rarity : RelicRarity) : String × RunRelicBehavior :=
   (id, { rarity := some rarity, modeledInStandardRoom := true, modeledInStandardReward := true })
 
+private def generatedCurses :=
+  ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
+
+/-- Neow.cs:51–110, in source order before UnstableShuffle. Exclude the granting
+    relic and multiplayer-only Massive Scroll, not the unchosen display slots. -/
+private def soloBonePool :=
+  ["CURSED_PEARL", "DOWSING_ROD", "HEFTY_TABLET", "LARGE_CAPSULE", "LEAFY_POULTICE",
+   "NEOWS_SACRIFICE", "PRECARIOUS_SHEARS", "SILKEN_TRESS", "SILVER_CRUCIBLE",
+   "ARCANE_SCROLL", "BOOMING_CONCH", "FISHING_ROD", "GOLDEN_PEARL", "KALEIDOSCOPE",
+   "LEAD_PAPERWEIGHT", "LOST_COFFER", "NEOWS_TORMENT", "NEW_LEAF", "PHIAL_HOLSTER",
+   "PRECISE_SCISSORS", "SCROLL_BOXES", "WINGED_BOOTS", "LAVA_ROCK", "NEOWS_TALISMAN",
+   "NUTRITIOUS_OYSTER", "POMANDER", "SMALL_CAPSULE", "STONE_HUMIDIFIER"]
+
 /-- Resolved event rewards and ancient choices. Counters are initialized once, on pickup. -/
 def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   let event (id : String) (counter : Int) : String × RunRelicBehavior :=
@@ -169,9 +182,7 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , combatRunStd "JEWELED_MASK" .ancient
   , event "TEA_OF_DISCOURTESY" 1
   , combatRunStd "CHOICES_PARADOX" .ancient
-  , pickup "DISTINGUISHED_CAPE" .ancient (.sampleThenGrant
-      ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
-      2 "APPARITION" 3)
+  , pickup "DISTINGUISHED_CAPE" .ancient (.sampleThenGrant generatedCurses 2 "APPARITION" 3)
   , pickup "DUSTY_TOME" .ancient (.upgradedClassCard
       [ ("IRONCLAD", "CORRUPTION"), ("SILENT", "WRAITH_FORM"), ("REGENT", "THE_SEALED_THRONE")
       , ("NECROBINDER", "FORBIDDEN_GRIMOIRE"), ("DEFECT", "BIASED_COGNITION"), ("FOOL", "LOST_LUTE") ])
@@ -184,6 +195,17 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
                         , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "SEA_GLASS" .ancient (.classCardGrid 5)
   , combatRunStd "TOASTY_MITTENS" .ancient
+  , pickup "DOWSING_ROD" .ancient (.grantDeckCards "DOWSING" 1)
+  , ("DRIFTWOOD", { rarity := some .ancient, rerollCardRewards := true
+                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "LARGE_CAPSULE" .ancient (.pullRelicsThenBasics 2
+      (["IRONCLAD", "SILENT", "REGENT", "NECROBINDER", "DEFECT", "FOOL"].map fun id =>
+        (id, "STRIKE_" ++ id, "DEFEND_" ++ id)))
+  , pickup "NEOWS_BONES" .ancient (.requiredRelicsThenCurse soloBonePool 2 generatedCurses)
+  , ("PAELS_TOOTH", { rarity := some .ancient, initialCounter := 0, pickup := .storeDeckCards 5
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("TOY_BOX", { rarity := some .ancient, initialCounter := 0, pickup := .waxRelics 5 3
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=

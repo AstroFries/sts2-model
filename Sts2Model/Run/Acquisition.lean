@@ -46,6 +46,8 @@ structure RunNavigationState where
   potionOdds   : PotionRewardOdds := {}
   playerRngs   : List (PlayerId × PlayerRunRngs) := []
   relicCardHistory : List RunHistoryEntryEx := []
+  /-- `PlayerCmd.CompleteQuest`: act, total floor, owner, quest card. -/
+  completedQuests : List (Nat × Nat × PlayerId × ModelId) := []
   deriving Repr, DecidableEq
 
 def RunNavigationState.rngsFor (nav : RunNavigationState) (pid : PlayerId) : PlayerRunRngs :=
@@ -170,15 +172,24 @@ def advanceActWithDread (nav : RunNavigationState) (newMap : ActMap)
    , visited := [newMap.startPoint]
    , unknownOdds := nav.unknownOdds.resetToBase }, nextId')
 
-/-- `Hook.ModifyUnknownMapPointRoomTypes` (`JuzuBracelet`). -/
+/-- `Hook.ModifyUnknownMapPointRoomTypes`: relics and permanent deck listeners.
+    The roll precedes `BeforeRoomEntered` (`Dowsing.cs:69–83`). -/
 def effectiveUnknownRoomBlacklist (runRelics : RunRelicRegistry) (players : List Player)
     (base : List RoomType := []) : List RoomType :=
   players.foldl (fun acc p =>
     if !p.isActiveForHooks then acc
-    else p.relics.foldl (fun inner r =>
-      if r.isMelted then inner else inner ++ (runRelics r.modelId).unknownRoomBlacklist) acc) base
+    else
+      let blocked := p.relics.foldl (fun inner r =>
+        if r.isMelted then inner else inner ++ (runRelics r.modelId).unknownRoomBlacklist) acc
+      p.deck.foldl (fun inner c =>
+        match c.unknownPointQuest with
+        | some q =>
+            if c.internalData.getNatD InternalKey.questRoomsEntered + 1 >= q.visits then
+              inner ++ q.finalBlacklist
+            else inner
+        | none => inner) blocked) base
 
-/-- Roll next unknown map point room type respecting active `ModifyUnknownMapPointRoomTypes` relics. -/
+/-- Roll next unknown map point room type respecting active `ModifyUnknownMapPointRoomTypes` hooks. -/
 def rollUnknownMapPointWithRelics (runRelics : RunRelicRegistry) (players : List Player)
     (odds : UnknownMapPointOdds) (base : List RoomType) (sample : Dec) :
     RoomType × UnknownMapPointOdds :=
@@ -484,16 +495,86 @@ private def upgradeRandomDeck (lookup : CardUpgradeLookup) (cardType : Option Ca
   let (ids, next) := stableUpgradeTargets eligible count parent
   return (← upgradeDeckInstances lookup deck ids, some next)
 
+/-- `List.Remove` removes the *first* equal save, not necessarily the sampled instance.
+    `SerializableCard.cs:73–88` and `SerializableEnchantment.cs:40–55` ignore saved props. -/
+def removeStoredCard (relic : RelicInstance) (chosen : CardInstance) : RelicInstance :=
+  let enchant := fun (c : CardInstance) => c.enchantment.map (fun e => (e.modelId, e.amount))
+  let remaining := relic.storedCards.eraseP fun c =>
+    c.modelId == chosen.modelId && c.upgradeLevel == chosen.upgradeLevel && enchant c == enchant chosen
+  { relic with storedCards := remaining, counter := Int.ofNat remaining.length }
+
+/-- Restore from the permanent snapshot, not a combat clone (`CardModel.cs:2429–2470`).
+    Reapply the enchantment before upgrades. Persistent growth lives in the deck's
+    base damage/block and private data; transient costs and combat flags do not survive. -/
+private def restoreStoredCard (lookup : CardUpgradeLookup) (factory : CardFactory)
+    (pid : PlayerId) (id : CardInstanceId) (saved : CardInstance) : Except String CardInstance := do
+  let some base := factory saved.modelId.entry pid id | throw s!"unknown stored card: {saved.modelId.entry}"
+  let mut card := { base with internalData := saved.internalData }
+  if let some ench := saved.enchantment then
+    let some kind := DeckEnchantment.fromModelId ench.modelId
+      | throw s!"unsupported stored enchantment: {ench.modelId.entry}"
+    card ← kind.applyToCard ench.amount card false
+  for _ in [:saved.upgradeLevel] do
+    card ← Command.upgradeCardWith lookup card
+  return { card with baseDamage := saved.baseDamage, baseBlock := saved.baseBlock }
+
+/-- One living owner's combat-end callback. Sample even the last card, then upgrade
+    and dispatch the ordinary deck addition before updating the live relic. -/
+def returnStoredDeckCard (reg : RunRelicRegistry) (lookup : CardUpgradeLookup) (factory : CardFactory)
+    (s : DeckAcquisition) (index : Nat) (rewards : Option Rng) :
+    Except String (DeckAcquisition × Option Rng) := do
+  let some relic := s.owner.relics[index]? | throw "missing card storage relic"
+  if relic.storedCards.isEmpty then return (s, rewards)
+  let some stream := rewards | throw "missing player Rewards RNG"
+  let (some saved, next) := stream.nextItem relic.storedCards | throw "missing sampled card"
+  let ready := { s with nextId := freshDeckId s.owner.deck s.nextId }
+  let card ← restoreStoredCard lookup factory s.owner.playerId ready.nextId saved
+  let result ← ready.add reg lookup (← Command.upgradeCardWith lookup card)
+  let relics := result.owner.relics.modify index (removeStoredCard · saved)
+  return ({ result with owner.relics := relics }, some next)
+
+/-- Player.MeltRelicInternal keeps the relic in its slot; only the oldest live
+    wax instance stops listening, even if several have the same model ID. -/
+def meltFirstWax : List RelicInstance → List RelicInstance
+  | [] => []
+  | r :: rs =>
+      if r.isWax && !r.isMelted then { r with isMelted := true } :: rs
+      else r :: meltFirstWax rs
+
+/-- ToyBox.cs:99–116 counts even fights on which no wax relic remains. -/
+def advanceWax (owner : Player) (index count interval : Nat) (relic : RelicInstance) : Player :=
+  let prior := relic.internalData.getNatD InternalKey.waxCombats
+  if prior ≥ count * interval then owner
+  else
+    let seen := prior + 1
+    let item := { relic with counter := Int.ofNat (seen % interval)
+                             internalData := relic.internalData.setNatNonZero InternalKey.waxCombats seen }
+    let relics := owner.relics.set index item
+    { owner with relics := if seen % interval == 0 then meltFirstWax relics else relics }
+
 /-- Permanent upgrades and in-place replacements after victory, before rolling rewards
     (`WarHammer.cs:19–33`, `SwordOfStone.cs:40–51`, `RelicCmd.cs:74–82`).
     Use the player's live stream, including any changes during the battle. -/
 def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLookup)
-    (room : RoomType) (p : Player) : Except String Player := do
-  if !p.isActiveForHooks then return p
-  let mut owner := p
-  for r in p.relics, i in [:p.relics.length] do
+    (factory : CardFactory) (room : RoomType) (initial : DeckAcquisition) (rewards : Option Rng) :
+    Except String (DeckAcquisition × Option Rng) := do
+  if !initial.owner.isActiveForHooks then return (initial, rewards)
+  let mut acc := initial
+  let mut stream := rewards
+  for i in [:initial.owner.relics.length] do
+    let mut owner := acc.owner
+    let some r := owner.relics[i]? | throw "lost victory listener"
     if r.isMelted then continue
     let behavior := runRelics r.modelId
+    match behavior.pickup with
+    | .waxRelics count interval => owner := advanceWax owner i count interval r
+    | .storeDeckCards _ =>
+        if acc.hp > 0 then
+          let (result, next) ← returnStoredDeckCard runRelics lookup factory acc i stream
+          acc := result
+          stream := next
+          owner := result.owner
+    | _ => pure ()
     if let some (target, threshold, replacement) := behavior.replaceOnVictory then
       if room == target then
         let counter := r.counter + 1
@@ -519,7 +600,8 @@ def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLooku
             | none => pure owner.deck
             | some card => upgradeDeckInstances lookup owner.deck [card.instanceId]
           owner := { owner with deck, nonCombatGenerationRng := some next }
-  return owner
+    acc := { acc with owner }
+  return (acc, stream)
 
 /-- Use the same damage and death-prevention hooks as combat, but without combat
     piles or an active turn (`CreatureCmd.cs:285`, `FragrantMushroom.cs:31`). -/
@@ -704,6 +786,21 @@ private def stockPotions (reg : RunRelicRegistry) (p : Player) (source : Option 
       owner := filled
   return (owner, next)
 
+/-- The removal screen filters before auto-selection. Stable ordinal sorting retains
+    the submitted order among copies of the same model (`CardSelectCmd.cs:573–611`). -/
+private def storeDeckCards (lookup : CardUpgradeLookup) (owner : Player) (hp count : Nat)
+    (selected : Option (List CardInstanceId)) : Except String (List CardInstance × List CardInstance) := do
+  let candidates ← if hp == 0 then pure [] else owner.deck.filterM fun card => do
+    if !card.isRemovable then return false
+    let some (limit, _) := lookup card.modelId.entry | throw s!"unknown deck card: {card.modelId.entry}"
+    return card.upgradeLevel < limit
+  let ids ← selectDeckInstances (candidates.map (·.instanceId)) count selected
+  let cards ← ids.mapM fun id => do
+    let some card := candidates.find? (·.instanceId == id) | throw "missing stored deck card"
+    return card
+  return (owner.deck.filter (fun c => !ids.contains c.instanceId),
+          cards.mergeSort (fun a b => decide (a.modelId.entry ≤ b.modelId.entry)))
+
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
 def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
@@ -712,18 +809,24 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     (behaviors : Option (CombatState → BehaviorRegistry) := none)
     (cardFactory : CardFactory := fun _ _ _ => none) (potionSource : Option RunPotionSource := none)
     (transformPool : Player → CardInstance → Except String (List String) :=
-      fun _ _ => .error "missing transformation pool") (deferOffers : Bool := false) :
+      fun _ _ => .error "missing transformation pool") (deferOffers : Bool := false) (isWax : Bool := false) :
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   match beh.pickup with
   | .generatedDeck _ | .cardBundles .. | .offerRewards _ | .grantCardAndOfferRewards ..
   | .classCardGrid .. | .mixedClassRewards | .upgradedClassCard .. | .sampleThenGrant ..
-  | .tryPotionAndGrant .. =>
+  | .tryPotionAndGrant .. | .pullRelicsThenBasics .. | .waxRelics .. | .requiredRelicsThenCurse .. =>
     unless deferOffers do throw "relic offer requires Expedition"
   | _ => pure ()
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
   let some owner := nav.runState.players.find? (·.playerId == pid) | throw s!"unknown relic recipient: {pid}"
-  let relic : RelicInstance := { modelId := mid, rarity, counter := beh.initialCounter }
+  let relic : RelicInstance := { modelId := mid, rarity, counter := beh.initialCounter, isWax }
+  let (owner, relic, nextCardId) ← match beh.pickup with
+    | .storeDeckCards count => do
+        let (deck, storedCards) ← storeDeckCards upgradeSpec owner currentHp count selected
+        pure ({ owner with deck }, { relic with storedCards, counter := Int.ofNat storedCards.length },
+              freshDeckId owner.deck nextCardId)
+    | _ => pure (owner, relic, nextCardId)
   let owner := { owner with relics := owner.relics ++ [relic] }
   let nav := if beh.stackable then nav else { nav with grabBag := nav.grabBag.removeRelic mid }
   let rngs := nav.rngsFor pid
@@ -749,7 +852,8 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         pure (← upgradeDeckInstances upgradeSpec owner.deck ids, rngs.nonCombatGeneration)
     | .removeDeckCards count _ => do
         pure (← removeSelectedCards owner.deck count selected, rngs.nonCombatGeneration)
-    | .duplicateDeckCard | .grantDeckCards .. | .grantCardAndOfferRewards .. | .transformDeck .. =>
+    | .duplicateDeckCard | .grantDeckCards .. | .grantCardAndOfferRewards .. | .transformDeck ..
+    | .storeDeckCards _ =>
         pure (owner.deck, rngs.nonCombatGeneration)
     | _ => do
         unless selected.isNone do throw "unexpected deck enchantment selection"
@@ -912,5 +1016,42 @@ def modifyRunCards (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLook
       let relics := consumed.reverse.foldl (fun rs (index, counter) =>
         rs.modify index fun r => { r with counter }) result.relics
       return { result with relics }
+
+def hasUnknownPointQuest (players : List Player) : Bool :=
+  players.any fun p => p.isActiveForHooks && p.deck.any (·.unknownPointQuest.isSome)
+
+/-- `Dowsing.cs:50–67`, `PlayerCmd.cs:298–301`, `CardCmd.cs:342–345,378–459`.
+    Called on top-level unknown points before advancing the floor. Iterate the original deck:
+    replacements and any clones produced by pile-change hooks are not new listeners. -/
+def beforeUnknownMapPointEntered (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (factory : CardFactory) (nav : RunNavigationState) (currentHp maxHp nextId : Nat) :
+    Except String (DeckAcquisition × List RunHistoryEntryEx × List (Nat × Nat × PlayerId × ModelId)) := do
+  let [p] := nav.runState.players | throw "quest progression requires one persistent player"
+  let act := nav.runState.currentActIndex
+  let floor := nav.runState.totalFloors + 1
+  let mut history := nav.relicCardHistory
+  let mut completed := nav.completedQuests
+  let mut acc : DeckAcquisition := ⟨p, nav.runState.gold, currentHp, maxHp, nextId⟩
+  if !p.isActiveForHooks then return (acc, history, completed)
+  let mut removed := 0
+  for src in p.deck, index in [:p.deck.length] do
+    let some q := src.unknownPointQuest | continue
+    let visits := src.internalData.getNatD InternalKey.questRoomsEntered + 1
+    -- Replacements append, so only original cards removed earlier shift this index.
+    let i := index - removed
+    if visits < q.visits then
+      let updated := { src with internalData := src.internalData.setNatNonZero InternalKey.questRoomsEntered visits }
+      acc := { acc with owner.deck := acc.owner.deck.set i updated }
+    else
+      unless src.isRemovable && src.ownerId == p.playerId do throw "invalid quest transformation target"
+      let id := freshDeckId acc.owner.deck acc.nextId
+      let some card := factory q.reward p.playerId id | throw s!"unknown transformation card: {q.reward}"
+      unless card.ownerId == p.playerId do throw "quest replacement has a different owner"
+      acc := { acc with owner.deck := acc.owner.deck.eraseIdx i, nextId := id }
+      removed := removed + 1
+      acc ← acc.add reg lookup card
+      completed := completed ++ [(act, floor, p.playerId, src.modelId)]
+      history := history ++ [.cardTransformation act floor p.playerId src.modelId card.modelId]
+  return (acc, history, completed)
 
 end Sts2Model.Run

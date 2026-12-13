@@ -246,6 +246,7 @@ def decodeCard (w : WireCard) : Except String CardInstance := do
 def decodeRelic (w : WireRelic) : Except String RelicInstance := do
   let rar ← decodeRelicRarity w.rarity
   let d := InternalData.empty
+    |> (·.setNatNonZero InternalKey.waxCombats w.waxCombats)
     |> (·.setNatNonZero InternalKey.jossPaperEtherealCount
           (if w.modelEntry == "JOSS_PAPER" then w.jossPaperEtherealCount else 0))
     |> (·.setNatNonZero InternalKey.pocketwatchPlayedLastTurn
@@ -257,6 +258,8 @@ def decodeRelic (w : WireRelic) : Except String RelicInstance := do
   .ok { modelId := ModelId.mkRelic w.modelEntry
       , rarity := rar
       , isMelted := w.isMelted
+      , isWax := w.isWax
+      , storedCards := ← w.storedCards.mapM decodeCard
       , counter := w.counter
       , internalData := d }
 

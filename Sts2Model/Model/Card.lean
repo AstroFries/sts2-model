@@ -78,6 +78,14 @@ structure AfflictionInstance where
   preventsPlay : Bool := false
   deriving Repr, DecidableEq, Inhabited
 
+/-- Permanent-deck quest discharged on the specified visit to an unknown map point.
+    Room exclusions apply to the roll immediately before completion. -/
+structure UnknownPointQuest where
+  visits : Nat
+  reward : String
+  finalBlacklist : List RoomType
+  deriving Repr, DecidableEq
+
 /-- Mutable card instance in deck or combat piles.
     Ref: `Core.Models/CardModel.cs`. -/
 structure CardInstance where
@@ -108,6 +116,7 @@ structure CardInstance where
   isCanonical      : Bool := false
   enchantment      : Option EnchantmentInstance := none
   affliction       : Option AfflictionInstance := none
+  unknownPointQuest : Option UnknownPointQuest := none
   internalData     : InternalData := {}
   deriving Repr, DecidableEq, Inhabited
 

@@ -15,7 +15,7 @@ open Sts2Model.Catalog Sts2Model.Content
 
 def catalogTests : List (String × Bool) :=
   [ ("catalog_cards_717", allCardDefs.length == 717)
-  , ("modeled_card_onplay_713", (allCardDefs.filter (·.onPlay.isSome)).length == 713)
+  , ("modeled_card_onplay_714", (allCardDefs.filter (·.onPlay.isSome)).length == 714)
   , ("catalog_relics_316", allRelics.length == 316)
   , ("catalog_powers_304", allPowers.length == 304)
   , ("content_potions_68", allPotionDefs.length == 68)

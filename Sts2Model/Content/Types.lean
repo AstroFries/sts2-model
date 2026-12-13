@@ -32,6 +32,7 @@ structure CardDef where
   maxUpgradeLevel     : Nat := 1
   upgradeOps          : Option (List UpgradeInstruction) := some []
   inheritsEmptyOnPlay : Bool := false
+  unknownPointQuest   : Option UnknownPointQuest := none
   onPlay              : Option (Bool → CardPlaySpec) := none
   hooks               : Option (CombatState → HookBehavior) := none
 
@@ -50,7 +51,8 @@ def CardDef.instantiate (d : CardDef) (owner : PlayerId) (id : CardInstanceId) :
   , hasStarCostX := d.hasStarCostX
   , baseDamage := d.baseDamage
   , baseBlock := d.baseBlock
-  , gainsBlock := d.gainsBlock }
+  , gainsBlock := d.gainsBlock
+  , unknownPointQuest := d.unknownPointQuest }
 
 /-- Unified potion definition combining model ID and executable `PotionProgram`. -/
 structure PotionDef where

@@ -45,7 +45,7 @@ def paelAncient : AncientSpec :=
     actIndex := 1
     validOffers := validPaelOffers
     supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN", "PAELS_TEARS", "PAELS_GROWTH",
-      "PAELS_FLESH", "PAELS_WING"].map ModelId.mkRelic }
+      "PAELS_FLESH", "PAELS_WING", "PAELS_TOOTH"].map ModelId.mkRelic }
 
 def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
@@ -102,7 +102,8 @@ def neowAncient : AncientSpec :=
       "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL",
       "LAVA_ROCK", "LOST_COFFER", "PHIAL_HOLSTER", "SMALL_CAPSULE", "ARCANE_SCROLL",
       "HEFTY_TABLET", "LEAD_PAPERWEIGHT", "NEW_LEAF", "LEAFY_POULTICE",
-      "FISHING_ROD", "SCROLL_BOXES", "WINGED_BOOTS", "KALEIDOSCOPE", "NEOWS_SACRIFICE"].map ModelId.mkRelic }
+      "FISHING_ROD", "SCROLL_BOXES", "WINGED_BOOTS", "KALEIDOSCOPE", "NEOWS_SACRIFICE",
+      "LARGE_CAPSULE", "NEOWS_BONES", "DOWSING_ROD"].map ModelId.mkRelic }
 
 /-- Shared across acts 2 and 3. Dusty Tome, when rolled, replaces the last slot. -/
 def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool :=
@@ -141,7 +142,8 @@ def validOrobasOffers (p : Player) (offers : List ModelId) : Bool :=
 def orobasAncient : AncientSpec :=
   { id := "OROBAS", actIndex := 1, validOffers := validOrobasOffers
     supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE", "ALCHEMICAL_COFFER", "GLASS_EYE",
-      "ARCHAIC_TOOTH", "ELECTRIC_SHRYMP", "TOUCH_OF_OROBAS", "PRISMATIC_GEM", "SEA_GLASS"].map ModelId.mkRelic }
+      "ARCHAIC_TOOTH", "ELECTRIC_SHRYMP", "TOUCH_OF_OROBAS", "PRISMATIC_GEM", "SEA_GLASS",
+      "DRIFTWOOD"].map ModelId.mkRelic }
 
 def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
   match offers with
@@ -155,7 +157,7 @@ def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
 def tezcataraAncient : AncientSpec :=
   { id := "TEZCATARA", actIndex := 1, validOffers := validTezcataraOffers
     supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK", "SEAL_OF_GOLD",
-      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE", "TOASTY_MITTENS"].map ModelId.mkRelic }
+      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE", "TOASTY_MITTENS", "TOY_BOX"].map ModelId.mkRelic }
 
 def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
   let allowed := fun mid =>

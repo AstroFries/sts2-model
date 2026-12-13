@@ -9,6 +9,7 @@
 -/
 import Sts2Model.Command.CardCmd
 import Sts2Model.Content.Registry
+import Sts2Model.Run.Acquisition
 
 namespace Sts2Proofs
 
@@ -473,5 +474,19 @@ theorem trickShot_preserves_nonDiscard (cs : CombatState) (play : CardPlay)
     ((cs.findPlayer play.playerId).bind (·.combatState)).any (·.arrows.any ArrowSlot.isAvailable)
     then (cs, { play with resultPile := .hand }) else (cs, play)) = (cs, play)
   simp [h]
+
+/-- Even when distinct saved properties compare equal, a return consumes exactly
+    one snapshot and synchronizes the relic display with the remaining count. -/
+theorem removeStoredCard_consumes_one (relic : RelicInstance) (chosen : CardInstance)
+    (present : chosen ∈ relic.storedCards) :
+    let next := Sts2Model.Run.removeStoredCard relic chosen
+    next.storedCards.length + 1 = relic.storedCards.length ∧
+      next.counter = Int.ofNat next.storedCards.length := by
+  refine ⟨?_, rfl⟩
+  simp only [Sts2Model.Run.removeStoredCard]
+  rw [List.length_eraseP_of_mem present]
+  · have := List.length_pos_of_mem present
+    omega
+  · simp
 
 end Sts2Proofs

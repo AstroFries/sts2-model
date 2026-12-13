@@ -51,6 +51,8 @@ structure EffectEnv where
   transformationPool : Player → CardInstance → Except String (List String) :=
     fun _ _ => .error "missing transformation pool"
   unlockedClasses : Player → List ModelId := fun _ => []
+  eligibleStartingRelic : Player → ModelId → Except String Bool :=
+    fun _ _ => .error "missing starting relic eligibility"
   classRewardCards : Player → ModelId → Except String (List (String × CardRarity)) :=
     fun _ _ => .error "missing class reward pool"
   behaviorReg      : CombatState → BehaviorRegistry := fun _ _ => HookBehavior.neutral

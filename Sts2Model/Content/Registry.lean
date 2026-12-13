@@ -200,7 +200,7 @@ theorem eventAncientPickups_modeled :
       behavior.upgradeDeckEveryNCombats.isSome || behavior.addsRestSiteOption.isSome ||
       !behavior.roomEntered.isEmpty || behavior.freeTravelMaxUses.isSome ||
       !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
-      behavior.sacrificeCardsForRelicEvery.isSome ||
+      behavior.sacrificeCardsForRelicEvery.isSome || behavior.rerollCardRewards ||
       behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
       (relicEntries.map Prod.fst).contains id) = true := by
   decide
@@ -315,6 +315,16 @@ def vanillaEffectEnv : EffectEnv :=
   , combatCardPool := vanillaCombatCardPool lookupCardDef
   , transformationPool := vanillaTransformationPool lookupCardDef
   , unlockedClasses := unlockedClassIds
+  , eligibleStartingRelic := fun p mid => do
+      match mid.entry with
+      | "KALEIDOSCOPE" => return allCharacterPoolsUnlocked p
+      | "SCROLL_BOXES" =>
+          let pool ← vanillaClassRewardCards lookupCardDef p p.characterId
+          return pool.countP (·.2 == .common) ≥ 4 && pool.countP (·.2 == .uncommon) ≥ 2
+      | _ =>
+          unless (vanillaRunRelicRegistry mid).rarity == some .ancient do
+            throw s!"unknown starting relic: {mid.entry}"
+          return true
   , classRewardCards := vanillaClassRewardCards lookupCardDef
   , combatPotionPool := vanillaCombatPotionPool
   , outOfCombatPotionPool := vanillaOutOfCombatPotionPool

@@ -24,6 +24,8 @@ structure RelicInstance where
   isMelted     : Bool := false
   counter      : Int := -1
   internalData : InternalData := {}
+  isWax        : Bool := false
+  storedCards  : List CardInstance := []
   deriving Repr, DecidableEq, Inhabited
 
 /-- Mutable potion instance in a player's potion slot. Ref: `Core.Models/PotionModel.cs`. -/

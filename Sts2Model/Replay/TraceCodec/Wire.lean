@@ -507,6 +507,9 @@ structure WireRelic where
   modelEntry : String
   rarity     : String := "common"
   isMelted   : Bool := false
+  isWax      : Bool := false
+  waxCombats : Nat := 0
+  storedCards : List WireCard := []
   counter    : Int := -1
   jossPaperEtherealCount : Nat := 0
   pocketwatchPlayedLastTurn : Nat := 0
@@ -518,6 +521,9 @@ instance : ToJson WireRelic where
   toJson r := Json.mkObj (
     [("modelEntry", toJson r.modelEntry), ("rarity", toJson r.rarity)] ++
     (if r.isMelted then [("isMelted", toJson true)] else []) ++
+    (if r.isWax then [("isWax", toJson true)] else []) ++
+    (if r.waxCombats != 0 then [("waxCombats", toJson r.waxCombats)] else []) ++
+    (if r.storedCards.isEmpty then [] else [("storedCards", toJson r.storedCards)]) ++
     (if r.counter != -1 then [("counter", toJson r.counter)] else []) ++
     (if r.jossPaperEtherealCount != 0 then [("jossPaperEtherealCount", toJson r.jossPaperEtherealCount)] else []) ++
     (if r.pocketwatchPlayedLastTurn != 0 then [("pocketwatchPlayedLastTurn", toJson r.pocketwatchPlayedLastTurn)] else []) ++
@@ -529,13 +535,16 @@ instance : FromJson WireRelic where
     let ent ← getFieldReq j "modelEntry"
     let rar ← getFieldD j "rarity" "common"
     let melted ← getFieldD j "isMelted" false
+    let isWax ← getFieldD j "isWax" false
+    let waxCombats ← getFieldD j "waxCombats" 0
+    let storedCards ← getFieldD j "storedCards" []
     let counter ← getFieldD j "counter" (-1 : Int)
     let jossPaperEtherealCount ← getFieldD j "jossPaperEtherealCount" 0
     let pocketwatchPlayedLastTurn ← getFieldD j "pocketwatchPlayedLastTurn" 0
     let treasureRoomsEntered ← getFieldD j "treasureRoomsEntered" 0
     let attackToDoubleCardId ← getFieldOpt j "attackToDoubleCardId"
     .ok { modelEntry := ent, rarity := rar, isMelted := melted, counter, jossPaperEtherealCount, pocketwatchPlayedLastTurn,
-          attackToDoubleCardId, treasureRoomsEntered }
+          attackToDoubleCardId, treasureRoomsEntered, isWax, waxCombats, storedCards }
 
 structure WirePotion where
   modelEntry : Option String := none
