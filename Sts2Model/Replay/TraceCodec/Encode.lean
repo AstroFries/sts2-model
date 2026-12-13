@@ -143,6 +143,8 @@ def encodeCard (c : CardInstance) : WireCard :=
       else none
   , baseDamage := c.baseDamage.truncate
   , baseBlock := c.baseBlock.truncate
+  , unknownPointQuest := c.unknownPointQuest.map fun q =>
+      ⟨q.visits, q.reward, q.finalBlacklist.map encodeRoomType, c.internalData.getNatD InternalKey.questRoomsEntered⟩
   , florescenceExhausted := c.internalData.getNat? InternalKey.florescenceExhausted
   , gainsBlock := c.gainsBlock
   , singleTurnSly := c.singleTurnSly
@@ -153,6 +155,9 @@ def encodeRelic (r : RelicInstance) : WireRelic :=
   { modelEntry := r.modelId.entry
   , rarity := encodeRelicRarity r.rarity
   , isMelted := r.isMelted
+  , isWax := r.isWax
+  , waxCombats := r.internalData.getNatD InternalKey.waxCombats
+  , storedCards := r.storedCards.map encodeCard
   , counter := r.counter
   , attackToDoubleCardId := r.internalData.getNat? InternalKey.attackToDoubleCardId
   , treasureRoomsEntered := r.internalData.getNatD InternalKey.treasureRoomsEntered 0

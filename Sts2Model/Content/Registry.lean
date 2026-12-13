@@ -188,6 +188,7 @@ theorem allCharacterClassRelics_modeled :
     allCharacterPoolData.all (fun d => d.relicPoolRows.all (fun r => (relicEntries.map Prod.fst).contains r.1)) = true := by
   decide
 
+set_option maxRecDepth 4096 in
 theorem allSharedRelics_modeled :
     sharedRelicPoolRows.all (fun r =>
       (runRelicEntries.map Prod.fst).contains r.1 || (relicEntries.map Prod.fst).contains r.1) = true := by
@@ -200,7 +201,7 @@ theorem eventAncientPickups_modeled :
       behavior.upgradeDeckEveryNCombats.isSome || behavior.addsRestSiteOption.isSome ||
       !behavior.roomEntered.isEmpty || behavior.freeTravelMaxUses.isSome ||
       !behavior.onDeckCardAdded.isEmpty || behavior.fillPotionsBeforeCombat || behavior.combatRelicBonus.isSome ||
-      behavior.sacrificeCardsForRelicEvery.isSome ||
+      behavior.sacrificeCardsForRelicEvery.isSome || behavior.rerollCardRewards ||
       behavior.replaceOnVictory.isSome || !behavior.restSiteHealRewards.isEmpty ||
       (relicEntries.map Prod.fst).contains id) = true := by
   decide
@@ -315,6 +316,16 @@ def vanillaEffectEnv : EffectEnv :=
   , combatCardPool := vanillaCombatCardPool lookupCardDef
   , transformationPool := vanillaTransformationPool lookupCardDef
   , unlockedClasses := unlockedClassIds
+  , eligibleStartingRelic := fun p mid => do
+      match mid.entry with
+      | "KALEIDOSCOPE" => return allCharacterPoolsUnlocked p
+      | "SCROLL_BOXES" =>
+          let pool ← vanillaClassRewardCards lookupCardDef p p.characterId
+          return pool.countP (·.2 == .common) ≥ 4 && pool.countP (·.2 == .uncommon) ≥ 2
+      | _ =>
+          unless (vanillaRunRelicRegistry mid).rarity == some .ancient do
+            throw s!"unknown starting relic: {mid.entry}"
+          return true
   , classRewardCards := vanillaClassRewardCards lookupCardDef
   , combatPotionPool := vanillaCombatPotionPool
   , outOfCombatPotionPool := vanillaOutOfCombatPotionPool
@@ -348,6 +359,15 @@ theorem victoryReplacements_modeled :
       | some (_, n, mid) => n > 0 && eventAncientRunEntries.any (fun (id, next) =>
           mid == ModelId.mkRelic id && next.rarity.isSome && next.pickup == .none)
       | none => true) = true := by
+  decide
+
+set_option maxRecDepth 4096 in
+/-- Both the personal and shared reward bags must be claimable, including wax
+    drops and the direct pickups in Large Capsule. Shops use a different pool. -/
+theorem allRewardRelics_obtainable :
+    (sharedRelicPoolRows ++ allCharacterPoolData.flatMap (·.relicPoolRows)).all (fun row =>
+      ![RelicRarity.common, .uncommon, .rare].contains row.2.1 || (runRelicEntries.lookup row.1).any (fun b =>
+        b.rarity == some row.2.1 && b.modeledInStandardReward && b.modeledInStandardRoom)) = true := by
   decide
 
 end Sts2Model.Content

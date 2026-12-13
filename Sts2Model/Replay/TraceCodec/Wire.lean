@@ -404,6 +404,13 @@ def isModeledWireEnchantment (entry : String) : Bool :=
     || entry == "CORRUPTED" || entry == "MOMENTUM" || entry == "VIGOROUS"
     || entry == "SWIFT" || entry == "SOWN" || entry == "GOOPY"
 
+structure WireUnknownPointQuest where
+  visits : Nat
+  reward : String
+  finalBlacklist : List String
+  roomsEntered : Nat
+  deriving Repr, DecidableEq, Inhabited, FromJson, ToJson
+
 structure WireCard where
   instanceId   : Nat
   modelEntry   : String
@@ -426,6 +433,7 @@ structure WireCard where
   enchantment : Option WireEnchantment := none
   baseDamage   : Int := 0
   baseBlock    : Int := 0
+  unknownPointQuest : Option WireUnknownPointQuest := none
   florescenceExhausted : Option Nat := none
   gainsBlock   : Bool := false
   singleTurnSly : Bool := false
@@ -448,6 +456,7 @@ instance : ToJson WireCard where
     , ("baseDamage", toJson c.baseDamage)
     , ("baseBlock", toJson c.baseBlock)
     , ("gainsBlock", toJson c.gainsBlock) ] ++
+    (c.unknownPointQuest.toList.map fun quest => ("unknownPointQuest", toJson quest)) ++
     (c.florescenceExhausted.toList.map fun count => ("florescenceExhausted", toJson count)) ++
     (if c.deckVersionKnown || c.deckVersionId.isSome then [("deckVersionId", toJson c.deckVersionId)] else []) ++
     (c.canonicalCost.toList.map fun cost => ("canonicalCost", toJson cost)) ++
@@ -482,6 +491,7 @@ instance : FromJson WireCard where
     let upg ← getFieldD j "upgradeLevel" 0
     let bd ← getFieldD j "baseDamage" 0
     let bb ← getFieldD j "baseBlock" 0
+    let unknownPointQuest ← getFieldOpt j "unknownPointQuest"
     let florescenceExhausted ← getFieldOpt j "florescenceExhausted"
     let gb ← getFieldD j "gainsBlock" false
     let singleTurnSly ← getFieldD j "singleTurnSly" false
@@ -501,12 +511,15 @@ instance : FromJson WireCard where
         , canonicalCost := canonical, energyCostModifiers := energyModifiers, temporaryStarCosts := starModifiers
         , starCost := sc, starCostX := sx, upgradeLevel := upg, baseDamage := bd, baseBlock := bb, gainsBlock := gb
         , baseReplayCount, extraReplayThisTurn, enchantment
-        , florescenceExhausted, singleTurnSly, keywords := kw, tags }
+        , unknownPointQuest, florescenceExhausted, singleTurnSly, keywords := kw, tags }
 
 structure WireRelic where
   modelEntry : String
   rarity     : String := "common"
   isMelted   : Bool := false
+  isWax      : Bool := false
+  waxCombats : Nat := 0
+  storedCards : List WireCard := []
   counter    : Int := -1
   jossPaperEtherealCount : Nat := 0
   pocketwatchPlayedLastTurn : Nat := 0
@@ -518,6 +531,9 @@ instance : ToJson WireRelic where
   toJson r := Json.mkObj (
     [("modelEntry", toJson r.modelEntry), ("rarity", toJson r.rarity)] ++
     (if r.isMelted then [("isMelted", toJson true)] else []) ++
+    (if r.isWax then [("isWax", toJson true)] else []) ++
+    (if r.waxCombats != 0 then [("waxCombats", toJson r.waxCombats)] else []) ++
+    (if r.storedCards.isEmpty then [] else [("storedCards", toJson r.storedCards)]) ++
     (if r.counter != -1 then [("counter", toJson r.counter)] else []) ++
     (if r.jossPaperEtherealCount != 0 then [("jossPaperEtherealCount", toJson r.jossPaperEtherealCount)] else []) ++
     (if r.pocketwatchPlayedLastTurn != 0 then [("pocketwatchPlayedLastTurn", toJson r.pocketwatchPlayedLastTurn)] else []) ++
@@ -529,13 +545,16 @@ instance : FromJson WireRelic where
     let ent ← getFieldReq j "modelEntry"
     let rar ← getFieldD j "rarity" "common"
     let melted ← getFieldD j "isMelted" false
+    let isWax ← getFieldD j "isWax" false
+    let waxCombats ← getFieldD j "waxCombats" 0
+    let storedCards ← getFieldD j "storedCards" []
     let counter ← getFieldD j "counter" (-1 : Int)
     let jossPaperEtherealCount ← getFieldD j "jossPaperEtherealCount" 0
     let pocketwatchPlayedLastTurn ← getFieldD j "pocketwatchPlayedLastTurn" 0
     let treasureRoomsEntered ← getFieldD j "treasureRoomsEntered" 0
     let attackToDoubleCardId ← getFieldOpt j "attackToDoubleCardId"
     .ok { modelEntry := ent, rarity := rar, isMelted := melted, counter, jossPaperEtherealCount, pocketwatchPlayedLastTurn,
-          attackToDoubleCardId, treasureRoomsEntered }
+          attackToDoubleCardId, treasureRoomsEntered, isWax, waxCombats, storedCards }
 
 structure WirePotion where
   modelEntry : Option String := none

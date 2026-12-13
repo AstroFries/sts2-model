@@ -773,3 +773,11 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `Darv.cs:157–165`、`DustyTome.cs:SetupForPlayer/AfterObtained`：展示时消耗一次 Rewards，排除跃迁牌，领取才升级入牌。`PaelsWing.cs:TryModifyCardRewardAlternatives/OnSacrifice` 与 `RelicFactory.cs:29–32,76–97`：每两次献祭直接抽取一件遗物，关联奖励同时关闭。
 - `DistinguishedCape.cs:30–58` 按 ID 排序无放回抽两张允许生成的诅咒，再给三张 Apparition。`NeowsSacrifice.cs:29–34`、`PotionCmd.cs:29–55`：药水失败不取消诅咒。`Guilty.cs:40–56` 继承 `CardModel.cs:1806–1809` 空出牌逻辑，仅永久实例在第五战后移除。见 `tickDeckCard_expires_iff`、`tickDeckCard_preserves_identity` 及 [8 项回归](../Sts2Tests/EventRelicWave4B7Tests.lean)。
 - `PaelsFlesh.cs:37–48` 从第三回合起加一最大能量。`ToastyMittens.cs:31–42`、`ChoicesParadox.cs:27–49`、`Hook.cs:933–956`、`CombatManager.cs:899–945`：每回合消耗手牌后加力量，首回合从五张不同的 Retain 牌中选一。`mandatoryExhaust_accepts_live` 核证强制选择仍须为有效候选，见 [5 项战斗回归](../Sts2Tests/EventRelicWave4B7CombatTests.lean)。
+
+### Wave 4B-8 重抽、蜡制遗物、未知房间任务和战后返牌
+
+- `Driftwood.cs:14–25` 允许各组 CardReward 独立重抽一次。`CardReward.cs:115–119,153–170,328–338` 先记录未选牌再按原始数量与来源生成。`RewardsSet.cs` 的标准掉落带 IsFromCombat，`PrayerWheel.cs:24`、`WhiteStar.cs:24` 和 `TheHunt.cs` 的追加奖励不带此标记。`CombatRoom.cs:260–270` 在重抽前触发计数。`LastingCandy.cs:100–158` 追加能力牌用 Other 的基础概率，不改遭遇偏移。
+- `LargeCapsule.cs:23–54` 从个人袋前端逐次抽取并立即获得两件遗物，再分别加入职业打击和防御。`RelicFactory.cs:29–32,53–57` 同步共享袋，空袋使用 Circlet。`RelicCmd.cs:35–56` 调用 AfterObtained。93 件已有战斗行为的掉落遗物继承空拾取和移除，现可直接获得。`allRewardRelics_obtainable` 核证共享及各职业池所有普通、罕见、稀有掉落的稀有度与局外登记。三种 Egg 按 `CardFactory.cs:105–109` 在初次生成和重抽时均处理牌组。
+- `NeowsBones.cs:32–58` 从 `Neow.cs:51–110` 原顺序中过滤本身和不满足条件的选项，用 NonCombatGeneration 洗牌。两件必须领取，嵌套奖励独立结算，返回父奖励后才抽诅咒。`ToyBox.cs:87–116` 生成五件可跳过的蜡制奖励，每三战依领取顺序熔化首个存活蜡制品，第十五战停止。`RelicCmd.cs:85–93`、`Player.cs:509–530` 保留槽位。`meltFirstWax_first_live`、`meltFirstWax_inventory` 核证熔化顺序、槽位和数量。[奖励与回放回归](../Sts2Tests/EventRelicWave4B8Tests.lean)。
+- `DowsingRod.cs:19–22` 加入不可打出的任务牌。`Dowsing.cs:50–83` 仅在顶层未知点计数，第四次进入前排除普通战和精英战，完成后按 `PlayerCmd.cs:298–301` 与 `CardCmd.cs:342–345,378–459` 记录任务并变为 Abundance。保留 Juzu 排除证明，回放保留独立访问计数。[任务回归](../Sts2Tests/EventRelicWave4B8QuestTests.lean)。
+- `PaelsTooth.cs:81–114`、`CardSelectCmd.cs:573–611` 从可移除且可升级的牌中寄存至多五张，按 ID 稳定排序。持有者存活时战后消耗 Rewards 随机流返还一张升级牌。`SerializableCard.cs:73–88` 和 `SerializableEnchantment.cs:40–55` 判等忽略保存属性，删除首个相等快照。`removeStoredCard_consumes_one` 核证单张消耗与显示计数。[寄存回归](../Sts2Tests/EventRelicWave4B8ToothTests.lean)。

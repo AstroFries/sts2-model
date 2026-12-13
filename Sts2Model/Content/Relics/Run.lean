@@ -15,8 +15,21 @@ open Sts2Model.Hook
 private def starterStd (id : String) : String × RunRelicBehavior :=
   (id, { modeledInStandardRoom := true, modeledInStandardReward := true })
 
-private def combatRunStd (id : String) (rarity : RelicRarity) : String × RunRelicBehavior :=
-  (id, { rarity := some rarity, modeledInStandardRoom := true, modeledInStandardReward := true })
+private def combatRunStd (id : String) (rarity : RelicRarity) (initialCounter : Int := -1) : String × RunRelicBehavior :=
+  (id, { rarity := some rarity, initialCounter, modeledInStandardRoom := true, modeledInStandardReward := true })
+
+private def generatedCurses :=
+  ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
+
+/-- Neow.cs:51–110, in source order before UnstableShuffle. Exclude the granting
+    relic and multiplayer-only Massive Scroll, not the unchosen display slots. -/
+private def soloBonePool :=
+  ["CURSED_PEARL", "DOWSING_ROD", "HEFTY_TABLET", "LARGE_CAPSULE", "LEAFY_POULTICE",
+   "NEOWS_SACRIFICE", "PRECARIOUS_SHEARS", "SILKEN_TRESS", "SILVER_CRUCIBLE",
+   "ARCANE_SCROLL", "BOOMING_CONCH", "FISHING_ROD", "GOLDEN_PEARL", "KALEIDOSCOPE",
+   "LEAD_PAPERWEIGHT", "LOST_COFFER", "NEOWS_TORMENT", "NEW_LEAF", "PHIAL_HOLSTER",
+   "PRECISE_SCISSORS", "SCROLL_BOXES", "WINGED_BOOTS", "LAVA_ROCK", "NEOWS_TALISMAN",
+   "NUTRITIOUS_OYSTER", "POMANDER", "SMALL_CAPSULE", "STONE_HUMIDIFIER"]
 
 /-- Resolved event rewards and ancient choices. Counters are initialized once, on pickup. -/
 def eventAncientRunEntries : List (String × RunRelicBehavior) :=
@@ -169,9 +182,7 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , combatRunStd "JEWELED_MASK" .ancient
   , event "TEA_OF_DISCOURTESY" 1
   , combatRunStd "CHOICES_PARADOX" .ancient
-  , pickup "DISTINGUISHED_CAPE" .ancient (.sampleThenGrant
-      ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
-      2 "APPARITION" 3)
+  , pickup "DISTINGUISHED_CAPE" .ancient (.sampleThenGrant generatedCurses 2 "APPARITION" 3)
   , pickup "DUSTY_TOME" .ancient (.upgradedClassCard
       [ ("IRONCLAD", "CORRUPTION"), ("SILENT", "WRAITH_FORM"), ("REGENT", "THE_SEALED_THRONE")
       , ("NECROBINDER", "FORBIDDEN_GRIMOIRE"), ("DEFECT", "BIASED_COGNITION"), ("FOOL", "LOST_LUTE") ])
@@ -184,6 +195,17 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
                         , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "SEA_GLASS" .ancient (.classCardGrid 5)
   , combatRunStd "TOASTY_MITTENS" .ancient
+  , pickup "DOWSING_ROD" .ancient (.grantDeckCards "DOWSING" 1)
+  , ("DRIFTWOOD", { rarity := some .ancient, rerollCardRewards := true
+                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "LARGE_CAPSULE" .ancient (.pullRelicsThenBasics 2
+      (["IRONCLAD", "SILENT", "REGENT", "NECROBINDER", "DEFECT", "FOOL"].map fun id =>
+        (id, "STRIKE_" ++ id, "DEFEND_" ++ id)))
+  , pickup "NEOWS_BONES" .ancient (.requiredRelicsThenCurse soloBonePool 2 generatedCurses)
+  , ("PAELS_TOOTH", { rarity := some .ancient, initialCounter := 0, pickup := .storeDeckCards 5
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("TOY_BOX", { rarity := some .ancient, initialCounter := 0, pickup := .waxRelics 5 3
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
@@ -257,6 +279,102 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
   , combatRunStd "SAI" .ancient
   , combatRunStd "SPIKED_GAUNTLETS" .ancient
   , combatRunStd "VERY_HOT_COCOA" .ancient
+  -- RelicFactory.PullNextRelicForRewardFromFront can draw combat-only relics.
+  -- These override neither AfterObtained nor AfterRemoved. The corresponding
+  -- combat hooks remain in the existing combat registry.
+  , combatRunStd "AKABEKO" .uncommon
+  , combatRunStd "ANCHOR" .common
+  , combatRunStd "ART_OF_WAR" .rare
+  , combatRunStd "BAG_OF_MARBLES" .common
+  , combatRunStd "BAG_OF_PREPARATION" .common
+  , combatRunStd "BEATING_REMNANT" .rare
+  , combatRunStd "BELLOWS" .rare
+  , combatRunStd "BIG_HAT" .rare
+  , combatRunStd "BLOOD_VIAL" .common
+  , combatRunStd "BONE_FLUTE" .common
+  , combatRunStd "BOOKMARK" .rare
+  , combatRunStd "BOOK_REPAIR_KNIFE" .uncommon
+  , combatRunStd "BRONZE_SCALES" .common
+  , combatRunStd "CANDELABRA" .uncommon
+  , combatRunStd "CAPTAINS_WHEEL" .rare
+  , combatRunStd "CENTENNIAL_PUZZLE" .common
+  , combatRunStd "CHANDELIER" .rare
+  , combatRunStd "CHARONS_ASHES" .rare
+  , combatRunStd "CLOAK_CLASP" .rare
+  , combatRunStd "CONDUCTORS_BATON" .rare
+  , combatRunStd "DATA_DISK" .common
+  , combatRunStd "DEMON_TONGUE" .rare
+  , combatRunStd "EMOTION_CHIP" .rare
+  , combatRunStd "EXERCISE_MAT" .common
+  , combatRunStd "FENCING_MANUAL" .common
+  , combatRunStd "FERTILIZER" .rare
+  , combatRunStd "FESTIVE_POPPER" .common
+  , combatRunStd "FUNERARY_MASK" .uncommon
+  , combatRunStd "GALACTIC_DUST" .uncommon 0
+  , combatRunStd "GAME_PIECE" .rare
+  , combatRunStd "GOLD_PLATED_CABLES" .uncommon
+  , combatRunStd "GREMLIN_HORN" .uncommon
+  , combatRunStd "HAPPY_FLOWER" .common 0
+  , combatRunStd "HELICAL_DART" .rare
+  , combatRunStd "HORN_CLEAT" .uncommon
+  , combatRunStd "ICE_CREAM" .rare
+  , combatRunStd "INTIMIDATING_HELMET" .rare
+  , combatRunStd "IVORY_TILE" .rare
+  , combatRunStd "JOSS_PAPER" .uncommon 0
+  , combatRunStd "KUNAI" .rare 0
+  , combatRunStd "KUSARIGAMA" .uncommon 0
+  , combatRunStd "LANTERN" .common
+  , combatRunStd "LETTER_OPENER" .uncommon 0
+  , combatRunStd "LIZARD_TAIL" .rare
+  , combatRunStd "LUNAR_PASTRY" .rare
+  , combatRunStd "MEAT_ON_THE_BONE" .rare
+  , combatRunStd "MERCURY_HOURGLASS" .uncommon
+  , combatRunStd "METRONOME" .rare 0
+  , combatRunStd "MINIATURE_CANNON" .uncommon
+  , combatRunStd "MINI_REGENT" .rare
+  , combatRunStd "MUMMIFIED_HAND" .rare
+  , combatRunStd "NUNCHAKU" .uncommon 0
+  , combatRunStd "OCARINA" .uncommon
+  , combatRunStd "ODDLY_SMOOTH_STONE" .common
+  , combatRunStd "ORANGE_DOUGH" .rare
+  , combatRunStd "ORICHALCUM" .uncommon
+  , combatRunStd "ORNAMENTAL_FAN" .uncommon 0
+  , combatRunStd "PAPER_KRANE" .rare
+  , combatRunStd "PAPER_PHROG" .uncommon
+  , combatRunStd "PARRYING_SHIELD" .uncommon
+  , combatRunStd "PENDULUM" .common 0
+  , combatRunStd "PEN_NIB" .uncommon 0
+  , combatRunStd "PERMAFROST" .uncommon
+  , combatRunStd "PETRIFIED_TOAD" .uncommon
+  , combatRunStd "POCKETWATCH" .rare 0
+  , combatRunStd "POWER_CELL" .rare
+  , combatRunStd "RAINBOW_RING" .rare
+  , combatRunStd "RAZOR_TOOTH" .rare
+  , combatRunStd "RED_MASK" .common
+  , combatRunStd "RED_SKULL" .common
+  , combatRunStd "REGALITE" .uncommon
+  , combatRunStd "REPTILE_TRINKET" .uncommon
+  , combatRunStd "RIPPLE_BASIN" .uncommon
+  , combatRunStd "RUINED_HELMET" .rare
+  , combatRunStd "SELF_FORMING_CLAY" .uncommon
+  , combatRunStd "SHURIKEN" .rare 0
+  , combatRunStd "SNECKO_SKULL" .common
+  , combatRunStd "SPARKLING_ROUGE" .uncommon
+  , combatRunStd "STRIKE_DUMMY" .common
+  , combatRunStd "STURDY_CLAMP" .rare
+  , combatRunStd "SYMBIOTIC_VIRUS" .uncommon
+  , combatRunStd "TINGSHA" .uncommon
+  , combatRunStd "TOUGH_BANDAGES" .rare
+  , combatRunStd "TUNGSTEN_ROD" .rare
+  , combatRunStd "TUNING_FORK" .uncommon 0
+  , combatRunStd "TWINE" .rare
+  , combatRunStd "TWISTED_FUNNEL" .uncommon
+  , combatRunStd "UNCEASING_TOP" .rare
+  , combatRunStd "UNSETTLING_LAMP" .rare
+  , combatRunStd "VAJRA" .common
+  , combatRunStd "VAMBRACE" .uncommon
+  , combatRunStd "VEXING_PUZZLEBOX" .rare
+  , combatRunStd "WHITTLING_KNIFE" .uncommon
   -- 9 Migrated existing shared run relics
   , ("FRESNEL_LENS",
       { rarity := some .event
@@ -272,12 +390,15 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
       , pickup := .enchantDeck .adroit 3 (.range 0 3) })
   , ("MOLTEN_EGG",
       { rarity := some .rare
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , cardModifier := .eggUpgrade .attack true })
   , ("FROZEN_EGG",
       { rarity := some .rare
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , cardModifier := .eggUpgrade .power false })
   , ("TOXIC_EGG",
       { rarity := some .rare
+      , modeledInStandardRoom := true, modeledInStandardReward := true
       , cardModifier := .eggUpgrade .skill true })
   , ("WING_CHARM",
       { rarity := some .shop
@@ -491,6 +612,7 @@ theorem stackableRelics_exact :
     (runRelicEntries.filter (·.2.stackable)).map Prod.fst = ["CIRCLET", "DEPRECATED_RELIC"] := by
   decide
 
+set_option maxRecDepth 4096 in
 theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup := by
   unfold runRelicEntries
   rw [List.map_append]

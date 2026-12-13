@@ -214,6 +214,8 @@ def mawBankBought : String := "mawBank.bought"
 def musicBoxCardId : String := "musicBox.cardId"
 def musicBoxUsed : String := "musicBox.used"
 def guiltyCombats : String := "guilty.combatsSeen"
+def waxCombats : String := "wax.combatsSeen"
+def questRoomsEntered : String := "quest.roomsEntered"
 
 end InternalKey
 

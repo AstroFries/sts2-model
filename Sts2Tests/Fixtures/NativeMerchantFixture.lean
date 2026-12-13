@@ -71,15 +71,22 @@ private def checkPurchases (room first : Expedition) : Except String Unit := do
       [ none
       , some { candidate := ⟨ModelId.mkCard "BYRDONIS_EGG", .rare, none⟩, price := 10, onSale := false }
       , some { candidate := ⟨ModelId.mkCard "UNKNOWN_CARD_999", .common, none⟩, price := 10, onSale := false } ]
-    , relics := [], potions := [] }
+    , relics := [none, some ⟨ModelId.mkRelic "UNKNOWN_RELIC_999", 10⟩], potions := [] }
   let fakeShop := { first with merchantStock := some { cards := [], native := some unmodeledStock } }
   unless backstabPerm.modelId.entry == "BACKSTAB" && backstabPerm.baseDamage == Dec.ofNat 11 &&
       backstabPerm.keywords == [.exhaust, .innate] &&
       rejects (go fakeShop (.buyMerchantCard 1)) "unmodeled merchant card behavior: BYRDONIS_EGG" &&
       rejects (go fakeShop (.buyMerchantCard 2)) "unmodeled merchant card construction: UNKNOWN_CARD_999" &&
       rejects (go first (.buyMerchantRelic 0)) "insufficient gold for merchant relic" &&
-      rejects (go first (.buyMerchantRelic 1)) "unmodeled merchant relic purchase: HAPPY_FLOWER" do
+      rejects (go fakeShop (.buyMerchantRelic 1)) "unmodeled merchant relic purchase: UNKNOWN_RELIC_999" do
     throw "purchase admitted unsupported stock or ignored the quoted price"
+  let some flower := (← native first).relics[1]?.join | throw "missing Happy Flower quote"
+  let sold ← go first (.buyMerchantRelic 1)
+  unless flower.modelId == ModelId.mkRelic "HAPPY_FLOWER" &&
+      sold.nav.runState.gold + flower.price == first.nav.runState.gold &&
+      (← native sold).relics[1]?.join.isNone && sold.nav.playerRngs == first.nav.playerRngs &&
+      (← runPlayer sold).relics.getLast?.any (fun r => r.modelId == flower.modelId && r.counter == 0) do
+    throw "combat relic purchase changed the quote, counter or RNG"
   let boughtRelic ← go { first with nav.runState.gold := 300 } (.buyMerchantRelic 0)
   unless boughtRelic.nav.runState.gold == 29 && (← native boughtRelic).relics[0]?.join.isNone &&
       (← runPlayer boughtRelic).relics.any (·.modelId.entry == "WHITE_BEAST_STATUE") &&
