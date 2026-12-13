@@ -592,7 +592,9 @@ def dispatchCurrentHpChanged (cs : CombatState) (reg : BehaviorRegistry) (target
                     , stackType, allowNegative := allowNeg }
                   (applyPower st reg tmpl tid (Dec.ofInt amt) applier subs).1
               | .updateRelicData pid mid patches =>
-                  st.patchRelicData pid mid patches) s
+                  st.patchRelicData pid mid patches
+              | .setRelicCounter pid mid value =>
+                  st.setRelicCounter pid mid value) s
           else s) cs
 
 /-- Positive assignment from CreatureCmd.SetCurrentHp:907–923. This emits an HP

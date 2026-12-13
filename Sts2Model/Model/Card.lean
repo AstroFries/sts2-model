@@ -252,6 +252,8 @@ structure CardPlay where
   playId      : Option Nat := none
   /-- Card type at the start of the recorded play segment. -/
   kind        : CardType := .none
+  /-- Snapshot of the played card at finish (for dupe replay such as `HistoryCourse`). -/
+  cardSnapshot : Option CardInstance := none
   deriving Repr, DecidableEq, Inhabited
 
 /-- Five combat card piles belonging to a `PlayerCombatState`.

@@ -908,4 +908,52 @@ theorem freeCardPurchase_preserves_gold (lookup : CardUpgradeLookup) (reg : RunR
     exact ⟨ok.2.2.symm, ok.2.1.symm⟩
   next => contradiction
 
+/-- Restoring at a rest site preserves relic order and heals every active restore relic
+    (`Wuppy`) to its configured `MaxHp`. -/
+theorem restoreRestSiteRelic_restores_all_and_preserves_inventory
+    (reg : RunRelicRegistry) (p q : Player)
+    (ok : restoreRestSiteRelic reg p = .ok q) :
+    q.relics.map (·.modelId) = p.relics.map (·.modelId) ∧
+    ∀ r ∈ q.relics, !r.isMelted = true → (reg r.modelId).addsRestSiteOption = some .restore →
+      r.counter = Int.ofNat (r.internalData.getNatD InternalKey.wuppyMaxHp 60) := by
+  unfold restoreRestSiteRelic at ok
+  cases hAct : p.isActiveForHooks with
+  | false =>
+      simp [hAct, Bind.bind, Except.bind, Pure.pure, Except.pure, throw] at ok
+  | true =>
+      simp only [hAct, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure, throw] at ok
+      split at ok
+      · cases ok
+        constructor
+        · simp only [List.map_map]
+          apply List.map_congr_left
+          intro r _
+          dsimp only [Function.comp]
+          split <;> rfl
+        · intro r hr hNotMelted hOpt
+          simp only [List.mem_map] at hr
+          rcases hr with ⟨orig, _, rfl⟩
+          by_cases hCond : (!orig.isMelted && (reg orig.modelId).addsRestSiteOption == some .restore) = true
+          · simp [hCond]
+          · simp [hCond] at hNotMelted hOpt ⊢
+            have hBool : (!orig.isMelted && (reg orig.modelId).addsRestSiteOption == some .restore) = true := by
+              simp [hNotMelted, hOpt]
+            exact absurd hBool hCond
+      · cases ok
+
+/-- `allocCombatCardDupe` (`CardModel.CreateDupe`) produces a combat-only dupe that strips
+    `Exhaust`, clears its deck link, and vanishes to `PileType.none` after play. -/
+theorem allocCombatCardDupe_marks_dupe_strips_exhaust_and_vanishes
+    (cs : CombatState) (card : CardInstance) (newOwner : PlayerId) :
+    let dupe := (Sts2Model.Command.allocCombatCardDupe cs card newOwner).1
+    dupe.isDupe = true ∧
+    dupe.hasKeyword .exhaust = false ∧
+    dupe.defaultResultPile = .none ∧
+    dupe.deckVersionId = none ∧
+    dupe.ownerId = newOwner := by
+  dsimp only [Sts2Model.Command.allocCombatCardDupe, Sts2Model.Command.allocCombatCardClone,
+    CardInstance.removeKeyword, CardInstance.hasKeyword, CardInstance.defaultResultPile]
+  refine ⟨rfl, ?_, rfl, rfl, rfl⟩
+  simp
+
 end Sts2Proofs

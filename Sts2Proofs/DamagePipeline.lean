@@ -199,7 +199,7 @@ theorem unpowered_ignores_powered_block_modifiers (cs : CombatState) (ctx : List
     (target : Creature) (blk : Dec) (props : ValueProp) (card : Option CardInstance)
     (hUnpowered : props.unpowered = true) :
     (dexterityBehavior cs).modifyBlockAdditive ctx target blk props card none = Dec.zero ∧
-    frailBehavior.modifyBlockMultiplicative ctx target blk props card = Dec.one := by
+    frailBehavior.modifyBlockMultiplicative ctx target blk props card none = Dec.one := by
   have hp : props.isPoweredCardOrMonsterMoveBlock = false := by
     simp [ValueProp.isPoweredCardOrMonsterMoveBlock, hUnpowered]
   constructor
@@ -547,5 +547,39 @@ theorem conductorsBatonPower_powered_and_unpowered (ctx : ListenerCtx)
   constructor
   · intro hp; simp [conductorsBatonPowerBehavior, hOwner, hTarget, hp]
   · intro hp; simp [conductorsBatonPowerBehavior, hp]
+
+/-- Pre-block redirection (`Wuppy`) conserves incoming hit damage between the pet's HP loss
+    and the overkill forwarded into the owner's block stage, and forwards zero on non-lethal hits. -/
+theorem damagePreBlockStage_overkill_conservation (cs : CombatState) (reg : BehaviorRegistry)
+    (originalTarget preTarget : Creature) (originalTargetId : CreatureId)
+    (amount modifiedAmt : Dec) (props : ValueProp) (dealer : Option Creature)
+    (cardSource : Option CardInstance) (subs : List (ModId × ModelId))
+    (hAlive : 0 < preTarget.currentHp)
+    (hRedirect : (modifyPreBlockDamageTarget cs reg originalTarget amount props dealer subs).bind cs.findCreature = some preTarget) :
+    let wAmt := (modifyHpLost cs reg originalTarget modifiedAmt props dealer cardSource HpLossHookPhase.wuppyOnly subs).1
+    let hpLoss : Nat := Int.toNat (max 0 (Dec.clamp wAmt Dec.zero (Dec.ofNat Creature.statCap)).truncate)
+    let (_, dmgAfterPre, results) :=
+      Sts2Model.Command.damagePreBlockStage cs reg originalTarget originalTargetId amount modifiedAmt props dealer cardSource subs
+    ∃ resW : DamageResult, results = [resW] ∧
+      dmgAfterPre = Dec.ofNat resW.overkillDamage ∧
+      resW.unblockedDamage = min preTarget.currentHp hpLoss ∧
+      (Dec.ofNat preTarget.currentHp ≤ wAmt → resW.unblockedDamage + resW.overkillDamage = hpLoss) ∧
+      (¬ Dec.ofNat preTarget.currentHp ≤ wAmt → resW.overkillDamage = 0) := by
+  dsimp only
+  unfold Sts2Model.Command.damagePreBlockStage
+  rw [hRedirect]
+  dsimp only
+  refine ⟨{ (preTarget.loseHpInternal
+              (modifyHpLost cs reg originalTarget modifiedAmt props dealer cardSource HpLossHookPhase.wuppyOnly subs).1
+              props).2 with
+            intendedHpLoss := modifiedAmt.truncate
+            originalTargetId := originalTargetId }, rfl, rfl, ?_, ?_, ?_⟩
+  · simp [Creature.loseHpInternal]
+    omega
+  · intro hLethal
+    simp [Creature.loseHpInternal, hAlive, hLethal]
+    omega
+  · intro hSurv
+    simp [Creature.loseHpInternal, hSurv]
 
 end Sts2Proofs

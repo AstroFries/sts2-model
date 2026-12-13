@@ -238,7 +238,8 @@ def cardAtPlayFinish (cs : CombatState) (play : CardPlay) (source : CardInstance
     pcs.piles.play.find? (·.instanceId == play.cardId)).getD source
 
 def recordCardPlayFinished (cs : CombatState) (play : CardPlay) (card : CardInstance) : CombatState :=
-  cs.recordHistory (.cardPlayFinished cs.turnStamp play card.tags card.cardType (card.hasKeyword .ethereal))
+  cs.recordHistory (.cardPlayFinished cs.turnStamp { play with cardSnapshot := some card }
+    card.tags card.cardType (card.hasKeyword .ethereal))
 
 end CombatState
 

@@ -125,6 +125,9 @@ inductive HookEffect where
   | afflictCard (player : PlayerId) (card : CardInstanceId) (affliction : AfflictionInstance)
   | clearPlayerAffliction (player : PlayerId) (afflictionId : ModelId)
   | removePowerById (ownerId : CreatureId) (powerId : ModelId)
+  | summonPet (player : PlayerId) (monsterId : ModelId) (currentHp maxHp : Nat)
+      (isHittable : Bool := false)
+      (initialPower : Option (ModelId × Int × PowerType × PowerStackType) := none)
   deriving Repr, DecidableEq
 
 /-- One edit per combat card in an `AfterApplied` / `AfterRemoved` snapshot. -/
@@ -266,6 +269,7 @@ inductive CurrentHpChangedEffect where
       (applier : Option CreatureId := some targetId)
       (stackType : PowerStackType := .counter)
   | updateRelicData (owner : PlayerId) (relic : ModelId) (patches : List (String × Option InternalVal))
+  | setRelicCounter (owner : PlayerId) (relic : ModelId) (value : Int)
   deriving Repr, DecidableEq
 
 inductive AfterDiedToDoomEffect where
@@ -282,6 +286,8 @@ inductive AutoPhaseAction where
   | autoPlayDrawTop (player : PlayerId) (count : Nat)
   | autoPlayRandomHandAttack (player : PlayerId) (count : Nat)
   | autoPlayLowestCostHand (player : PlayerId) (count : Nat)
+  | autoPlayLastTurnAttackDupe (player : PlayerId)
+  | autoPlayWhisperingEarring (player : PlayerId) (maxCards : Nat)
   deriving Repr, DecidableEq
 
 inductive AfterCardPlayedAutoPlay where
@@ -339,8 +345,8 @@ structure HookBehavior where
     ListenerCtx → Creature → Dec → ValueProp → Option CardInstance → Option CardPlay → Dec :=
     fun _ _ _ _ _ _ => Dec.zero
   modifyBlockMultiplicative :
-    ListenerCtx → Creature → Dec → ValueProp → Option CardInstance → Dec :=
-    fun _ _ _ _ _ => Dec.one
+    ListenerCtx → Creature → Dec → ValueProp → Option CardInstance → Option CardPlay → Dec :=
+    fun _ _ _ _ _ _ => Dec.one
   afterModifyingBlockAmount :
     ListenerCtx → Dec → Option CardInstance → Option CardPlay → List (String × Option InternalVal) :=
     fun _ _ _ _ => []
@@ -438,6 +444,7 @@ structure HookBehavior where
     fun _ _ _ => pure []
   afterAutoPrePlayEarly : ListenerCtx → CombatState → Player → List AutoPhaseAction := fun _ _ _ => []
   afterAutoPrePlay : ListenerCtx → CombatState → Player → List AutoPhaseAction := fun _ _ _ => []
+  afterAutoPrePlayLate : ListenerCtx → CombatState → Player → List AutoPhaseAction := fun _ _ _ => []
   afterAutoPostPlay : ListenerCtx → CombatState → Player → List AutoPhaseAction := fun _ _ _ => []
   afterCardEnteredCombat : ListenerCtx → CombatState → CardInstance → Bool → List HookEffect := fun _ _ _ _ => []
   afterCardGenerated : ListenerCtx → CardInstance → Option Player → List HookEffect := fun _ _ _ => []
@@ -479,7 +486,7 @@ structure HookBehavior where
   shouldEtherealTrigger : ListenerCtx → CardInstance → Bool := fun _ _ => true
   shouldFlush : ListenerCtx → Player → Bool := fun _ _ => true
   shouldStopCombatFromEnding : ListenerCtx → Bool := fun _ => false
-  shouldTakeExtraTurnEarly : ListenerCtx → Player → Bool := fun _ _ => false
+  shouldTakeExtraTurnEarly : ListenerCtx → CombatState → Player → Bool := fun _ _ _ => false
   shouldTakeExtraTurn : ListenerCtx → Player → Bool := fun _ _ => false
   shouldPayExcessEnergyCostWithStars : ListenerCtx → Player → Bool := fun _ _ => false
   shouldAllowHitting : ListenerCtx → Creature → Bool := fun _ _ => true
@@ -510,6 +517,8 @@ structure HookBehavior where
   beforeSideTurnEndVeryEarly : ListenerCtx → CombatState → CombatSide → List CreatureId → List HookEffect :=
     fun _ _ _ _ => []
   beforeSideTurnEndEarly : ListenerCtx → CombatState → CombatSide → List CreatureId → List HookEffect :=
+    fun _ _ _ _ => []
+  beforeSideTurnEndEarlyExhaustHand : ListenerCtx → CombatState → CombatSide → List CreatureId → List PlayerId :=
     fun _ _ _ _ => []
   beforeSideTurnEnd : ListenerCtx → CombatState → CombatSide → List CreatureId → List HookEffect :=
     fun _ _ _ _ => []

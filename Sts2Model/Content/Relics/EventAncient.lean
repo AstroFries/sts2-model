@@ -100,6 +100,106 @@ private def theBoot (cs : CombatState) : HookBehavior :=
         Dec.ofNat 5
       else amount }
 
+private def paelsEyeAnyPlayed (cs : CombatState) (player : Player) : Bool :=
+  if player.combatState.any (·.turnNumber == 1) &&
+      player.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "WHISPERING_EARRING") then
+    true
+  else
+    cs.history.any fun entry =>
+      match entry with
+      | .cardPlayFinished stamp play _ _ _ =>
+          play.playerId == player.playerId && !play.isAutoPlay && cs.matchesTurnStamp stamp
+      | _ => false
+
+/-- `PaelsEye.cs:17–158`: once per combat, if no manual card was played this turn (suppressed on Turn 1
+    when holding `WHISPERING_EARRING`), exhaust hand early and take an extra turn. -/
+private def paelsEyeBehavior : HookBehavior :=
+  { afterSideTurnStart := fun ctx _ side participants =>
+      if side == .player && !ctx.internalData.getBoolD InternalKey.paelsEyeUsed false then
+        ctx.playerId.elim [] fun pid =>
+          let wasPart := ctx.ownerId.any participants.contains
+          [.updateRelicData pid ctx.ref.modelId
+            [(InternalKey.paelsEyeNotPartOfLastTurn, if wasPart then none else some (.bool true))]]
+      else []
+    beforeSideTurnEndEarlyExhaustHand := fun ctx cs _ participants =>
+      match ctx.playerId.bind cs.findPlayer with
+      | none => []
+      | some player =>
+          if ctx.ownerId.any participants.contains &&
+              !ctx.internalData.getBoolD InternalKey.paelsEyeUsed false &&
+              !ctx.internalData.getBoolD InternalKey.paelsEyeNotPartOfLastTurn false &&
+              !paelsEyeAnyPlayed cs player then
+            [player.playerId]
+          else []
+    shouldTakeExtraTurnEarly := fun ctx cs player =>
+      ctx.playerId == some player.playerId &&
+        !ctx.internalData.getBoolD InternalKey.paelsEyeUsed false &&
+        !ctx.internalData.getBoolD InternalKey.paelsEyeNotPartOfLastTurn false &&
+        !paelsEyeAnyPlayed cs player
+    afterTakingExtraTurn := fun ctx player =>
+      if ctx.playerId == some player.playerId then
+        [.updateRelicData player.playerId ctx.ref.modelId [(InternalKey.paelsEyeUsed, some (.bool true))]]
+      else []
+    afterCombatEnd := fun ctx _ =>
+      ctx.playerId.elim [] fun pid =>
+        [.updateRelicData pid ctx.ref.modelId
+          [(InternalKey.paelsEyeUsed, none), (InternalKey.paelsEyeNotPartOfLastTurn, none)]] }
+
+/-- `PaelsLegion.cs:20–229`: summon `PAELS_LEGION` pet and double block on one card play every 2 turns. -/
+private def paelsLegionBehavior : HookBehavior :=
+  let reset (ctx : ListenerCtx) : List HookEffect :=
+    ctx.playerId.elim [] fun pid =>
+      [ .setRelicCounter pid ctx.ref.modelId (-1)
+      , .updateRelicData pid ctx.ref.modelId
+          [(InternalKey.paelsLegionCooldown, none), (InternalKey.paelsLegionPlayId, none)] ]
+  { beforeCombatStart := fun ctx _ =>
+      reset ctx ++
+      (ctx.playerId.elim [] fun pid =>
+        [.summonPet pid (ModelId.mkMonster "PAELS_LEGION") 9999 9999 false none])
+    afterCombatEnd := fun ctx _ => reset ctx
+    modifyBlockMultiplicative := fun ctx _ _ props cardSource cardPlay =>
+      if !props.isCardOrMonsterMove then Dec.one
+      else match cardSource with
+      | none => Dec.one
+      | some card =>
+          let cd := ctx.internalData.getNatD InternalKey.paelsLegionCooldown 0
+          let affected := ctx.internalData.getNat? InternalKey.paelsLegionPlayId
+          let matchesPlay := match affected with
+            | none => true
+            | some pid => cardPlay.bind (·.playId) == some pid
+          if ctx.playerId == some card.ownerId && cd == 0 && matchesPlay then
+            Dec.ofNat 2
+          else Dec.one
+    afterModifyingBlockAmount := fun ctx modifiedAmount cardSource cardPlay =>
+      if !(Dec.zero < modifiedAmount) then []
+      else match cardSource, cardPlay.bind (·.playId) with
+      | some card, some playId =>
+          let cd := ctx.internalData.getNatD InternalKey.paelsLegionCooldown 0
+          let affected := ctx.internalData.getNat? InternalKey.paelsLegionPlayId
+          if ctx.playerId == some card.ownerId && cd == 0 && affected.isNone then
+            [(InternalKey.paelsLegionPlayId, some (.nat playId))]
+          else []
+      | _, _ => []
+    afterCardPlayed := fun ctx _ card play =>
+      if ctx.playerId == some card.ownerId &&
+          play.playId.isSome &&
+          ctx.internalData.getNat? InternalKey.paelsLegionPlayId == play.playId then
+        [ .setRelicCounter card.ownerId ctx.ref.modelId 2
+        , .updateRelicData card.ownerId ctx.ref.modelId
+            [(InternalKey.paelsLegionPlayId, none), (InternalKey.paelsLegionCooldown, some (.nat 2))] ]
+      else []
+    afterSideTurnStart := fun ctx _ side participants =>
+      if side == .player && ctx.ownerId.any participants.contains then
+        let cd := ctx.internalData.getNatD InternalKey.paelsLegionCooldown 0
+        if cd > 0 then
+          let nextCd := cd - 1
+          ctx.playerId.elim [] fun pid =>
+            [ .setRelicCounter pid ctx.ref.modelId (if nextCd > 0 then Int.ofNat nextCd else -1)
+            , .updateRelicData pid ctx.ref.modelId
+                [(InternalKey.paelsLegionCooldown, if nextCd > 0 then some (.nat nextCd) else none)] ]
+        else []
+      else [] }
+
 def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("BATH_ROBES", fun _ => bathRobes)
   , ("BIG_MUSHROOM", fun _ =>
@@ -261,6 +361,55 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
   , ("PRISMATIC_GEM", fun _ =>
       { modifyMaxEnergy := fun ctx p amount =>
           if ctx.playerId == some p.playerId then amount.add Dec.one else amount })
-  ]
+  ] ++ wave4B11RelicEntries
+where
+  wave4B11RelicEntries : List (String × (CombatState → HookBehavior)) :=
+    -- `HistoryCourse.cs:13–28`: on Turn 2+, auto-play a dupe of the last non-dupe Attack played last turn.
+    [ ("HISTORY_COURSE", fun _ =>
+        { afterAutoPrePlay := fun ctx _ player =>
+            if ctx.playerId == some player.playerId && player.combatState.any (·.turnNumber != 1) then
+              [.autoPlayLastTurnAttackDupe player.playerId]
+            else [] })
+    , ("PAELS_EYE", fun _ => paelsEyeBehavior)
+    -- `WhisperingEarring.cs:20–108` + `VakuuCardSelector.cs`: +1 Max Energy and Turn-1 auto-play up to 13 cards.
+    , ("WHISPERING_EARRING", fun _ =>
+        { modifyMaxEnergy := fun ctx player amount =>
+            if ctx.playerId == some player.playerId then amount.add Dec.one else amount
+          afterAutoPrePlayLate := fun ctx _ player =>
+            if ctx.playerId == some player.playerId && player.combatState.any (·.turnNumber ≤ 1) then
+              [.autoPlayWhisperingEarring player.playerId 13]
+            else [] })
+    -- `Byrdpip.cs:21–141`: summon `BYRDPIP` pet and track up to 6 `BYRD_SWOOP` plays toward `EVOLVE`.
+    , ("BYRDPIP", fun _ =>
+        { beforeCombatStart := fun ctx _ =>
+            ctx.playerId.elim [] fun pid =>
+              [.summonPet pid (ModelId.mkMonster "BYRDPIP") 9999 9999 false none]
+          afterCardPlayed := fun ctx _ card _ =>
+            if ctx.playerId == some card.ownerId && card.modelId == ModelId.mkCard "BYRD_SWOOP" &&
+                ctx.amount < 6 then
+              [.setRelicCounter card.ownerId ctx.ref.modelId (ctx.amount + 1)]
+            else [] })
+    -- `Byrdine.cs:15–85`: summon `BYRDINE_MONSTER` pet.
+    , ("BYRDINE", fun _ =>
+        { beforeCombatStart := fun ctx _ =>
+            ctx.playerId.elim [] fun pid =>
+              [.summonPet pid (ModelId.mkMonster "BYRDINE_MONSTER") 9999 9999 false none] })
+    -- `Wuppy.cs:19–165`: summon persistent-HP `WUPPY` pet with `WUPPYS_LOYALTY_POWER` and sync HP to counter.
+    , ("WUPPY", fun _ =>
+        { beforeCombatStart := fun ctx _ =>
+            ctx.playerId.elim [] fun pid =>
+              let maxHp := ctx.internalData.getNatD InternalKey.wuppyMaxHp 60
+              let curHp := if ctx.amount < 0 then maxHp else min maxHp ctx.amount.toNat
+              [.summonPet pid (ModelId.mkMonster "WUPPY") curHp maxHp (curHp > 0)
+                (some (ModelId.mkPower "WUPPYS_LOYALTY_POWER", 1, .buff, .single))]
+          afterCurrentHpChanged := fun ctx _ creature _ =>
+            match ctx.playerId with
+            | some pid =>
+                if creature.modelId == ModelId.mkMonster "WUPPY" && creature.petOwnerId == some pid then
+                  [.setRelicCounter pid ctx.ref.modelId (Int.ofNat creature.currentHp)]
+                else []
+            | none => [] })
+    , ("PAELS_LEGION", fun _ => paelsLegionBehavior)
+    ]
 
 end Sts2Model.Content

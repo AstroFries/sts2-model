@@ -45,7 +45,7 @@ def paelAncient : AncientSpec :=
     actIndex := 1
     validOffers := validPaelOffers
     supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN", "PAELS_TEARS", "PAELS_GROWTH",
-      "PAELS_FLESH", "PAELS_WING", "PAELS_TOOTH"].map ModelId.mkRelic }
+      "PAELS_FLESH", "PAELS_WING", "PAELS_TOOTH", "PAELS_EYE", "PAELS_LEGION"].map ModelId.mkRelic }
 
 def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
@@ -185,7 +185,8 @@ def validVakuuOffers (_ : Player) (offers : List ModelId) : Bool :=
 def vakuuAncient : AncientSpec :=
   { id := "VAKUU", actIndex := 2, validOffers := validVakuuOffers
     supportedPickups := ["FIDDLE", "BLOOD_SOAKED_ROSE", "PRESERVED_FOG", "SERE_TALON",
-      "JEWELED_MASK", "MUSIC_BOX", "CHOICES_PARADOX", "DISTINGUISHED_CAPE", "LORDS_PARASOL"].map ModelId.mkRelic }
+      "JEWELED_MASK", "MUSIC_BOX", "CHOICES_PARADOX", "DISTINGUISHED_CAPE", "LORDS_PARASOL",
+      "WHISPERING_EARRING"].map ModelId.mkRelic }
 
 /-- Resolve the drawn ancient ID, not the unlock roll or the event's random choices. -/
 def ancientSpecsForAct : Nat → List AncientSpec

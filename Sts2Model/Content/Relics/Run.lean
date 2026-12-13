@@ -5,6 +5,7 @@
 import Std.Data.HashMap
 import Sts2Model.Core.SortedList
 import Sts2Model.Hook.RunBehavior
+import Sts2Model.Catalog.Relics
 
 namespace Sts2Model.Content
 
@@ -214,6 +215,22 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
                        , modeledInStandardRoom := true, modeledInStandardReward := true })
   , ("TOY_BOX", { rarity := some .ancient, initialCounter := 0, pickup := .waxRelics 5 3
                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "HISTORY_COURSE" .event
+  , combatRunStd "PAELS_EYE" .ancient
+  , combatRunStd "WHISPERING_EARRING" .ancient
+  , combatRunStd "PAELS_LEGION" .ancient
+  , ("BYRDPIP", { rarity := some .event, initialCounter := 0
+                 , pickup := .transformDeck (.allByModel "BYRDONIS_EGG" "BYRD_SWOOP" false)
+                 , addsRestSiteOption := some .evolve
+                 , restSiteEvolveTarget := some (ModelId.mkRelic "BYRDINE")
+                 , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("BYRDINE", { rarity := some .event
+                 , pickup := .transformDeck (.allByModel "BYRD_SWOOP" "GOD_BYRD" true)
+                 , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("WUPPY", { rarity := some .event, initialCounter := 60
+               , pickup := .initWuppy 60
+               , addsRestSiteOption := some .restore
+               , modeledInStandardRoom := true, modeledInStandardReward := true })
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
@@ -649,6 +666,78 @@ theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup := by
   subst b
   have absent := List.all_eq_true.mp disjoint a ha
   simp [hb] at absent
+
+private def mergeStrGo (x : String) (recFn : List String → List String) : List String → List String
+  | [] => x :: recFn []
+  | y :: ys =>
+      if decide (x ≤ y) then x :: recFn (y :: ys)
+      else y :: mergeStrGo x recFn ys
+
+private def mergeStr : List String → List String → List String
+  | [], ys => ys
+  | x :: xs, ys => mergeStrGo x (mergeStr xs) ys
+
+private theorem mergeStrGo_perm (x : String) (xs : List String)
+    (hRec : ∀ ys, (mergeStr xs ys).Perm (xs ++ ys)) :
+    ∀ ys, (mergeStrGo x (mergeStr xs) ys).Perm (x :: (xs ++ ys))
+  | [] => List.Perm.cons x (hRec [])
+  | y :: ys => by
+      unfold mergeStrGo
+      split
+      · exact List.Perm.cons x (hRec (y :: ys))
+      · exact (List.Perm.cons y (mergeStrGo_perm x xs hRec ys)).trans
+          (List.perm_middle (l₁ := x :: xs) (a := y) (l₂ := ys)).symm
+
+private theorem mergeStr_perm : ∀ xs ys, (mergeStr xs ys).Perm (xs ++ ys)
+  | [], ys => List.Perm.refl ys
+  | x :: xs, ys => mergeStrGo_perm x xs (mergeStr_perm xs) ys
+
+private def mergeSortStrFuel : Nat → List String → List String
+  | 0, xs => xs
+  | _ + 1, [] => []
+  | _ + 1, [x] => [x]
+  | k + 1, xs =>
+      let mid := xs.length / 2
+      mergeStr (mergeSortStrFuel k (xs.take mid)) (mergeSortStrFuel k (xs.drop mid))
+
+private theorem mergeSortStrFuel_perm : ∀ k xs, (mergeSortStrFuel k xs).Perm xs
+  | 0, _ => List.Perm.refl _
+  | _ + 1, [] => List.Perm.refl _
+  | _ + 1, [_] => List.Perm.refl _
+  | k + 1, a :: b :: rest => by
+      unfold mergeSortStrFuel
+      dsimp only
+      have h1 := mergeStr_perm
+        (mergeSortStrFuel k ((a :: b :: rest).take ((a :: b :: rest).length / 2)))
+        (mergeSortStrFuel k ((a :: b :: rest).drop ((a :: b :: rest).length / 2)))
+      have h2 := List.Perm.append
+        (mergeSortStrFuel_perm k ((a :: b :: rest).take ((a :: b :: rest).length / 2)))
+        (mergeSortStrFuel_perm k ((a :: b :: rest).drop ((a :: b :: rest).length / 2)))
+      have h12 := h1.trans h2
+      rw [List.take_append_drop] at h12
+      exact h12
+
+set_option maxRecDepth 4096 in
+/-- Pure-kernel completeness witness: all 316 vanilla relics in `Sts2Model.Catalog.allRelics`
+    are registered 1:1 in `runRelicEntries` (O(N log N) merge-sort check, zero `native_decide`). -/
+theorem runRelicEntries_count : runRelicEntries.length = 316 := by
+  decide
+
+set_option maxRecDepth 4096 in
+private theorem runRelicEntries_sorted_eq_catalog :
+    mergeSortStrFuel 9 (runRelicEntries.map Prod.fst) = Sts2Model.Catalog.allRelics.map (·.id) := by
+  decide
+
+theorem allCatalogRelics_perm :
+    (runRelicEntries.map Prod.fst).Perm (Sts2Model.Catalog.allRelics.map (·.id)) := by
+  have h := mergeSortStrFuel_perm 9 (runRelicEntries.map Prod.fst)
+  rw [runRelicEntries_sorted_eq_catalog] at h
+  exact h.symm
+
+theorem allCatalogRelics_modeled :
+    ∀ r ∈ Sts2Model.Catalog.allRelics, r.id ∈ runRelicEntries.map Prod.fst := by
+  intro r hr
+  exact allCatalogRelics_perm.mem_iff.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩)
 
 private def runRelicMap : Std.HashMap String RunRelicBehavior :=
   Std.HashMap.ofList runRelicEntries

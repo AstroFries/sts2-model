@@ -94,7 +94,7 @@ def weakBehavior (cs : CombatState) : HookBehavior :=
 
 def frailBehavior : HookBehavior :=
   { HookBehavior.neutral with
-    modifyBlockMultiplicative := fun ctx target _ props _ =>
+    modifyBlockMultiplicative := fun ctx target _ props _ _ =>
       match ctx.ownerId with
       | some oid =>
           if target.id == oid && props.isPoweredCardOrMonsterMoveBlock then Dec.ofScaled 75 2 else Dec.one

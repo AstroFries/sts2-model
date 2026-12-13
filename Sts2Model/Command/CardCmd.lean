@@ -45,6 +45,13 @@ def allocCombatCardClone (cs : CombatState) (card : CardInstance)
   let energyCost := cost.elim card.energyCost fun c => card.energyCost.setThisCombat c
   ({ card with instanceId, deckVersionId := none, energyCost, exhaustOnNextPlay := false }, state)
 
+/-- `CardModel.CreateDupe`: clone for `newOwner`, mark as dupe, and strip `Exhaust`. -/
+def allocCombatCardDupe (cs : CombatState) (card : CardInstance)
+    (newOwner : PlayerId) : CardInstance × CombatState :=
+  let (clone, allocated) := allocCombatCardClone cs card
+  let dupe := ({ clone with ownerId := newOwner, isDupe := true }).removeKeyword .exhaust
+  (dupe, allocated)
+
 private def dispatchCardEnteredCombat (behaviorReg : CombatState → BehaviorRegistry) (cs : CombatState)
     (card : CardInstance) (subs : List (ModId × ModelId)) (isClone : Bool := false) : CombatState :=
   runSnapshotHooks (snapshotCombatListeners cs subs) cs fun current ref =>

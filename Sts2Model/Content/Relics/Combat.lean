@@ -167,7 +167,7 @@ private def vitruvianMinionBehavior : HookBehavior :=
     if source.any (fun card => ctx.playerId == some card.ownerId && card.hasTag .minion) then Dec.ofNat 2
     else Dec.one
   { modifyDamageMultiplicative := fun ctx _ _ _ _ source => multiplier ctx source
-    modifyBlockMultiplicative := fun ctx _ _ _ source => multiplier ctx source }
+    modifyBlockMultiplicative := fun ctx _ _ _ source _ => multiplier ctx source }
 
 /-- `RingOfTheSnake` and `BagOfPreparation` both modify only their owner's first hand draw. -/
 def openingHandRelicBehavior : HookBehavior :=
@@ -436,7 +436,7 @@ def vambraceBehavior : HookBehavior :=
         [(InternalKey.vambraceCardId, none), (InternalKey.vambraceUsed, none)]]
   { beforeCombatStart := fun ctx _ => reset ctx
     afterCombatEnd := fun ctx _ => reset ctx
-    modifyBlockMultiplicative := fun ctx _ _ props cardSource =>
+    modifyBlockMultiplicative := fun ctx _ _ props cardSource _ =>
       if !props.isCardOrMonsterMove then Dec.one
       else match cardSource with
       | none => Dec.one

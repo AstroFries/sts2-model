@@ -216,6 +216,11 @@ def musicBoxUsed : String := "musicBox.used"
 def guiltyCombats : String := "guilty.combatsSeen"
 def waxCombats : String := "wax.combatsSeen"
 def questRoomsEntered : String := "quest.roomsEntered"
+def paelsEyeUsed : String := "paelsEye.used"
+def paelsEyeNotPartOfLastTurn : String := "paelsEye.notPartOfLastTurn"
+def paelsLegionCooldown : String := "paelsLegion.cooldown"
+def paelsLegionPlayId : String := "paelsLegion.playId"
+def wuppyMaxHp : String := "wuppy.maxHp"
 
 end InternalKey
 
