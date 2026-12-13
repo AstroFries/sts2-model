@@ -166,16 +166,23 @@ def prepareSideTurn (cs : CombatState) (reg : BehaviorRegistry) (side : CombatSi
 def runCombatOpeningHooks (cs : CombatState) (rs : RunState) (registry : CombatState → BehaviorRegistry)
     (afterCreatureAdded : CombatState → CombatState := id) : CombatState :=
   let runPhase (state : CombatState) (includeCombat : Bool)
-      (f : HookBehavior → ListenerCtx → CombatState → List HookEffect) :=
+      (f : HookBehavior → ListenerCtx → CombatState → List HookEffect)
+      (pileF : Option (HookBehavior → ListenerCtx → CombatState → List CardPileHookStep) := none) :=
     let snapshot := snapshotRunListeners { rs with players := state.players }
       (if includeCombat then some state else none)
     snapshot.foldl (fun s ref =>
       if containsRunDeckListener s ref || containsListener s ref then
         let reg := registry s
-        executeHookEffects s reg (f (reg ref.modelId) (resolveListenerCtx s ref) s)
+        let next := executeHookEffects s reg (f (reg ref.modelId) (resolveListenerCtx s ref) s)
+        match pileF with
+        | none => next
+        | some pf =>
+            let reg' := registry next
+            executeCardPileHookSteps next reg' (pf (reg' ref.modelId) (resolveListenerCtx next ref) next)
       else s) state
   let entered := runPhase cs false HookBehavior.afterCombatRoomEntered
   let normal := runPhase (afterCreatureAdded entered) true HookBehavior.beforeCombatStart
+    (some HookBehavior.beforeCombatStartPile)
   runPhase normal true HookBehavior.beforeCombatStartLate
 
 /-- Opening draw order: Imbued goes to the bottom in original order and takes
@@ -276,6 +283,23 @@ def applyOneBeforeHandDrawEffect (state : CombatState) (reg : BehaviorRegistry)
                 { pcs with piles := (moveCard pcs.piles cid dest .bottom).1 } }
       else state
   | .removePower ownerId instId => pure (removePowerCommand state reg ownerId (·.instanceId == instId) mods)
+  | .drawFreePower targetPid => do
+      if !state.isInProgress || state.isEnding || isCombatEnding state reg mods then return state
+      let some player := state.findPlayer targetPid | return state
+      if !(state.findCreature player.creatureId).any Creature.isAlive then return state
+      let some pcs := player.combatState | return state
+      let powers := pcs.piles.draw.filter (·.cardType == .power)
+      if powers.isEmpty then return state
+      let nonInnate := powers.filter (!·.hasKeyword .innate)
+      let pool := if nonInnate.isEmpty then powers else nonInnate
+      let some rng := state.combatCardSelectionRng | throw "missing combat card selection RNG"
+      let (some picked, nextRng) := rng.nextItem pool | return state
+      let dest : PileType := if pcs.piles.hand.length ≥ PlayerPiles.maxCardsInHand then .discard else .hand
+      let nextState : CombatState := { state with combatCardSelectionRng := some nextRng }
+      return nextState.updatePlayer targetPid fun p =>
+        { p with combatState := p.combatState.map fun st =>
+            { st with piles := (moveCard st.piles picked.instanceId dest .bottom
+              CardInstance.setToFreeThisCombat).1 } }
   | .choosePower .. | .chooseDistinctFromListToHand .. => throw "interactive beforeHandDraw choice requires setupPlayerTurnResumable"
 
 def runBeforeHandDraw (cs : CombatState) (reg : BehaviorRegistry)

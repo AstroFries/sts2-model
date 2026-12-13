@@ -2727,7 +2727,8 @@ def spawnMonster (spec : SpawnMonsterSpec) (afterAdded : EffectM Unit := pure ()
         | .error msg => fail msg
         | .ok (rolled, next) => pure ({ cs with nicheRng := some next }, rolled)
   let (cs', ids) := spawnEncounterMonstersWithIds cs side [spec]
-  setCombat cs'
+  let cs'' := ids.foldl (fun st cid => Command.dispatchCreatureAddedToCombat st (ctx.behaviorReg st) cid) cs'
+  setCombat cs''
   for newCid in ids do
     withCtx (fun c =>
       { c with

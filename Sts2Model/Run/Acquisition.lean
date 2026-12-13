@@ -89,6 +89,7 @@ private def applyRoomEnteredEffect (room : RoomType) (mapPointType : MapPointTyp
       if mapPointType == .unknown && !isSubroom && currentHp > 0 then
         (r, min maxHp (currentHp + amount))
       else (r, currentHp)
+  | .gainGoldUntilPurchase _ => (r, currentHp)
 
 /-- Apply persistent room-entered callbacks for noncombat rooms and return updated `(player, hp)`. -/
 def afterRunRoomEnteredWithHp (runRelics : RunRelicRegistry) (room : RoomType)
@@ -201,6 +202,76 @@ def applyRunGoldGain (runRelics : RunRelicRegistry) (p : Player) (amount current
     let newMax := maxHp + maxHpGain
     let newHp := if currentHp == 0 then 0 else min newMax (currentHp + maxHpGain)
     (gained, newHp, newMax)
+
+/-- `Hook.ShouldAllowFreeTravel` (`WingedBoots.cs:47–55`): solo only, while uses remain. -/
+def shouldAllowFreeTravel (runRelics : RunRelicRegistry) (players : List Player) : Bool :=
+  players.length == 1 && players.any fun p =>
+    p.isActiveForHooks && p.relics.any fun r =>
+      !r.isMelted && match (runRelics r.modelId).freeTravelMaxUses with
+        | some maxUses => r.counter < Int.ofNat maxUses
+        | none => false
+
+/-- Room-entry effects including conditional gold gain (`MawBank`) and free-travel charges (`WingedBoots`). -/
+def afterRunRoomEnteredFull (runRelics : RunRelicRegistry) (room : RoomType)
+    (mapPointType : MapPointType) (isSubroom usedFreeTravel : Bool) (player : Player)
+    (gold currentHp maxHp : Nat) : Player × Nat × Nat × Nat :=
+  if !player.isActiveForHooks then (player, gold, currentHp, maxHp)
+  else
+    let (relicsRev, gFinal, hpFinal, maxFinal) := player.relics.foldl (fun (acc, g, hp, mhp) r =>
+      if r.isMelted then (r :: acc, g, hp, mhp)
+      else
+        let beh := runRelics r.modelId
+        let (r', g', hp', mhp') := beh.roomEntered.foldl (fun (curR, curG, curHp, curMax) eff =>
+          match eff with
+          | .gainGoldUntilPurchase amount =>
+              if !isSubroom && !curR.internalData.getBoolD InternalKey.mawBankBought then
+                let (gained, nextHp, nextMax) := applyRunGoldGain runRelics player amount curHp curMax
+                (curR, curG + gained, nextHp, nextMax)
+              else (curR, curG, curHp, curMax)
+          | _ =>
+              let (nextR, nextHp) := applyRoomEnteredEffect room mapPointType isSubroom player.deck.length curHp curMax curR eff
+              (nextR, curG, nextHp, curMax)) (r, g, hp, mhp)
+        let r'' :=
+          if usedFreeTravel && !isSubroom then
+            match beh.freeTravelMaxUses with
+            | some maxUses =>
+                if r'.counter < Int.ofNat maxUses then { r' with counter := r'.counter + 1 }
+                else r'
+            | none => r'
+          else r'
+        (r'' :: acc, g', hp', mhp')) ([], gold, currentHp, maxHp)
+    ({ player with relics := relicsRev.reverse }, gFinal, hpFinal, maxFinal)
+
+def enterMapPointFull (runRelics : RunRelicRegistry) (nav : RunNavigationState)
+    (dest : MapCoord) (room : RoomType) (pointType : MapPointType) (currentHp maxHp : Nat) :
+    RunNavigationState × Nat × Nat × Bool :=
+  let hasDirectEdge := nav.actMap.hasEdge nav.currentCoord dest
+  let canFly := !hasDirectEdge && shouldAllowFreeTravel runRelics nav.runState.players &&
+    dest.row == nav.currentCoord.row + 1
+  if hasDirectEdge || canFly then
+    let (playersRev, gFinal, hpFinal, maxFinal) := nav.runState.players.foldl (fun (acc, g, hp, mhp) p =>
+      let (p', g', hp', mhp') := afterRunRoomEnteredFull runRelics room pointType false canFly p g hp mhp
+      (p' :: acc, g', hp', mhp')) ([], nav.runState.gold, currentHp, maxHp)
+    let rs' := { nav.runState with
+      gold := gFinal
+      currentRoom := room
+      players := playersRev.reverse
+      totalFloors := nav.runState.totalFloors + 1 }
+    ({ nav with
+       runState := rs'
+     , currentCoord := dest
+     , visited := nav.visited ++ [dest] }, hpFinal, maxFinal, true)
+  else
+    (nav, currentHp, maxHp, false)
+
+/-- `Hook.AfterItemPurchased` (`MawBank.cs:52–69`): positive-gold purchase disables the relic. -/
+def afterMerchantPurchase (runRelics : RunRelicRegistry) (player : Player) (goldSpent : Nat) : Player :=
+  if !player.isActiveForHooks || goldSpent == 0 then player
+  else
+    { player with relics := player.relics.map fun r =>
+        if !r.isMelted && (runRelics r.modelId).disableOnPurchase then
+          { r with internalData := r.internalData.setBool InternalKey.mawBankBought true }
+        else r }
 
 private def upgradeFromEgg (upgradeSpec : CardUpgradeLookup) (stage : RunCardStage)
     (cardType : CardType) (baseOnly : Bool) (card : CardInstance) : Except String CardInstance :=
@@ -334,6 +405,11 @@ private def resolvePickupCards (kind : DeckEnchantment) (amount : Int) (selectio
       unless selected.isNone do throw "unexpected deck enchantment selection"
       let deck ← deck.mapM fun c => if kind.canEnchant c then enchant c else pure c
       return (deck, rng)
+  | .basicTag tag =>
+      unless selected.isNone do throw "unexpected deck enchantment selection"
+      let deck ← deck.mapM fun c =>
+        if c.rarity == .basic && c.hasTag tag && kind.canEnchant c then enchant c else pure c
+      return (deck, rng)
   | .random count =>
       unless selected.isNone do throw "unexpected deck enchantment selection"
       let some parent := rng | throw "missing player non-combat generation RNG"
@@ -431,6 +507,18 @@ def applyVictoryRelics (runRelics : RunRelicRegistry) (lookup : CardUpgradeLooku
       if room == target then
         let (deck, next) ← upgradeRandomDeck lookup none count owner.deck owner.nonCombatGenerationRng
         owner := { owner with deck, nonCombatGenerationRng := next }
+    if let some (target, every) := behavior.upgradeDeckEveryNCombats then
+      if room == target && every > 0 then
+        let seen := r.counter + 1
+        owner := { owner with relics := owner.relics.set i { r with counter := seen } }
+        if seen % Int.ofNat every == 0 then
+          let some stream := owner.nonCombatGenerationRng | throw "missing player non-combat generation RNG"
+          let eligible := owner.deck.filter (Command.canOfferCardUpgradeWith lookup)
+          let (picked?, next) := stream.nextItem eligible
+          let deck ← match picked? with
+            | none => pure owner.deck
+            | some card => upgradeDeckInstances lookup owner.deck [card.instanceId]
+          owner := { owner with deck, nonCombatGenerationRng := some next }
   return owner
 
 /-- Use the same damage and death-prevention hooks as combat, but without combat
@@ -501,6 +589,15 @@ def transformTargets (deck : List CardInstance) (selection : TransformSelection)
   match selection with
   | .chosen n _ =>
     selectDeckInstances ((deck.filter fun c => c.cardType != .quest && c.isRemovable).map (·.instanceId)) n selected
+  | .chosenToCard _ maxCount =>
+    let eligible := (deck.filter fun c => c.cardType != .quest && c.isRemovable).map (·.instanceId)
+    if eligible.isEmpty then
+      if selected.isNone || selected == some [] then .ok [] else .error "unexpected automatic deck selection"
+    else match selected with
+      | none => .error "missing deck selection"
+      | some ids =>
+        if ids.length ≤ maxCount && ids.eraseDups.length == ids.length && ids.all eligible.contains then .ok ids
+        else .error "invalid deck selection"
   | .firstBasics _ =>
     unless selected.isNone do throw "unexpected basic card selection"
     return [CardTag.strike, .defend].filterMap fun tag =>
@@ -509,6 +606,28 @@ def transformTargets (deck : List CardInstance) (selection : TransformSelection)
     unless selected.isNone do throw "unexpected basic card selection"
     return (deck.filter fun c => c.isRemovable && c.rarity == .basic &&
       (c.hasTag .strike || c.hasTag .defend)).map (·.instanceId)
+  | .firstTranscendence pairs =>
+    unless selected.isNone do throw "unexpected transcendence card selection"
+    match deck.find? fun c =>
+      c.modelId.category == ModelCategory.card.slug && (pairs.lookup c.modelId.entry).isSome with
+    | none => throw "missing transcendence starter card"
+    | some src =>
+      unless src.isRemovable do throw "untransformable transcendence starter card"
+      return [src.instanceId]
+
+private def buildFixedTransformCard (lookup : CardUpgradeLookup) (factory : CardFactory)
+    (pid : PlayerId) (nextId : CardInstanceId) (src : CardInstance)
+    (entry : String) (requireCompat : Bool) : Except String CardInstance := do
+  let some card := factory entry pid nextId | throw s!"unknown transformation card: {entry}"
+  let card ← if src.upgradeLevel > 0 && (!requireCompat || Command.canOfferCardUpgradeWith lookup card) then
+    Command.upgradeCardWith lookup card else pure card
+  match src.enchantment with
+  | none => pure card
+  | some ench =>
+      let some kind := DeckEnchantment.fromModelId ench.modelId
+        | throw s!"unsupported transformation enchantment: {ench.modelId.entry}"
+      if requireCompat && !kind.canEnchant card false then pure card
+      else kind.applyToCard ench.amount card false
 
 /-- CardCmd.cs:378–458. Allocate replacements in request order, remove the originals,
     then append in order of their indices at removal. Individual calls settle immediately. -/
@@ -520,8 +639,11 @@ private def transformDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLoo
   let ids ← transformTargets s.owner.deck selection selected
   if ids.isEmpty then return (nav, s)
   let streams := nav.rngsFor pid
-  let some stream := streams.transformations | throw "missing player Transformations RNG"
-  let mut rng := stream
+  let needsRng := match selection with
+    | .chosenToCard .. | .firstTranscendence .. => false
+    | _ => true
+  let mut rng? := streams.transformations
+  if needsRng && rng?.isNone then throw "missing player Transformations RNG"
   let mut history := nav.relicCardHistory
   let mut acc := { s with nextId := freshDeckId s.owner.deck s.nextId }
   let groups := match selection with
@@ -533,19 +655,29 @@ private def transformDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLoo
       let some i := acc.owner.deck.findIdx? (·.instanceId == id) | throw "missing transformation target"
       let some src := acc.owner.deck[i]? | throw "invalid deck index"
       unless src.isRemovable && src.ownerId == pid do throw "invalid transformation target"
-      let (some entry, next) := rng.nextItem (← pool acc.owner src) | throw "empty transformation pool"
-      let some card := factory entry pid acc.nextId | throw s!"unknown transformation card: {entry}"
       let card ← match selection with
-        | .chosen _ true => Command.upgradeCardWith lookup card
-        | _ => pure card
+        | .chosenToCard entry _ =>
+            buildFixedTransformCard lookup factory pid acc.nextId src entry true
+        | .firstTranscendence pairs =>
+            let some entry := pairs.lookup src.modelId.entry
+              | throw s!"missing transcendence target: {src.modelId.entry}"
+            buildFixedTransformCard lookup factory pid acc.nextId src entry false
+        | _ => do
+            let some stream := rng? | throw "missing player Transformations RNG"
+            let (some entry, next) := stream.nextItem (← pool acc.owner src) | throw "empty transformation pool"
+            let some card := factory entry pid acc.nextId | throw s!"unknown transformation card: {entry}"
+            rng? := some next
+            match selection with
+            | .chosen _ true => Command.upgradeCardWith lookup card
+            | _ => pure card
       batch := batch ++ [(i, src.modelId, card)]
       acc := { acc with owner.deck := acc.owner.deck.eraseIdx i }
-      rng := next
     for (_, original, card) in batch.mergeSort (fun a b => a.1 ≤ b.1) do
       acc ← acc.add reg lookup card
       history := history ++ [.cardTransformation nav.runState.currentActIndex nav.runState.totalFloors
         pid original card.modelId]
-  return ({ nav.setPlayerRngs pid { streams with transformations := some rng } with relicCardHistory := history }, acc)
+  let nav' := if needsRng then nav.setPlayerRngs pid { streams with transformations := rng? } else nav
+  return ({ nav' with relicCardHistory := history }, acc)
 
 def preventsPotionProcurement (reg : RunRelicRegistry) (p : Player) : Bool :=
   p.isActiveForHooks && p.relics.any fun r => !r.isMelted && (reg r.modelId).preventPotionProcurement
@@ -584,7 +716,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   match beh.pickup with
-  | .generatedDeck _ | .offerRewards _ =>
+  | .generatedDeck _ | .offerRewards _ | .grantCardAndOfferRewards .. =>
     unless deferOffers do throw "relic offer requires Expedition"
   | _ => pure ()
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
@@ -615,7 +747,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         pure (← upgradeDeckInstances upgradeSpec owner.deck ids, rngs.nonCombatGeneration)
     | .removeDeckCards count _ => do
         pure (← removeSelectedCards owner.deck count selected, rngs.nonCombatGeneration)
-    | .duplicateDeckCard | .grantDeckCards .. | .transformDeck .. =>
+    | .duplicateDeckCard | .grantDeckCards .. | .grantCardAndOfferRewards .. | .transformDeck .. =>
         pure (owner.deck, rngs.nonCombatGeneration)
     | _ => do
         unless selected.isNone do throw "unexpected deck enchantment selection"
@@ -666,6 +798,24 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         let result ← grantDeckCards runRelics upgradeSpec cardFactory behaviors nav.runState
           ⟨owner, nav.runState.gold, currentHp, maxHp, nextCardId⟩ entry count effect selected
         pure ({ nav with runState.gold := result.gold }, result.owner, result.hp, result.maxHp, result.nextId)
+    | .grantCardAndOfferRewards entry _ => do
+        unless nav.runState.players.length == 1 do throw s!"unsupported multiplayer deck grant for {mid.entry}"
+        let result ← grantDeckCards runRelics upgradeSpec cardFactory behaviors nav.runState
+          ⟨owner, nav.runState.gold, currentHp, maxHp, nextCardId⟩ entry 1 .none selected
+        pure ({ nav with runState.gold := result.gold }, result.owner, result.hp, result.maxHp, result.nextId)
+    | .replaceStarterRelic upgrades fallback => do
+        unless nav.runState.players.length == 1 do throw s!"unsupported multiplayer starter replacement for {mid.entry}"
+        let some idx := owner.relics.findIdx? (·.rarity == .starter) | throw "missing starter relic"
+        let orig := owner.relics[idx]!
+        let nextEntry := (upgrades.lookup orig.modelId.entry).getD fallback
+        let nextMid := ModelId.mkRelic nextEntry
+        let nextBeh := runRelics nextMid
+        let some nextRarity := nextBeh.rarity | throw s!"unknown replacement relic: {nextEntry}"
+        unless nextBeh.pickup == .none do throw s!"unsupported replacement pickup: {nextEntry}"
+        let replacement : RelicInstance := { modelId := nextMid, rarity := nextRarity, counter := nextBeh.initialCounter }
+        let owner := { owner with relics := owner.relics.set idx replacement }
+        let nav := if nextBeh.stackable then nav else { nav with grabBag := nav.grabBag.removeRelic nextMid }
+        pure (nav, owner, currentHp, maxHp, nextCardId)
     | _ => pure (nav, { owner with deck }, currentHp, maxHp, nextCardId)
   let nav' := { nav with runState.players := nav.runState.players.map fun p =>
     if p.playerId == pid then owner else p }

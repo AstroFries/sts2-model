@@ -688,4 +688,72 @@ theorem chosenTransform_eligible (deck : List CardInstance) (n : Nat) (up : Bool
   simp at hc
   exact ⟨c, hc.1, same, hc.2⟩
 
+theorem deckEnchantment_fromModelId_roundtrip (kind : DeckEnchantment) :
+    DeckEnchantment.fromModelId kind.modelId = some kind := by
+  cases kind <;> decide
+
+private theorem addKeyword_preserves_energyCost (c : CardInstance) (kw : CardKeyword) :
+    (c.addKeyword kw).energyCost = c.energyCost := by
+  unfold CardInstance.addKeyword
+  split <;> rfl
+
+private theorem addKeyword_hasKeyword (c : CardInstance) (kw : CardKeyword) :
+    (c.addKeyword kw).hasKeyword kw = true := by
+  unfold CardInstance.addKeyword
+  split
+  · assumption
+  · simp [CardInstance.hasKeyword]
+
+theorem tezcatarasEmber_sets_zero_cost_and_eternal (card next : CardInstance) (amount : Int)
+    (hNonX : card.energyCost.costsX = false) (hNonNeg : 0 ≤ card.energyCost.baseCost)
+    (hCan : card.isCanonical = false)
+    (applied : DeckEnchantment.tezcatarasEmber.applyToCard amount card true = .ok next) :
+    next.energyCost.baseCost = 0 ∧ next.hasKeyword .eternal = true ∧ next.isRemovable = false := by
+  unfold DeckEnchantment.applyToCard at applied
+  split at applied
+  · cases applied
+    have hCost : card.energyCost.getWithModifiers card.isCanonical CostModifiers.none = card.energyCost.baseCost := by
+      simp [CardEnergyCost.getWithModifiers, hCan, hNonX, show ¬(card.energyCost.baseCost < 0) by omega,
+        CostModifiers.none]
+      omega
+    have hUpg : (card.energyCost.upgradeBy (-card.energyCost.baseCost)).baseCost = 0 := by
+      unfold CardEnergyCost.upgradeBy
+      rw [hNonX]
+      by_cases hZero : -card.energyCost.baseCost = 0
+      · simp [hZero]; omega
+      · simp [hZero]; omega
+    refine ⟨?_, addKeyword_hasKeyword _ .eternal, ?_⟩
+    · rw [addKeyword_preserves_energyCost]
+      dsimp only
+      rw [hCost]
+      exact hUpg
+    · simp [CardInstance.isRemovable, addKeyword_hasKeyword]
+  · contradiction
+
+theorem wingedBoots_exhausted_no_freeTravel (runRelics : RunRelicRegistry) (p : Player) (r : RelicInstance)
+    (hSolo : p.relics = [r])
+    (hBoots : (runRelics r.modelId).freeTravelMaxUses = some 3)
+    (hSpent : 3 ≤ r.counter) :
+    shouldAllowFreeTravel runRelics [p] = false := by
+  unfold shouldAllowFreeTravel
+  by_cases hAct : p.isActiveForHooks
+  · by_cases hMelt : r.isMelted
+    · simp [hSolo, hAct, hMelt]
+    · simp [hSolo, hAct, hMelt, hBoots]
+      omega
+  · simp [hAct]
+
+theorem cookRestSite_requires_two_removable (runRelics : RunRelicRegistry) (p : Player) (r : RelicInstance)
+    (hRelics : p.relics = [r])
+    (hCleaver : (runRelics r.modelId).addsRestSiteOption = some .cook)
+    (hLift : (runRelics r.modelId).restSiteLiftMax = none)
+    (hFew : p.deck.countP (·.isRemovable) < 2) :
+    .cook ∉ availableRestSiteOptions runRelics p := by
+  unfold availableRestSiteOptions
+  by_cases hAct : p.isActiveForHooks
+  · by_cases hMelt : r.isMelted
+    · simp [hAct, hRelics, hMelt]
+    · simp [hAct, hRelics, hMelt, hCleaver, hLift, Nat.not_le.mpr hFew]
+  · simp [hAct]
+
 end Sts2Proofs

@@ -13,6 +13,7 @@ open Sts2Model.Model
 /-- Permanent enchantments implemented by the run command. All are nonstackable. -/
 inductive DeckEnchantment where
   | goopy | instinct | momentum | sharp | adroit | nimble | swift | glam | royallyApproved
+  | imbued | tezcatarasEmber | clone
   deriving Repr, DecidableEq
 
 namespace DeckEnchantment
@@ -27,6 +28,26 @@ def modelId : DeckEnchantment → ModelId
   | .swift => ModelId.mkEnchantment "SWIFT"
   | .glam => ModelId.mkEnchantment "GLAM"
   | .royallyApproved => ModelId.mkEnchantment "ROYALLY_APPROVED"
+  | .imbued => ModelId.mkEnchantment "IMBUED"
+  | .tezcatarasEmber => ModelId.mkEnchantment "TEZCATARAS_EMBER"
+  | .clone => ModelId.mkEnchantment "CLONE"
+
+def fromModelId (mid : ModelId) : Option DeckEnchantment :=
+  if mid.category != ModelCategory.enchantment.slug then none
+  else match mid.entry with
+    | "GOOPY" => some .goopy
+    | "INSTINCT" => some .instinct
+    | "MOMENTUM" => some .momentum
+    | "SHARP" => some .sharp
+    | "ADROIT" => some .adroit
+    | "NIMBLE" => some .nimble
+    | "SWIFT" => some .swift
+    | "GLAM" => some .glam
+    | "ROYALLY_APPROVED" => some .royallyApproved
+    | "IMBUED" => some .imbued
+    | "TEZCATARAS_EMBER" => some .tezcatarasEmber
+    | "CLONE" => some .clone
+    | _ => none
 
 /-- `EnchantmentModel.CanEnchant` plus the concrete tag/type restriction. -/
 def canEnchant (kind : DeckEnchantment) (card : CardInstance) (inDeck : Bool := true) : Bool :=
@@ -34,12 +55,13 @@ def canEnchant (kind : DeckEnchantment) (card : CardInstance) (inDeck : Bool := 
     (match card.cardType with | .status | .curse | .quest => false | _ => true) &&
     (match kind with
      | .goopy => card.hasTag .defend
-     | .adroit | .swift | .glam => true
+     | .adroit | .swift | .glam | .tezcatarasEmber | .clone => true
      | .nimble => card.gainsBlock
      | .instinct | .momentum | .sharp => card.cardType == .attack
-     | .royallyApproved => card.cardType == .attack || card.cardType == .skill)
+     | .royallyApproved => card.cardType == .attack || card.cardType == .skill
+     | .imbued => card.cardType == .skill)
 
-/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`). -/
+/-- `CardCmd.Enchant` first attaches, then invokes `ModifyCard` (`Goopy`, `RoyallyApproved`, `TezcatarasEmber`). -/
 def applyToCard (kind : DeckEnchantment) (amount : Int) (card : CardInstance)
     (inDeck : Bool) : Except String CardInstance :=
   if kind.canEnchant card inDeck then
@@ -47,6 +69,10 @@ def applyToCard (kind : DeckEnchantment) (amount : Int) (card : CardInstance)
     let withKw := match kind with
       | .goopy => attached.addKeyword .exhaust
       | .royallyApproved => (attached.addKeyword .innate).addKeyword .retain
+      | .tezcatarasEmber =>
+          let delta := -attached.energyCost.getWithModifiers attached.isCanonical CostModifiers.none
+          let ecost := attached.energyCost.upgradeBy delta
+          ({ attached with energyCost := { ecost with wasJustUpgraded := false } }).addKeyword .eternal
       | _ => attached
     .ok withKw
   else .error s!"cannot enchant deck card {card.instanceId}"
@@ -73,6 +99,8 @@ theorem applyToDeckCard_preserves_identity (kind : DeckEnchantment) (amount : In
       have h2 := addKeyword_preserves_identity
         ({ card with enchantment := some { modelId := DeckEnchantment.modelId .royallyApproved, amount } }.addKeyword .innate) .retain
       exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
+    · cases applied
+      exact addKeyword_preserves_identity _ .eternal
     · cases applied; exact ⟨rfl, rfl⟩
   · contradiction
 
@@ -80,6 +108,7 @@ end DeckEnchantment
 
 inductive DeckSelection where
   | all
+  | basicTag (tag : CardTag)
   | range (minimum maximum : Nat)
   | shuffledRange (minimum maximum : Nat)
   | random (count : Nat)
@@ -98,20 +127,24 @@ inductive DeckGrantEffect where
 inductive RunRewardSpec where
   | potion
   | relic
+  | relicOfRarity (rarity : RelicRarity)
   | cards (encounter : Bool)
   | uniformCards (rarity : CardRarity)
   deriving Repr, DecidableEq
 
 inductive TransformSelection where
   | chosen (count : Nat) (upgrade : Bool)
+  | chosenToCard (entry : String) (maxCount : Nat)
   | firstBasics (maxHpLoss : Nat)
   | allBasics
+  | firstTranscendence (pairs : List (String × String))
   deriving Repr, DecidableEq
 
 inductive GeneratedDeckPickup where
   | singleRare
   | chooseRare (extra : String)
   | chooseColorless
+  | scrollBundles
   deriving Repr, DecidableEq
 
 inductive CombatRelicBonus where
@@ -136,8 +169,10 @@ inductive RunRelicPickup where
   | duplicateDeckCard
   | stockPotions (slots count : Nat) (newSlotsOnly : Bool)
   | offerRewards (offers : List RunRewardSpec)
+  | grantCardAndOfferRewards (entry : String) (offers : List RunRewardSpec)
   | generatedDeck (kind : GeneratedDeckPickup)
   | transformDeck (selection : TransformSelection)
+  | replaceStarterRelic (upgrades : List (String × String)) (fallback : String)
   deriving Repr, DecidableEq
 
 /-- Original hooks operate on detached reward/merchant options or a previously unpiled card. -/
@@ -165,6 +200,7 @@ inductive RunRoomEnteredEffect where
   | healOnRoom (room : RoomType) (amount : Nat)
   | healPerDeckCardsOnRoom (room : RoomType) (perCards : Nat) (healPerBatch : Nat)
   | healOnUnknownMapPoint (amount : Nat)
+  | gainGoldUntilPurchase (amount : Nat)
   deriving Repr, DecidableEq
 
 inductive RunDeckCardAddedEffect where
@@ -175,7 +211,7 @@ inductive RunDeckCardAddedEffect where
   deriving Repr, DecidableEq
 
 inductive RestSiteOptionKind where
-  | heal | smith | lift | dig
+  | heal | smith | lift | dig | cook | clone | kindle
   deriving Repr, DecidableEq, Inhabited
 
 inductive RewardCardOfferKind where
@@ -218,6 +254,10 @@ structure RunRelicBehavior where
   restSiteHealRewards         : List RunRewardSpec := []
   afterRestHealMaxHp          : Nat := 0
   upgradeDeckOnVictory        : Option (RoomType × Nat) := none
+  upgradeDeckEveryNCombats    : Option (RoomType × Nat) := none
+  freeTravelMaxUses           : Option Nat := none
+  disableOnPurchase           : Bool := false
+  restSiteKindleAmount        : Option Nat := none
   keepRemainingRestSiteOptions : Bool := false
   modeledInStandardRoom       : Bool := false
   modeledInStandardReward     : Bool := false

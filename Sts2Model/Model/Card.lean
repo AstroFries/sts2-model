@@ -49,6 +49,8 @@ def damageBonus (e : EnchantmentInstance) (props : ValueProp) : Dec :=
     if props.isPoweredAttack then Dec.ofInt e.momentumDamage else Dec.zero
   else if e.modelId == ModelId.mkEnchantment "VIGOROUS" then
     if props.isPoweredAttack && !e.disabled then Dec.ofInt e.amount else Dec.zero
+  else if e.modelId == ModelId.mkEnchantment "TEZCATARAS_EMBER" then
+    if props.isPoweredAttack then Dec.ofNat 3 else Dec.zero
   else e.damageAdd
 
 def damageFactor (e : EnchantmentInstance) (props : ValueProp) : Dec :=

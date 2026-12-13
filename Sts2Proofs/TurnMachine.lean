@@ -772,6 +772,35 @@ private theorem spawnEncounterMonsters_preserves_orbCapacities (cs : CombatState
   dsimp only
   cases side <;> rfl
 
+private theorem spawnEncounterMonstersWithIds_fst_preserves_orbCapacities (cs : CombatState)
+    (side : CombatSide) (specs : List SpawnMonsterSpec) :
+    playerOrbCapacities (spawnEncounterMonstersWithIds cs side specs).1 = playerOrbCapacities cs := by
+  unfold spawnEncounterMonstersWithIds
+  dsimp only
+  cases side <;> rfl
+
+private theorem dispatchCreatureAddedToCombat_preserves_orbCapacities (cs : CombatState)
+    (reg : BehaviorRegistry) (creatureId : CreatureId) (subs : List (ModId × ModelId)) :
+    playerOrbCapacities (dispatchCreatureAddedToCombat cs reg creatureId subs) = playerOrbCapacities cs := by
+  unfold dispatchCreatureAddedToCombat
+  split
+  · rfl
+  · unfold runSnapshotHooks
+    apply foldl_preserves_orbCapacities
+    intro state ref
+    split
+    · dsimp only
+      cases state.findCreature creatureId with
+      | none => rfl
+      | some creature =>
+          dsimp only
+          apply foldl_preserves_orbCapacities
+          intro next eff
+          cases eff with
+          | applyPower tid power amount applier =>
+              exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
+    · rfl
+
 private theorem addGeneratedCardBasicOne_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (entry : String) (pile : PileType) (pos : CardPilePosition)
     (subs : List (ModId × ModelId)) :
@@ -1025,7 +1054,8 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
               | .spawnPair first second powers applier factor =>
                   spawnPair s reg first second powers applier factor subs
               | .spawnMonsters side specs =>
-                  spawnEncounterMonsters s side specs
+                  let (spawned, ids) := spawnEncounterMonstersWithIds s side specs
+                  ids.foldl (fun st cid => dispatchCreatureAddedToCombat st reg cid subs) spawned
               | .stunMonster tid followUp =>
                   let fallback := ((s.findCreature tid).bind (·.monster)).elim "" fun m =>
                     m.stateLog.getLast?.getD m.currentMoveId
@@ -1083,10 +1113,16 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
                   · rfl
                   · split
                     · rfl
-                    · split
-                      · exact spawnEncounterMonsters_preserves_orbCapacities _ _ _
-                      · rw [applyPower_preserves_orbCapacities, spawnEncounterMonsters_preserves_orbCapacities]
-                        rfl
+                    · dsimp only
+                      split
+                      · rw [foldl_preserves_orbCapacities]
+                        · exact spawnEncounterMonstersWithIds_fst_preserves_orbCapacities _ _ _
+                        · intro state cid
+                          exact dispatchCreatureAddedToCombat_preserves_orbCapacities _ _ _ _
+                      · rw [applyPower_preserves_orbCapacities, foldl_preserves_orbCapacities]
+                        · exact spawnEncounterMonstersWithIds_fst_preserves_orbCapacities _ _ _
+                        · intro state cid
+                          exact dispatchCreatureAddedToCombat_preserves_orbCapacities _ _ _ _
               | spawnPair first second powers applier factor =>
                   dsimp only
                   unfold spawnPair
@@ -1094,12 +1130,18 @@ private theorem dispatchConfirmedDeath_preserves_orbCapacities (cs : CombatState
                   · rfl
                   · dsimp only
                     change playerOrbCapacities (powers.foldl _ _) = playerOrbCapacities st
-                    rw [foldl_preserves_orbCapacities, spawnEncounterMonsters_preserves_orbCapacities]
-                    · rfl
+                    rw [foldl_preserves_orbCapacities, foldl_preserves_orbCapacities]
+                    · exact spawnEncounterMonstersWithIds_fst_preserves_orbCapacities _ _ _
+                    · intro state cid
+                      exact dispatchCreatureAddedToCombat_preserves_orbCapacities _ _ _ _
                     · intro state pair
                       exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
               | spawnMonsters side specs =>
-                  exact spawnEncounterMonsters_preserves_orbCapacities _ _ _
+                  dsimp only
+                  rw [foldl_preserves_orbCapacities]
+                  · exact spawnEncounterMonstersWithIds_fst_preserves_orbCapacities _ _ _
+                  · intro state cid
+                    exact dispatchCreatureAddedToCombat_preserves_orbCapacities _ _ _ _
               | stunMonster tid followUp =>
                   exact stunMonster_preserves_orbCapacities _ _ _ none
               | applyPower tid power amount applier =>
