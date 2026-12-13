@@ -36,6 +36,15 @@ private def slumberingEssenceBehavior : HookBehavior :=
           else []
       | _ => [] }
 
+private def imbuedBehavior : HookBehavior :=
+  { afterAutoPrePlay := fun ctx _ player =>
+      match ctx.ref with
+      | .enchantment pid cid _ =>
+          if pid == player.playerId && player.combatState.any (·.turnNumber ≤ 1) then
+            [.autoPlayCard pid cid]
+          else []
+      | _ => [] }
+
 def enchantmentEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("GLAM", fun _ => disableOnPlayBehavior)
   , ("VIGOROUS", fun _ => disableOnPlayBehavior)
@@ -43,6 +52,7 @@ def enchantmentEntries : List (String × (CombatState → HookBehavior)) :=
   , ("SOWN", fun _ => disableOnPlayBehavior)
   , ("GOOPY", fun _ => goopyBehavior)
   , ("SLUMBERING_ESSENCE", fun _ => slumberingEssenceBehavior)
+  , ("IMBUED", fun _ => imbuedBehavior)
   ]
 
 end Sts2Model.Content

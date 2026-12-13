@@ -340,12 +340,21 @@ def executeCardPileHookSteps (cs : CombatState) (reg : BehaviorRegistry) (steps 
         else match makeCardFromReg reg entry pid s.nextInstanceId with
         | none => s
         | some c => finishGeneratedCard (fun _ => reg) s.allocInstanceId.2 c none .hand .bottom modSubscribers
-    | .cloneToHand source =>
+    | .generateCards pid entry pile pos count creator =>
+        Id.run do
+          let mut st := s
+          for _ in [:count] do
+            if !st.isInProgress || st.isEnding || isCombatEnding st reg modSubscribers then break
+            if let some c := makeCardFromReg reg entry pid st.nextInstanceId then
+              st := finishGeneratedCard (fun _ => reg) st.allocInstanceId.2 c creator pile pos modSubscribers
+          return st
+    | .cloneToHand source extraKeywords =>
         if !s.isInProgress then s
         else
           let card := ((s.findPlayer source.ownerId).bind (·.combatState)).bind
             (fun pcs => pcs.piles.findCard source.instanceId) |>.getD source
           let (clone, allocated) := allocCombatCardClone s card
+          let clone := extraKeywords.foldl CardInstance.addKeyword clone
           finishGeneratedCard (fun _ => reg) allocated clone (some card.ownerId) .hand .bottom modSubscribers
             (isClone := true)
     | .gainEnergyByPlayCount pid cid amount =>

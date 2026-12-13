@@ -128,6 +128,46 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , pickup "NEW_LEAF" .ancient (.transformDeck (.chosen 1 false))
   , pickup "PANDORAS_BOX" .ancient (.transformDeck .allBasics)
   , combatRunStd "STORYTELLER" .starter
+  , combatRunStd "BLACK_BLOOD" .starter
+  , combatRunStd "RING_OF_THE_DRAKE" .starter
+  , combatRunStd "PHYLACTERY_UNBOUND" .starter
+  , combatRunStd "INFUSED_CORE" .starter
+  , pickup "ELECTRIC_SHRYMP" .ancient (.enchantDeck .imbued 1 (.range 1 1))
+  , pickup "NUTRITIOUS_SOUP" .ancient (.enchantDeck .tezcatarasEmber 1 (.basicTag .strike))
+  , pickup "CLAWS" .ancient (.transformDeck (.chosenToCard "MAUL" 6))
+  , pickup "ARCHAIC_TOOTH" .ancient (.transformDeck (.firstTranscendence
+      [ ("BASH", "BREAK"), ("NEUTRALIZE", "SUPPRESS"), ("UNLEASH", "PROTECTOR")
+      , ("FALLING_STAR", "METEOR_SHOWER"), ("DUALCAST", "QUADCAST"), ("FOOLISH_SHOT", "DIVINE_SHOT") ]))
+  , ("PAELS_GROWTH", { rarity := some .ancient, pickup := .enchantDeck .clone 4 (.range 1 1)
+                       , addsRestSiteOption := some .clone
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("MEAT_CLEAVER", { rarity := some .ancient, addsRestSiteOption := some .cook
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("PUMPKIN_CANDLE", { rarity := some .ancient, initialCounter := 5
+                         , addsRestSiteOption := some .kindle, restSiteKindleAmount := some 5
+                         , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("FISHING_ROD", { rarity := some .ancient, initialCounter := 0
+                      , upgradeDeckEveryNCombats := some (.monster, 3)
+                      , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("MAW_BANK", { rarity := some .event, roomEntered := [.gainGoldUntilPurchase 12]
+                   , disableOnPurchase := true
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("WINGED_BOOTS", { rarity := some .ancient, initialCounter := 0
+                       , freeTravelMaxUses := some 3
+                       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "TOUCH_OF_OROBAS" .ancient (.replaceStarterRelic
+      [ ("BURNING_BLOOD", "BLACK_BLOOD"), ("RING_OF_THE_SNAKE", "RING_OF_THE_DRAKE")
+      , ("DIVINE_RIGHT", "DIVINE_DESTINY"), ("BOUND_PHYLACTERY", "PHYLACTERY_UNBOUND")
+      , ("CRACKED_CORE", "INFUSED_CORE"), ("SONG_BOW", "STORYTELLER") ] "CIRCLET")
+  , pickup "CALLING_BELL" .ancient (.grantCardAndOfferRewards "CURSE_OF_THE_BELL"
+      [.relicOfRarity .common, .relicOfRarity .uncommon, .relicOfRarity .rare])
+  , pickup "SCROLL_BOXES" .ancient (.cardBundles (ModelId.mkCharacter "DEFECT") "CLAW")
+  , combatRunStd "PHILOSOPHERS_STONE" .ancient
+  , ("BRILLIANT_SCARF", { rarity := some .ancient, initialCounter := 0
+                          , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "MUSIC_BOX" .ancient
+  , combatRunStd "JEWELED_MASK" .ancient
+  , event "TEA_OF_DISCOURTESY" 1
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=

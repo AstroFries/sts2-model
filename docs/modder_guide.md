@@ -233,7 +233,9 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 用 `s.step vanillaEffectEnv (.chooseAncientRelic slot)` 领取，槽位从 0 开始。`AncientSpec.supportedPickups` 列出可领取项，拒绝未实现效果。Tanx 的 Tri-Boomerang 若有超过三张可附魔攻击牌，必须提交三张不同的永久牌实例，例如 `.chooseAncientRelic 2 (some [8, 1, 4])`；恰好三张时省略选择。成功后 `.leaveRoom`。
 
-二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。入场先结算治疗；选中已建模的 Pael’s Claw、Pael’s Blood、Pael’s Horn 或 Pael’s Tears 后才可 `.leaveRoom`。这不生成古神或候选，也不把未建模的遗物当成无效果领取。
+若领取后进入 `.relicCardChoice`，用 `.chooseRelicCard (some 0)` 选第一张，或 `.chooseRelicCard none` 跳过。Scroll Boxes 进入 `.relicBundleChoice`，必须用 `.chooseRelicBundle 0` 或 `.chooseRelicBundle 1` 选一整包；Dingy Rug 不会加入无色牌。Calling Bell 进入 `.rewards`，用 `.leaveRewards` 返回。等到 `.ancient .settled` 后再离房。
+
+二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。Pael’s Growth 可给永久牌附加 Clone，之后在营火使用 `.restClone` 复制所有带该附魔的牌。持有 Meat Cleaver 时用 `.restCook [4, 1]` 移除两张不同的可移除牌并增加 5 点最大生命；持有 Pumpkin Candle 时用 `.restKindle` 增加 5 场充能。
 
 三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet、Glitter、Signet Ring、Jewelry Box、Looming Fruit 与 Delicate Frond。Darv 还可领取 Snecko Eye、Velvet Choker、Black Star 和仅限二幕的 Sozu，Tanx 还可领取 Crossbow、Iron Club、Throwing Axe 和 Tanx’s Whistle。
 

@@ -23,7 +23,7 @@ private def diadem := ModelId.mkRelic "DIAMOND_DIADEM"
 private def antler := ModelId.mkRelic "BLESSED_ANTLER"
 private def bracelet := ModelId.mkRelic "BEAUTIFUL_BRACELET"
 private def glitter := ModelId.mkRelic "GLITTER"
-private def unmodeled := ModelId.mkRelic "BRILLIANT_SCARF"
+private def unmodeled := ModelId.mkRelic "FUR_COAT"
 private def offers : List ModelId := [diadem, bracelet, antler]
 private def more : List ModelId := [unmodeled, glitter, diadem]
 

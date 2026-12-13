@@ -210,6 +210,9 @@ def slothCardsPlayed : String := "sloth.cardsPlayed"
 def adaptableReviving : String := "adaptableReviving"
 def nemesisIntangible : String := "nemesisIntangible"
 def dampenCasters : String := "dampen.casters"
+def mawBankBought : String := "mawBank.bought"
+def musicBoxCardId : String := "musicBox.cardId"
+def musicBoxUsed : String := "musicBox.used"
 
 end InternalKey
 

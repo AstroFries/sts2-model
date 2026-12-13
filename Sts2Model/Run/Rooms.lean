@@ -143,6 +143,7 @@ def availableRestSiteOptions (runRelics : RunRelicRegistry) (p : Player) : List 
         match beh.addsRestSiteOption, beh.restSiteLiftMax with
         | some .lift, some (maxLifts, key) =>
             if r.internalData.getNatD key 0 < maxLifts then some .lift else none
+        | some .cook, _ => if p.deck.countP (·.isRemovable) ≥ 2 then some .cook else none
         | some opt, _ => some opt
         | none, _ => none
     base ++ extra
@@ -162,6 +163,17 @@ def liftRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except Strin
     counter := Int.ofNat nextLifts
     internalData := r.internalData.setNatNonZero key nextLifts }
   return { p with relics := p.relics.set idx r' }
+
+/-- Execute `KindleRestSiteOption` (`PumpkinCandle.cs:87–91`). -/
+def kindleRestSiteRelic (runRelics : RunRelicRegistry) (p : Player) : Except String Player := do
+  unless p.isActiveForHooks do throw "rest site kindle is not available"
+  let some idx := p.relics.findIdx? (fun r =>
+    !r.isMelted && (runRelics r.modelId).restSiteKindleAmount.isSome)
+    | throw "rest site kindle option is not available"
+  let r := p.relics[idx]!
+  let some delta := (runRelics r.modelId).restSiteKindleAmount
+    | throw "rest site kindle option is not available"
+  return { p with relics := p.relics.set idx { r with counter := r.counter + Int.ofNat delta } }
 
 /-- `Hook.ModifyRestSiteHealRewards` preserves listener order for reward population. -/
 def restSiteHealRewards (runRelics : RunRelicRegistry) (p : Player) : List RunRewardSpec :=

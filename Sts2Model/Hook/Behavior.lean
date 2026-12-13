@@ -135,7 +135,9 @@ inductive CardPileHookStep where
   | draw (player : PlayerId) (count : Nat)
   | run (effect : HookEffect)
   | generateInHand (player : PlayerId) (entry : String)
-  | cloneToHand (card : CardInstance)
+  | generateCards (player : PlayerId) (entry : String) (pile : PileType)
+      (pos : CardPilePosition) (count : Nat) (creator : Option PlayerId := none)
+  | cloneToHand (card : CardInstance) (extraKeywords : List CardKeyword := [])
   | gainEnergyByPlayCount (player : PlayerId) (card : CardInstanceId) (amount : Nat)
   | moveZeroCostDrawToHand (player : PlayerId) (count : Nat)
   | generateDistinctFromList (player : PlayerId) (entries : List String) (count : Nat)
@@ -197,6 +199,7 @@ inductive BeforeHandDrawEffect where
   | moveCardToHand (player : PlayerId) (card : CardInstanceId)
   | removePower (ownerId : CreatureId) (instId : PowerInstanceId)
   | run (effect : HookEffect)
+  | drawFreePower (player : PlayerId)
   | chooseDistinctFromListToHand (entries : List String) (count : Nat) (canSkip : Bool := false)
 
 inductive TurnStartChoiceEffect where
@@ -263,6 +266,10 @@ inductive CurrentHpChangedEffect where
 
 inductive AfterDiedToDoomEffect where
   | heal (target : CreatureId) (amount : Dec)
+  deriving Repr, DecidableEq
+
+inductive CreatureAddedEffect where
+  | applyPower (target : CreatureId) (power : PowerInstance) (amount : Dec) (applier : Option CreatureId := none)
   deriving Repr, DecidableEq
 
 inductive AutoPhaseAction where
@@ -478,7 +485,9 @@ structure HookBehavior where
   shouldOwnerDeathTriggerFatal : ListenerCtx → CombatState → Bool := fun _ _ => true
   afterCombatRoomEntered : ListenerCtx → CombatState → List HookEffect := fun _ _ => []
   beforeCombatStart : ListenerCtx → CombatState → List HookEffect := fun _ _ => []
+  beforeCombatStartPile : ListenerCtx → CombatState → List CardPileHookStep := fun _ _ => []
   beforeCombatStartLate : ListenerCtx → CombatState → List HookEffect := fun _ _ => []
+  afterCreatureAddedToCombat : ListenerCtx → CombatState → Creature → List CreatureAddedEffect := fun _ _ _ => []
   afterCombatEnd : ListenerCtx → CombatState → List HookEffect := fun _ _ => []
   afterCombatVictoryEarly : ListenerCtx → CombatState → List HookEffect := fun _ _ => []
   afterCombatVictory : ListenerCtx → CombatState → List HookEffect := fun _ _ => []

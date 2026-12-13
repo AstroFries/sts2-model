@@ -80,6 +80,7 @@ flowchart TD
    - [第三幕遭遇](../Sts2Model/Content/Encounters/Glory.lean) 用 `gloryActSpec` 驱动 `generateActRooms`。`gloryEncounterRoster_exact` 核对所有可能成员（含召唤物），并不要求它们全部开场。幕抽签用 UpFront，卷轴开场用遭遇独立流，逐只生命值用 Niche，三个流互不替代。
    - [SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean) 与 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 提供通用 `CharacterTemplate` / `CharacterPoolData` 范式，已全量覆盖 6 名角色（Ironclad / Silent / Defect / Necrobinder / Regent / Fool）；[Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean)、[Acts.lean](../Sts2Model/Content/Encounters/Acts.lean) 与 [Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 分别承载 `AncientSpec`、幕遭遇构造与 Act 1 Overgrowth 全量 22/22 遭遇及 `overgrowthActSpec` 抽签。
    - `ActRoomSet.ancient` 是抽中的 ID。`ancientSpecsForAct` 将其映射到八位古神的标准单人规则（Darv 跨二、三幕）。`Expedition.enterResolvedAncient` 验证外部给出的三个显示槽，不重复采样。`AncientSpec.entryHp` 可在治疗前重置生命；`chooseAncientRelic` 将可选的永久牌 ID 交给通用拾取流程。`ancient_reset_missing_hp` 和 `ancient_entry_hp_bounds` 核证取整与生命边界。
+   - 遗物拾取可暂停在 `.relicCardChoice`（单张可跳过）或 `.relicBundleChoice`（整包必选），选完恢复原阶段。两者使用玩家 `Rewards` 流，但不是 `CardReward`；整包逐张入牌。随机变换另用 `Transformations`，定牌变换不消耗随机数。
 
 ---
 

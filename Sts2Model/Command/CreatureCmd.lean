@@ -573,6 +573,20 @@ def rollSpawnHp (cs : CombatState) (spec : SpawnMonsterSpec) (factor : Dec) (r :
       ((Dec.ofNat (hp * cs.players.length)).mul factor).toNat else hp
   return ({ spec with minHpBase := scaled, maxHpBase := scaled, minHpAsc := scaled, maxHpAsc := scaled }, next)
 
+def dispatchCreatureAddedToCombat (cs : CombatState) (reg : BehaviorRegistry) (creatureId : CreatureId)
+    (subs : List (ModId × ModelId) := []) : CombatState :=
+  if !cs.isInProgress || cs.isEnding then cs
+  else
+    runSnapshotHooks (snapshotCombatListeners cs subs) cs fun s ref =>
+      match s.findCreature creatureId with
+      | none => s
+      | some creature =>
+          let effects := (reg ref.modelId).afterCreatureAddedToCombat (resolveListenerCtx s ref) s creature
+          effects.foldl (fun st eff =>
+            match eff with
+            | .applyPower tid power amount applier =>
+                (applyPower st reg power tid amount applier subs).1) s
+
 /-- Allocate one replacement in its encounter slot. A fixed HP range still draws
     from Niche. Entry powers belong to the new creature, not the dead listener. -/
 def spawnRolled (cs : CombatState) (reg : BehaviorRegistry) (spec : SpawnMonsterSpec)
@@ -584,11 +598,13 @@ def spawnRolled (cs : CombatState) (reg : BehaviorRegistry) (spec : SpawnMonster
       match rollSpawnHp cs spec factor rng with
       | .error msg => { cs with deathEffectError := some msg }
       | .ok (rolled, next) =>
-          let spawned := spawnEncounterMonsters { cs with nicheRng := some next } .enemy [rolled]
+          let (spawned, ids) := spawnEncounterMonstersWithIds { cs with nicheRng := some next } .enemy [rolled]
+          let targetCid := spawned.nextInstanceId - 1
+          let afterAdd := ids.foldl (fun st cid => dispatchCreatureAddedToCombat st reg cid subs) spawned
           match power with
-          | none => spawned
+          | none => afterAdd
           | some (template, n) =>
-              (applyPower spawned reg template (spawned.nextInstanceId - 1) (Dec.ofNat n) none subs).1
+              (applyPower afterAdd reg template targetCid (Dec.ofNat n) none subs).1
 
 /-- CombatState.CreateCreature allocates HP before CreatureCmd.Add. Both allocations
     see the original enemies. The second creature enters before the first. -/
@@ -605,10 +621,11 @@ def spawnPair (cs : CombatState) (reg : BehaviorRegistry) (first second : SpawnM
   match rollSpawnPair cs first second factor with
   | .error msg => { cs with deathEffectError := some msg }
   | .ok (a, b, rng) =>
-      let spawned := spawnEncounterMonsters { cs with nicheRng := some rng } .enemy [a, b]
+      let (spawned, ids) := spawnEncounterMonstersWithIds { cs with nicheRng := some rng } .enemy [a, b]
       let cid := spawned.nextInstanceId - 2
+      let afterAdd := ids.foldl (fun st cid => dispatchCreatureAddedToCombat st reg cid subs) spawned
       let applied := powers.foldl (fun state (power, amount) =>
-        (applyPower state reg power cid (Dec.ofNat amount) (some applier) subs).1) spawned
+        (applyPower state reg power cid (Dec.ofNat amount) (some applier) subs).1) afterAdd
       let (delayed, others) := applied.enemies.partition (·.id == cid)
       { applied with enemies := others ++ delayed }
 
@@ -669,7 +686,8 @@ def dispatchConfirmedDeath (cs : CombatState) (reg : BehaviorRegistry) (target :
             | .spawnPair first second powers applier factor =>
                 spawnPair s reg first second powers applier factor subs
             | .spawnMonsters side specs =>
-                spawnEncounterMonsters s side specs
+                let (spawned, ids) := spawnEncounterMonstersWithIds s side specs
+                ids.foldl (fun st cid => dispatchCreatureAddedToCombat st reg cid subs) spawned
             | .stunMonster tid followUp =>
                 let fallback := ((s.findCreature tid).bind (·.monster)).elim "" fun m =>
                   m.stateLog.getLast?.getD m.currentMoveId
