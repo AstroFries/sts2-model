@@ -494,4 +494,42 @@ theorem monsterGold_bounds (share : MonsterGoldShare) (rng : Rng) (gold : Nat)
   have full := Rng.nextInt_lt rng (show 0 < 11 by decide)
   cases share <;> simp [rollMonsterGold] at h ⊢ <;> omega
 
+/-- Neither a short deck nor a zero quota changes the one-child RNG contract. -/
+theorem stableUpgradeTargets_size_and_stream (cards : List CardInstance) (count : Nat) (rng : Rng) :
+    (stableUpgradeTargets cards count rng).1.length = min count cards.length ∧
+    (stableUpgradeTargets cards count rng).2 = rng.nextULong.2 := by
+  constructor
+  · simp [stableUpgradeTargets, Rng.unstableShuffle_length]
+  · rfl
+
+/-- Sorting and shuffling cannot introduce an ineligible permanent card. -/
+theorem stableUpgradeTargets_subset (cards : List CardInstance) (count : Nat) (rng : Rng) :
+    (stableUpgradeTargets cards count rng).1 ⊆ cards.map (·.instanceId) := by
+  have perm := (Rng.unstableShuffle_perm (cards.mergeSort Sts2Model.Command.stableCombatCardOrder) rng).trans
+    (List.mergeSort_perm cards _)
+  intro id h
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp h
+  exact List.mem_map.mpr ⟨c, perm.mem_iff.mp (List.mem_of_mem_take hc), rfl⟩
+
+/-- Automatic and submitted selections have the same quota and eligibility guarantees. -/
+theorem selectDeckInstances_exact (eligible ids : List CardInstanceId) (count : Nat)
+    (input : Option (List CardInstanceId)) (ok : selectDeckInstances eligible count input = .ok ids) :
+    ids.length = min count eligible.length ∧ ids ⊆ eligible := by
+  unfold selectDeckInstances at ok
+  split at ok
+  · rename_i small
+    split at ok
+    · cases ok
+      exact ⟨(Nat.min_eq_right small).symm, List.Subset.refl _⟩
+    · contradiction
+  · rename_i large
+    split at ok
+    · contradiction
+    · split at ok
+      · rename_i valid
+        cases ok
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at valid
+        exact ⟨valid.1.1.trans (Nat.min_eq_left (Nat.le_of_not_ge large)).symm, fun _ h => valid.2 _ h⟩
+      · contradiction
+
 end Sts2Proofs

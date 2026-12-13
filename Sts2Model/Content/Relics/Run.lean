@@ -331,12 +331,12 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , modeledInStandardReward := true })
   , ("WAR_PAINT",
       { rarity := some .common
-      , pickup := .upgradeRandomDeckCards .skill 2
+      , pickup := .upgradeRandomDeckCards (some .skill) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   , ("WHETSTONE",
       { rarity := some .common
-      , pickup := .upgradeRandomDeckCards .attack 2
+      , pickup := .upgradeRandomDeckCards (some .attack) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
   ] ++ eventAncientRunEntries

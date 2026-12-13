@@ -92,7 +92,11 @@ inductive RunRelicPickup where
   | gainGold (amount : Nat)
   | gainMaxHp (amount : Nat) (healFull : Bool := false)
   | gainMaxPotionSlots (count : Nat)
-  | upgradeRandomDeckCards (cardType : CardType) (count : Nat)
+  | upgradeRandomDeckCards (cardType : Option CardType) (count : Nat) (hpLoss : Nat := 0)
+  | upgradeDeckCards (count : Nat)
+  | upgradeLastBasic (tags : List CardTag)
+  | removeDeckCards (count : Nat) (damage : Nat := 0)
+  | healPercent (percent : Nat)
   | duplicateDeckCard
   | offerCustomPotions (count : Nat)
   | offerCustomCards (count : Nat)
@@ -167,6 +171,8 @@ structure RunRelicBehavior where
   addsRestSiteOption          : Option RestSiteOptionKind := none
   restSiteLiftMax             : Option (Nat × String) := none
   restSiteHealPotionRewards   : Nat := 0
+  afterRestHealMaxHp          : Nat := 0
+  upgradeDeckOnVictory        : Option (RoomType × Nat) := none
   keepRemainingRestSiteOptions : Bool := false
   modeledInStandardRoom       : Bool := false
   modeledInStandardReward     : Bool := false
