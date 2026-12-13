@@ -573,6 +573,38 @@ def rollSpawnHp (cs : CombatState) (spec : SpawnMonsterSpec) (factor : Dec) (r :
       ((Dec.ofNat (hp * cs.players.length)).mul factor).toNat else hp
   return ({ spec with minHpBase := scaled, maxHpBase := scaled, minHpAsc := scaled, maxHpAsc := scaled }, next)
 
+/-- Dispatch `Hook.AfterCurrentHpChanged` to live run/combat listeners. -/
+def dispatchCurrentHpChanged (cs : CombatState) (reg : BehaviorRegistry) (target : CreatureId)
+    (delta : Dec) (subs : List (ModId × ModelId) := []) : CombatState :=
+  if Dec.eqVal delta Dec.zero then cs
+  else match cs.findCreature target with
+    | none => cs
+    | some creature =>
+        let refs := snapshotRunListeners { players := cs.players } (some cs) [] subs
+        refs.foldl (fun s ref =>
+          if containsRunDeckListener s ref || containsListener s ref then
+            let effects := (reg ref.modelId).afterCurrentHpChanged (resolveListenerCtx s ref) s creature delta
+            effects.foldl (fun st eff =>
+              match eff with
+              | .applyPowerById tid pId amt pType allowNeg applier stackType =>
+                  let tmpl : PowerInstance :=
+                    { instanceId := 0, modelId := pId, ownerId := tid, powerType := pType
+                    , stackType, allowNegative := allowNeg }
+                  (applyPower st reg tmpl tid (Dec.ofInt amt) applier subs).1
+              | .updateRelicData pid mid patches =>
+                  st.patchRelicData pid mid patches) s
+          else s) cs
+
+/-- Positive assignment from CreatureCmd.SetCurrentHp:907–923. This emits an HP
+    change, without a hit, damage or block absorption. -/
+def setHpToOne (cs : CombatState) (reg : BehaviorRegistry) (target : CreatureId)
+    (subs : List (ModId × ModelId) := []) : CombatState :=
+  match cs.findCreature target with
+  | none => cs
+  | some c =>
+    let updated := cs.updateCreature target fun old => { old with currentHp := 1 }
+    dispatchCurrentHpChanged updated reg target (Dec.ofInt (1 - (c.currentHp : Int))) subs
+
 def dispatchCreatureAddedToCombat (cs : CombatState) (reg : BehaviorRegistry) (creatureId : CreatureId)
     (subs : List (ModId × ModelId) := []) : CombatState :=
   if !cs.isInProgress || cs.isEnding then cs
@@ -584,6 +616,7 @@ def dispatchCreatureAddedToCombat (cs : CombatState) (reg : BehaviorRegistry) (c
           let effects := (reg ref.modelId).afterCreatureAddedToCombat (resolveListenerCtx s ref) s creature
           effects.foldl (fun st eff =>
             match eff with
+            | .setHpToOne tid => setHpToOne st reg tid subs
             | .applyPower tid power amount applier =>
                 (applyPower st reg power tid amount applier subs).1) s
 
@@ -728,28 +761,6 @@ def escapeCreature (cs : CombatState) (reg : BehaviorRegistry) (target : Creatur
 /-- Ref: `CreatureCmd.Heal`. -/
 def heal (cs : CombatState) (targetId : CreatureId) (amount : Dec) : CombatState :=
   cs.updateCreature targetId (fun c => c.healInternal amount)
-
-/-- Dispatch `Hook.AfterCurrentHpChanged` to live run/combat listeners. -/
-def dispatchCurrentHpChanged (cs : CombatState) (reg : BehaviorRegistry) (target : CreatureId)
-    (delta : Dec) (subs : List (ModId × ModelId) := []) : CombatState :=
-  if Dec.eqVal delta Dec.zero then cs
-  else match cs.findCreature target with
-    | none => cs
-    | some creature =>
-        let refs := snapshotRunListeners { players := cs.players } (some cs) [] subs
-        refs.foldl (fun s ref =>
-          if containsRunDeckListener s ref || containsListener s ref then
-            let effects := (reg ref.modelId).afterCurrentHpChanged (resolveListenerCtx s ref) s creature delta
-            effects.foldl (fun st eff =>
-              match eff with
-              | .applyPowerById tid pId amt pType allowNeg applier stackType =>
-                  let tmpl : PowerInstance :=
-                    { instanceId := 0, modelId := pId, ownerId := tid, powerType := pType
-                    , stackType, allowNegative := allowNeg }
-                  (applyPower st reg tmpl tid (Dec.ofInt amt) applier subs).1
-              | .updateRelicData pid mid patches =>
-                  st.patchRelicData pid mid patches) s
-          else s) cs
 
 /-- Heal `targetId` and emit `Hook.AfterCurrentHpChanged` when `amount > 0`. -/
 def healWithHooks (cs : CombatState) (reg : BehaviorRegistry) (targetId : CreatureId)

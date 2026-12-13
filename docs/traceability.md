@@ -781,3 +781,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `NeowsBones.cs:32–58` 从 `Neow.cs:51–110` 原顺序中过滤本身和不满足条件的选项，用 NonCombatGeneration 洗牌。两件必须领取，嵌套奖励独立结算，返回父奖励后才抽诅咒。`ToyBox.cs:87–116` 生成五件可跳过的蜡制奖励，每三战依领取顺序熔化首个存活蜡制品，第十五战停止。`RelicCmd.cs:85–93`、`Player.cs:509–530` 保留槽位。`meltFirstWax_first_live`、`meltFirstWax_inventory` 核证熔化顺序、槽位和数量。[奖励与回放回归](../Sts2Tests/EventRelicWave4B8Tests.lean)。
 - `DowsingRod.cs:19–22` 加入不可打出的任务牌。`Dowsing.cs:50–83` 仅在顶层未知点计数，第四次进入前排除普通战和精英战，完成后按 `PlayerCmd.cs:298–301` 与 `CardCmd.cs:342–345,378–459` 记录任务并变为 Abundance。保留 Juzu 排除证明，回放保留独立访问计数。[任务回归](../Sts2Tests/EventRelicWave4B8QuestTests.lean)。
 - `PaelsTooth.cs:81–114`、`CardSelectCmd.cs:573–611` 从可移除且可升级的牌中寄存至多五张，按 ID 稳定排序。持有者存活时战后消耗 Rewards 随机流返还一张升级牌。`SerializableCard.cs:73–88` 和 `SerializableEnchantment.cs:40–55` 判等忽略保存属性，删除首个相等快照。`removeStoredCard_consumes_one` 核证单张消耗与显示计数。[寄存回归](../Sts2Tests/EventRelicWave4B8ToothTests.lean)。
+
+### Wave 4B-9 黄金路径、战斗标记与多人选牌
+
+- `Models.Relics/GoldenCompass.cs:30–56`、`Map/GoldenPathActMap.cs:8–72`。在领取幕替换地图，单人 16 个内部节点，多人移除第三个节点。事件集合覆盖原问号房间限制。见 `linearActMap`、`RunNavigationState.unknownExclusions` 及 `Sts2Proofs.linearActMap_step`、`eventOnlyAct_roll`。
+- `Models.Relics/FurCoat.cs:52–178`、`Map/ActMap.cs:82–95`、`Random/Rng.cs` 的玩家与模型构造器。按列、行遍历普通和精英战，使用局部种子洗牌，排除其他玩家的标记，保留有效存档坐标。开场记录受影响的玩家和楼层，只处理可攻击敌人。战中入场的所有敌人都设为 1 HP。见 `Commands/CreatureCmd.cs:907–923`、`Sts2Proofs.setHpToOne_preserves_orbCapacities`。
+- `Models.Relics/MassiveScroll.cs:18–46`、`Factories/CardFactory.cs:93–109`。已解析的多人拾取通过 `Expedition.offerMultiplayerRelic` 使用接收者的 Rewards 流，从职业和无色池中按原顺序筛选多人专用牌。选择或跳过后仅登记未选牌。延续单人 Expedition 的入口约束。
+- [8 项行为测试](../Sts2Tests/EventRelicWave4B9Tests.lean) 覆盖实际路线、换幕、重载、双玩家标记隔离、开战与召唤差异、确定性选牌和拒绝路径。Nonupeipe 旧负例迁至非法附加选牌，另测真实领取。

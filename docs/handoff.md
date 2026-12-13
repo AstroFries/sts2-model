@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-8 已完成，下一棒为 4B-9**，范围见 Track B。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-9 已完成，下一棒为 4B-10**，范围见 Track B。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -63,7 +63,8 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 - **Wave 4B-6** 新增 18 个古神/事件遗物 ID（16 件古神 + 2 件事件）并补齐 Touch of Orobas 所需的 4 件升级起始遗物局外条目。战斗 185 项、局外 183 项，去重 `289/316`（尚余 27 件），古神可领取 `79` 件。见 [12 项局外/拾取回归](../Sts2Tests/EventRelicWave4B6Tests.lean) 与 [6 项战斗行为回归](../Sts2Tests/EventRelicWave4B6CombatTests.lean)。
 - **Wave 4B-7** 新增 10 件古神遗物。战斗 189、局外 193，去重 `299/316`，古神可领取 `89` 件；Guilty 已接入战后移除。见 [8 项局外回归](../Sts2Tests/EventRelicWave4B7Tests.lean) 与 [5 项战斗回归](../Sts2Tests/EventRelicWave4B7CombatTests.lean)。[PaelFixture](../Sts2Tests/Fixtures/PaelFixture.lean) 的未支持领取负例现为 `PAELS_LEGION`，不是 `PAELS_FLESH`。
 - **Wave 4B-8** 新增 6 件古神遗物。战斗 189、局外 292，去重 `305/316`，古神可领取 `95` 件。局外补登了 93 件已有战斗钩子且继承空拾取的普通掉落遗物。见 [9 项奖励与回放回归](../Sts2Tests/EventRelicWave4B8Tests.lean)、[2 项 Dowsing 回归](../Sts2Tests/EventRelicWave4B8QuestTests.lean) 和 [2 项 Pael’s Tooth 回归](../Sts2Tests/EventRelicWave4B8ToothTests.lean)。
-- **Wave 4B-9 起** 余 11 件按依赖分批。地图组 `GOLDEN_COMPASS`、`FUR_COAT`；回合组 `HISTORY_COURSE`、`PAELS_EYE`、`WHISPERING_EARRING`；商店 `LORDS_PARASOL`；宠物 `BYRDINE`、`BYRDPIP`、`WUPPY`、`PAELS_LEGION`。另有多人限定 `MASSIVE_SCROLL`，不能当单人选项。接入 `FUR_COAT`、`PAELS_LEGION` 前须迁移 [NonupeipeFixture](../Sts2Tests/Fixtures/NonupeipeFixture.lean) 和 PaelFixture 的未支持负例，保留黄金数据及断言强度。
+- **Wave 4B-9** 新增黄金罗盘、毛皮大衣与多人卷轴。战斗 190、局外 295，去重 `308/316`，单人古神可领取 97 件。见 [8 项回归](../Sts2Tests/EventRelicWave4B9Tests.lean)。
+- **Wave 4B-10 起** 余 8 件。商店 `LORDS_PARASOL`，回合组 `HISTORY_COURSE`、`PAELS_EYE`、`WHISPERING_EARRING`，宠物 `BYRDINE`、`BYRDPIP`、`WUPPY`、`PAELS_LEGION`。接入 `PAELS_LEGION` 时须迁移 PaelFixture 的未支持负例，保留黄金数据及断言强度。
 - **能力（Powers）**：多数未实现能力对应尚未建模的怪物或事件/古神遗物机制，按 `Content/Powers/{Core,Combat,Character}.lean` 分类补全并注册入 `powerEntries`。
   - **重要技巧**：`powerEntries` 长度已达 139，直接 `by decide` 会触发 Lean 内核 `maxRecDepth`；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 按 `corePowerEntries` / `combatPowerEntries` / `characterPowerEntries` 三段调用 `nodup_of_sortStr _ (by decide)` 再以 `nodup_append_of_check` 归并（全过程纯内核 `decide`，勿用 `native_decide` 或 `List.mergeSort`）。
 - **遗物（Relics）**：战斗遗物钩子放在 `Content/Relics/{Opening,Combat,CardFlow}.lean` 与 `Content/Registry.lean` `poolRelicEntries`（`relicEntries_nodup` 已使用 `nodup_of_sortStr`）；局外遗物策略统一注册在 [Content/Relics/Run.lean](../Sts2Model/Content/Relics/Run.lean) 并经由 [Hook/RunBehavior.lean](../Sts2Model/Hook/RunBehavior.lean) 与 [Run/Acquisition.lean](../Sts2Model/Run/Acquisition.lean) / [Run/Rooms.lean](../Sts2Model/Run/Rooms.lean) 通用派发。全 6 名角色 48 个职业遗物、6 个初始遗物及 **118 个共享遗物池已 100% 完备**（均经纯内核定理核证），后续仅余事件/古神池外专属遗物。

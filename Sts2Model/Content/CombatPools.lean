@@ -250,6 +250,17 @@ def unlockedClassIds (owner : Player) : List ModelId :=
     if (characterUnlockEpoch entry).all (isEpochRevealed owner) then some (ModelId.mkCharacter entry)
     else none
 
+/-- MassiveScroll.cs:24–33 preserves the character pool before colorless cards. -/
+def multiplayerRewardCards (lookupDef : String → Option CardDef) (owner : Player) :
+    Except String (List (String × CardRarity)) := do
+  let id := owner.characterId
+  unless id == ModelId.mkCharacter id.entry && characterCardPoolOrder.contains id.entry do
+    throw s!"unknown character card pool: {id.entry}"
+  let pool := getUnlockedPoolCards owner true (characterCardPoolByEntry id.entry ++ colorlessPoolCardIds)
+  (pool.filter multiplayerOnlyCardSet.contains).mapM fun entry => do
+    let some d := lookupDef entry | throw s!"unknown multiplayer card: {entry}"
+    return (entry, d.rarity)
+
 /-- Permanent rewards use the native solo pool, not FilterForCombat. -/
 def vanillaClassRewardCards (lookupDef : String → Option CardDef) (owner : Player) (id : ModelId) :
     Except String (List (String × CardRarity)) := do

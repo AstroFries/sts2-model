@@ -195,6 +195,12 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
                         , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "SEA_GLASS" .ancient (.classCardGrid 5)
   , combatRunStd "TOASTY_MITTENS" .ancient
+  , pickup "FUR_COAT" .ancient (.markCombatRooms 8)
+  , pickup "GOLDEN_COMPASS" .ancient
+      (let route := [MapPointType.monster, .unknown, .monster, .restSite, .monster, .restSite,
+        .unknown, .treasure, .unknown, .treasure, .unknown, .shop, .elite, .restSite, .elite, .restSite]
+       .replacePath route (route.eraseIdx 2))
+  , pickup "MASSIVE_SCROLL" .ancient (.multiplayerCardChoice 3)
   , pickup "DOWSING_ROD" .ancient (.grantDeckCards "DOWSING" 1)
   , ("DRIFTWOOD", { rarity := some .ancient, rerollCardRewards := true
                     , modeledInStandardRoom := true, modeledInStandardReward := true })

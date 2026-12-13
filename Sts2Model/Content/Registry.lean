@@ -316,6 +316,7 @@ def vanillaEffectEnv : EffectEnv :=
   , combatCardPool := vanillaCombatCardPool lookupCardDef
   , transformationPool := vanillaTransformationPool lookupCardDef
   , unlockedClasses := unlockedClassIds
+  , multiplayerRewardCards := multiplayerRewardCards lookupCardDef
   , eligibleStartingRelic := fun p mid => do
       match mid.entry with
       | "KALEIDOSCOPE" => return allCharacterPoolsUnlocked p

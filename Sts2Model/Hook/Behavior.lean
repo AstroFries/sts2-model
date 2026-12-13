@@ -74,6 +74,7 @@ def resolveListenerCtx (cs : CombatState) (ref : ListenerRef) : ListenerCtx :=
 
 /-- Pure effect values emitted by `HookBehavior` turn-lifecycle & reactive damage callbacks. -/
 inductive HookEffect where
+  | setHpToOne (target : CreatureId)
   | tickDownDuration (ownerId : CreatureId) (instId : PowerInstanceId)
   | clearSkipDurationTick (ownerId : CreatureId) (instId : PowerInstanceId)
   | decrementPower (ownerId : CreatureId) (instId : PowerInstanceId)
@@ -272,6 +273,7 @@ inductive AfterDiedToDoomEffect where
   deriving Repr, DecidableEq
 
 inductive CreatureAddedEffect where
+  | setHpToOne (target : CreatureId)
   | applyPower (target : CreatureId) (power : PowerInstance) (amount : Dec) (applier : Option CreatureId := none)
   deriving Repr, DecidableEq
 

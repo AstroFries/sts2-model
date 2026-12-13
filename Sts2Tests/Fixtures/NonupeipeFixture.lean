@@ -23,9 +23,9 @@ private def diadem := ModelId.mkRelic "DIAMOND_DIADEM"
 private def antler := ModelId.mkRelic "BLESSED_ANTLER"
 private def bracelet := ModelId.mkRelic "BEAUTIFUL_BRACELET"
 private def glitter := ModelId.mkRelic "GLITTER"
-private def unmodeled := ModelId.mkRelic "FUR_COAT"
+private def coat := ModelId.mkRelic "FUR_COAT"
 private def offers : List ModelId := [diadem, bracelet, antler]
-private def more : List ModelId := [unmodeled, glitter, diadem]
+private def more : List ModelId := [coat, glitter, diadem]
 
 private def toBoss (s : Expedition) : Except String Expedition := do
   send (← send s .leaveRoom) (.enterPoint boss .boss)
@@ -117,7 +117,7 @@ def vector (ascension : Nat) : Except String String := do
   let left ← send silver .leaveRoom
   let rejected := fun s a => !(send s a).isOk
   let rejects := bits [!(wrongAct.enterNonupeipe offers).isOk, !(initial.enterNonupeipe [diadem, diadem, antler]).isOk,
-    rejected entered .leaveRoom, rejected entered (.chooseAncientRelic 3), rejected optional (.chooseAncientRelic 0),
+    rejected entered .leaveRoom, rejected entered (.chooseAncientRelic 3), rejected optional (.chooseAncientRelic 0 (some [1])),
     rejected silver (.chooseAncientRelic 1), !(modified.enterNonupeipe offers).isOk,
     !(left.enterNonupeipe offers).isOk, rejected noStream (.chooseAncientRelic 1)]
   let valid := bits [validNonupeipeOffers p offers, validNonupeipeOffers p offers.reverse,
