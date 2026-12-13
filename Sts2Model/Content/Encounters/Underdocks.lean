@@ -1,6 +1,7 @@
 /- Underdocks.cs and Models.Encounters/*.cs. The shared events and epoch gates
    are the same ModelDb tables used by Overgrowth. -/
 import Sts2Model.Content.Encounters.Overgrowth
+import Sts2Model.Content.Events.Underdocks
 
 namespace Sts2Model.Content
 
@@ -155,6 +156,11 @@ theorem allUnderdocksEncounterMonsters_modeled :
 theorem underdocksEncounterRoster_exact :
     let ids := underdocksEncounters.flatMap (·.possibleMonsters)
     ids.all underdocksRosterIds.contains = true ∧ underdocksRosterIds.all ids.contains = true := by decide
+
+theorem allUnderdocksEvents_modeled :
+    underdocksActSpec.actEvents.all
+      (fun id => ((questEventEntries ++ overgrowthEventEntries ++ underdocksEventEntries).lookup id).isSome) = true := by
+  decide
 
 end Sts2Model.Content
 

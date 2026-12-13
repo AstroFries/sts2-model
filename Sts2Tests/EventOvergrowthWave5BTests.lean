@@ -410,7 +410,7 @@ private def overgrowthEventRosterIntegrationTest : Except String Bool := do
   let actRooms : ActRoomSet := { events := overgrowthEvents }
   let (entered, nextRooms) ← Expedition.enterNextActEvent vanillaEffectEnv atEv actRooms
   return all13InRooms && all13InRegistry &&
-    vanillaEventEntries.length == 16 &&
+    overgrowthEvents.length == 13 &&
     overgrowthEventEntries.length == 12 &&
     nextRooms.eventsVisited == 1 &&
     (match entered.phase with | .event (.active "AROMA_OF_CHAOS" "INITIAL" _ _) => true | _ => false)
