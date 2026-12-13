@@ -1193,4 +1193,23 @@ theorem relicGrabBag_hasAvailableRelics_iff_pullable (b : RelicGrabBag) :
     b.hasAvailableRelics = true ↔ (b.pullFromFront .shop).2.isSome = true :=
   RelicGrabBag.hasAvailableRelics_iff_pullable b
 
+/-- `Spiral.cs:17–28`: `DeckEnchantment.spiral` admits only `Basic` cards tagged `Strike` or `Defend`. -/
+theorem spiral_requires_basic_strike_or_defend (card : CardInstance) (inDeck : Bool)
+    (hOk : DeckEnchantment.spiral.canEnchant card inDeck = true) :
+    card.rarity = .basic ∧ (card.hasTag .strike = true ∨ card.hasTag .defend = true) := by
+  unfold DeckEnchantment.canEnchant at hOk
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hOk
+  exact ⟨hOk.2.1, hOk.2.2⟩
+
+/-- `Steady.cs:11–14`: applying `DeckEnchantment.steady` attaches the `Retain` keyword. -/
+theorem steady_adds_retain_keyword (amount : Int) (card next : CardInstance)
+    (hOk : DeckEnchantment.steady.applyToDeckCard amount card = .ok next) :
+    next.hasKeyword .retain = true := by
+  unfold DeckEnchantment.applyToDeckCard DeckEnchantment.applyToCard at hOk
+  split at hOk
+  · cases hOk
+    unfold CardInstance.addKeyword CardInstance.hasKeyword
+    by_cases hMem : CardKeyword.retain ∈ card.keywords <;> simp [hMem]
+  · contradiction
+
 end Sts2Proofs

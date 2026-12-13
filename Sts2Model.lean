@@ -120,6 +120,7 @@ import Sts2Model.Content.Encounters.Glory
 import Sts2Model.Content.Relics.EventAncient
 import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Events.Overgrowth
+import Sts2Model.Content.Events.Underdocks
 
 namespace Sts2Model
 

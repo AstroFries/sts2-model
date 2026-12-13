@@ -932,7 +932,8 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     (behaviors : Option (CombatState → BehaviorRegistry) := none)
     (cardFactory : CardFactory := fun _ _ _ => none) (potionSource : Option RunPotionSource := none)
     (transformPool : Player → CardInstance → Except String (List String) :=
-      fun _ _ => .error "missing transformation pool") (deferOffers : Bool := false) (isWax : Bool := false) :
+      fun _ _ => .error "missing transformation pool") (deferOffers : Bool := false) (isWax : Bool := false)
+    (initialData : InternalData := InternalData.empty) :
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   match beh.pickup with
@@ -943,7 +944,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
   | _ => pure ()
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
   let some owner := nav.runState.players.find? (·.playerId == pid) | throw s!"unknown relic recipient: {pid}"
-  let relic : RelicInstance := { modelId := mid, rarity, counter := beh.initialCounter, isWax }
+  let relic : RelicInstance := { modelId := mid, rarity, counter := beh.initialCounter, isWax, internalData := initialData }
   let (owner, relic, nextCardId) ← match beh.pickup with
     | .storeDeckCards count => do
         let (deck, storedCards) ← storeDeckCards upgradeSpec owner currentHp count selected
@@ -952,7 +953,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     | .initWuppy defaultMaxHp =>
         let maxHpVal := relic.internalData.getNatD InternalKey.wuppyMaxHp defaultMaxHp
         let relic' := { relic with
-          counter := if relic.counter < 0 then Int.ofNat maxHpVal else relic.counter
+          counter := Int.ofNat maxHpVal
           internalData := relic.internalData.setNatNonZero InternalKey.wuppyMaxHp maxHpVal }
         pure (owner, relic', nextCardId)
     | _ => pure (owner, relic, nextCardId)
