@@ -10,6 +10,82 @@ namespace Sts2Proofs
 
 open Sts2Model.Core Sts2Model.Model Sts2Model.Hook Sts2Model.Run Sts2Model.Content
 
+private theorem rollPotionCandidate_mem {pool : List RewardPotionCandidate}
+    {rng next : Rng} {picked : RewardPotionCandidate}
+    (h : rollPotionCandidate pool rng = .ok (picked, next)) : picked ∈ pool := by
+  unfold rollPotionCandidate at h
+  split at h
+  dsimp only at h
+  split at h
+  · cases h
+    exact (List.mem_filter.mp (List.getElem_mem _)).1
+  · cases h
+
+private theorem rollDistinctPotions_go_spec {pool result : List RewardPotionCandidate}
+    {count : Nat} {rng next : Rng}
+    (h : rollDistinctPotions.go pool count rng = .ok (result, next)) :
+    result.length = count ∧ result ⊆ pool ∧ (result.map RewardPotionCandidate.modelId).Nodup := by
+  induction count generalizing pool rng result with
+  | zero =>
+    rw [rollDistinctPotions.go] at h
+    cases h
+    simp
+  | succ n ih =>
+    rw [rollDistinctPotions.go] at h
+    cases hp : rollPotionCandidate pool rng with
+    | error err => rw [hp] at h; cases h
+    | ok pair =>
+      obtain ⟨picked, afterPick⟩ := pair
+      simp only [hp, bind, Except.bind, pure, Except.pure] at h
+      split at h
+      · cases h
+      · rename_i pair hr
+        obtain ⟨rest, finalRng⟩ := pair
+        cases h
+        obtain ⟨hlen, hsub, hnodup⟩ := ih hr
+        have remaining (p : RewardPotionCandidate) (hm : p ∈ rest) :
+            p ∈ pool ∧ p.modelId ≠ picked.modelId := by
+          have hs := hsub hm
+          split at hs
+          · have : rest = [] := List.length_eq_zero_iff.mp (by omega)
+            simp [this] at hm
+          · simpa using hs
+        refine ⟨by simp [hlen], ?_, List.nodup_cons.mpr ⟨?_, hnodup⟩⟩
+        · intro p hm
+          rcases List.mem_cons.mp hm with rfl | ht
+          · exact rollPotionCandidate_mem hp
+          · exact (remaining p ht).1
+        · intro hm
+          obtain ⟨p, ht, heq⟩ := List.mem_map.mp hm
+          exact (remaining p ht).2 heq
+
+theorem rollDistinctPotions_length {pool result : List RewardPotionCandidate}
+    {count : Nat} {rng next : Rng}
+    (h : rollDistinctPotions pool count rng = .ok (result, next)) :
+    result.length = count := by
+  unfold rollDistinctPotions at h
+  split at h
+  · exact (rollDistinctPotions_go_spec h).1
+  · cases h
+
+theorem rollDistinctPotions_subset {pool result : List RewardPotionCandidate}
+    {count : Nat} {rng next : Rng}
+    (h : rollDistinctPotions pool count rng = .ok (result, next)) :
+    result ⊆ pool := by
+  unfold rollDistinctPotions at h
+  split at h
+  · exact (rollDistinctPotions_go_spec h).2.1
+  · cases h
+
+theorem rollDistinctPotions_nodup {pool result : List RewardPotionCandidate}
+    {count : Nat} {rng next : Rng}
+    (h : rollDistinctPotions pool count rng = .ok (result, next)) :
+    (result.map RewardPotionCandidate.modelId).Nodup := by
+  unfold rollDistinctPotions at h
+  split at h
+  · exact (rollDistinctPotions_go_spec h).2.2
+  · cases h
+
 /-- At Weary Traveler a reset visit leaves exactly one fifth of max HP missing,
     rounded up, independently of the incoming HP. -/
 theorem ancient_reset_missing_hp (spec : AncientSpec) (asc hp cap : Nat)
