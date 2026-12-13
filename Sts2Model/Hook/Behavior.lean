@@ -171,6 +171,7 @@ inductive ArrowDislodgeEffect where
   | triggerYah (owner : CreatureId) (power : PowerInstanceId) (player : PlayerId) (amount : Dec)
 
 inductive DamageGivenEffect where
+  | applyPower (target : CreatureId) (power : PowerInstance) (amount : Dec)
   | loseMaxHp (amount : Nat)
   | summonExistingPet (pet : CreatureId) (amount : Dec)
   | applyDebuff (id : ModelId) (amount : Dec) (applier : CreatureId)

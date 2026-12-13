@@ -99,6 +99,19 @@ inductive RunRewardSpec where
   | potion
   | relic
   | cards (encounter : Bool)
+  | uniformCards (rarity : CardRarity)
+  deriving Repr, DecidableEq
+
+inductive TransformSelection where
+  | chosen (count : Nat) (upgrade : Bool)
+  | firstBasics (maxHpLoss : Nat)
+  | allBasics
+  deriving Repr, DecidableEq
+
+inductive GeneratedDeckPickup where
+  | singleRare
+  | chooseRare (extra : String)
+  | chooseColorless
   deriving Repr, DecidableEq
 
 inductive CombatRelicBonus where
@@ -123,6 +136,8 @@ inductive RunRelicPickup where
   | duplicateDeckCard
   | stockPotions (slots count : Nat) (newSlotsOnly : Bool)
   | offerRewards (offers : List RunRewardSpec)
+  | generatedDeck (kind : GeneratedDeckPickup)
+  | transformDeck (selection : TransformSelection)
   deriving Repr, DecidableEq
 
 /-- Original hooks operate on detached reward/merchant options or a previously unpiled card. -/
@@ -175,6 +190,7 @@ structure ExtraCombatCardRewardSpec where
   deriving Repr, DecidableEq
 
 structure RunRelicBehavior where
+  stackable                   : Bool := false
   rarity                      : Option RelicRarity := none
   initialCounter              : Int := -1
   pickup                      : RunRelicPickup := .none

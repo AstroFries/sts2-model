@@ -169,6 +169,7 @@ private def resetUsing (course : Course) (seed : UInt64)
     { runState := { runSeed := seed, rngSet := RunRngSet.fromNativeSeed seed, players := [player] }
       actMap := first.map, currentCoord := first.map.startPoint
       playerRngs := [(1, { rewards := some personal.rewards, shops := some personal.shops
+                           transformations := some personal.transformations
                            nonCombatGeneration := some personal.nonCombatGeneration })] }
   let run : Expedition := { nav, currentHp := 70, maxHp := 70, actCount := 3 }
   let run ← prepare run
@@ -248,7 +249,7 @@ def offered (s : Episode) : List OfferedAction := Id.run do
       (run.nav.runState.currentActIndex == 2 || s.course[run.nav.runState.currentActIndex + 1]?.isSome)
       "missing supported next act"]
   | .finalEvent => return [⟨.proceed, none⟩]
-  | .ancient _ | .terminal _ => return []
+  | .ancient _ | .relicCardChoice .. | .terminal _ => return []
 
 private def Episode.go (s : Episode) (input : ExpeditionAction) : Except String Episode := do
   let run ← s.run.step vanillaEffectEnv input

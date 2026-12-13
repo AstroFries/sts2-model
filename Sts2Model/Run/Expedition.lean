@@ -16,6 +16,7 @@ inductive AncientRoomPhase where
 
 inductive ExpeditionPhase where
   | map | room | ancient (visit : AncientRoomPhase) | combat | rewards | nextAct | finalEvent
+  | relicCardChoice (cards : List CardInstance) (extraCard : Option String) (resume : ExpeditionPhase)
   | terminal (outcome : ExpeditionOutcome)
   deriving Repr, DecidableEq, Inhabited
 
@@ -101,6 +102,7 @@ inductive ExpeditionCombatInput where
 inductive ExpeditionAction where
   | enterPoint (coord : MapCoord) (resolvedRoom : RoomType)
   | chooseAncientRelic (slot : Nat) (selectedCardIds : Option (List CardInstanceId) := none)
+  | chooseRelicCard (slot : Option Nat)
   | enterSubroom (room : RoomType)
   /-- An already resolved room pickup; includes confirmed deck choices when required. -/
   | obtainRelic (modelId : ModelId) (selectedCardIds : Option (List CardInstanceId) := none)
@@ -206,7 +208,8 @@ def initializeNativeRunPools (s : Expedition) (spec : CharacterPoolSpec) : Excep
     throw s!"native {spec.label} startup cannot replace existing pools or random state"
   let seeded := PlayerRngSet.fromNativeSeed rs.runSeed
   let streams : PlayerRunRngs :=
-    { rewards := some seeded.rewards, shops := some seeded.shops, nonCombatGeneration := some seeded.nonCombatGeneration }
+    { rewards := some seeded.rewards, shops := some seeded.shops, nonCombatGeneration := some seeded.nonCombatGeneration
+      transformations := some seeded.transformations }
   let prior := s.nav.rngsFor p.playerId
   unless prior == {} || prior == streams do throw s!"native {spec.label} startup cannot replace advanced player streams"
   let ids := fun rows : List NativeRelicRow => rows.map fun r => (r.rarity, ModelId.mkRelic r.id)
@@ -771,10 +774,17 @@ private def offerRunRewards (env : EffectEnv) (s : Expedition) (specs : List Run
       let (candidate, next) ← rollPotionCandidate pool.potions rng
       rng := next
       offers := ExpeditionReward.independent (.potion candidate.modelId) :: offers
-    | .cards encounter =>
+    | .cards _ | .uniformCards _ =>
       let some pool := s.standardRewardPools | throw "missing standard reward pools for custom cards"
-      let (rolled, nextOdds, next) ← rollStandardCombatCardsCount env.upgradeSpec
-        (rewardCardsFor env.runRelic owner pool) s.nav.runState.currentActIndex .regularEncounter odds rng 3 (!encounter)
+      let candidates := rewardCardsFor env.runRelic owner pool
+      let (rolled, nextOdds, next) ← match spec with
+        | .uniformCards rarity => do
+          let (cards, next) ← rollUniformCards candidates rarity 3 rng
+          pure (cards, odds, next)
+        | .cards encounter =>
+          rollStandardCombatCardsCount env.upgradeSpec candidates
+            s.nav.runState.currentActIndex .regularEncounter odds rng 3 (!encounter)
+        | _ => throw "expected a card reward"
       odds := nextOdds
       rng := next
       if owner.isActiveForHooks && owner.relics.any (fun r => !r.isMelted && (env.runRelic r.modelId).cardModifier != .none) then
@@ -798,12 +808,64 @@ private def offerRunRewards (env : EffectEnv) (s : Expedition) (specs : List Run
   return { base with parentRooms := s.nav.runState.currentRoom :: s.parentRooms,
                      resumeParent := true, phase := .rewards, rewards := sorted }
 
+private def addPickupCards (env : EffectEnv) (s : Expedition) (cards : List CardInstance) :
+    Except String Expedition := do
+  let p ← s.singlePlayer
+  let state : DeckAcquisition := ⟨p, s.nav.runState.gold, s.currentHp, s.maxHp, freshDeckId p.deck s.nextInstanceId⟩
+  let result ← state.addBatch env.runRelic env.upgradeSpec cards
+  return { s with nav.runState.players := [result.owner], nav.runState.gold := result.gold
+                  currentHp := result.hp, maxHp := result.maxHp, nextInstanceId := result.nextId }
+
+/-- CardFactory uses reward hooks but not the IsCardReward flag for direct Choose-a-Card screens. -/
+private def generatePickupCards (env : EffectEnv) (s : Expedition) (kind : GeneratedDeckPickup) :
+    Except String Expedition := do
+  let p ← s.singlePlayer
+  let streams := s.nav.rngsFor p.playerId
+  let some rng := streams.rewards | throw "missing player Rewards RNG"
+  let some pool := s.standardRewardPools | throw "missing card pools for generated pickup"
+  let (rolled, next) ← match kind with
+    | .chooseColorless => do
+      let (cards, _, next) ← rollStandardCombatCardsCount env.upgradeSpec pool.colorlessCards
+        s.nav.runState.currentActIndex .regularEncounter s.nav.rarityOdds rng 2 true
+      pure (cards, next)
+    | .singleRare | .chooseRare _ =>
+      rollUniformCards pool.cards .rare (if kind == .singleRare then 1 else 3) rng
+  let cards ← rolled.mapM fun c => materializeOfferedCard env p.playerId "relic" c.candidate c.upgraded
+  let result ← modifyRunCards env.runRelic env.upgradeSpec p (.reward false false false false) cards (some next)
+  let some finalRng := result.rewardsRng | throw "lost player Rewards RNG"
+  let nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some finalRng }
+  let base := { s with nav := { nav with runState.players := [{ p with relics := result.relics }] } }
+  match kind with
+  | .singleRare => addPickupCards env base result.cards
+  | .chooseRare extra => return { base with phase := .relicCardChoice result.cards (some extra) s.phase }
+  | .chooseColorless => return { base with phase := .relicCardChoice result.cards none s.phase }
+
+private def settlePickupChoice (env : EffectEnv) (s : Expedition) (cards : List CardInstance)
+    (extra : Option String) (slot : Option Nat) : Except String Expedition := do
+  let p ← s.singlePlayer
+  let picked ← slot.mapM fun i => cards[i]?.elim (.error "relic card slot out of range") .ok
+  let curse ← extra.mapM fun entry => do
+    let some card := env.cardFactory entry p.playerId 0 | throw s!"unknown extra pickup card: {entry}"
+    unless (env.cardEffect card).any (!·.isOpaque) do throw s!"unmodeled extra pickup card: {entry}"
+    return card
+  let next ← addPickupCards env s (picked.toList ++ curse.toList)
+  let rs := s.nav.runState
+  let history := cards.zipIdx.filterMap fun (card, i) =>
+    if some i == slot then none else
+      some (RunHistoryEntryEx.cardChoice rs.currentActIndex rs.totalFloors p.playerId card.modelId false)
+  return { next with nav.relicCardHistory := next.nav.relicCardHistory ++ history }
+
 private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
     (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId)) : Except String Expedition := do
+  let factory : CardFactory := fun entry owner id => do
+    let card ← env.cardFactory entry owner id
+    guard ((env.cardEffect card).any (!·.isOpaque))
+    return card
   let (nav, nextHp, nextMaxHp, nextCardId) ←
     obtainRunRelicWithState env.runRelic env.upgradeSpec s.nav s.currentHp s.maxHp s.nextInstanceId pid mid selected
-      (some env.behaviorReg) env.cardFactory (potionSource env s)
-  let personalAfter := s.personalRelicBag.map (·.removeRelic mid)
+      (some env.behaviorReg) factory (potionSource env s) env.transformationPool (deferOffers := true)
+  let personalAfter := if (env.runRelic mid).stackable then s.personalRelicBag
+    else s.personalRelicBag.map (·.removeRelic mid)
   let base : Expedition :=
     { s with
       nav := nav
@@ -814,6 +876,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
   if nextHp == 0 && s.currentHp > 0 then return { base with phase := .terminal .defeat, rewards := [] }
   match (env.runRelic mid).pickup with
   | .offerRewards specs => offerRunRewards env base specs
+  | .generatedDeck kind => generatePickupCards env base kind
   | _ => pure base
 
 /-- The sole transition entry point. An error carries no successor state. -/
@@ -828,6 +891,8 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let p ← s.singlePlayer
       applyRelicPickupWithCustomRewards env { s with phase := .ancient .settled } p.playerId mid selected
   | .ancient .settled, .leaveRoom => pure s.resolved
+  | .relicCardChoice cards extra resume, .chooseRelicCard slot =>
+      settlePickupChoice env { s with phase := resume } cards extra slot
   | .room, .enterSubroom room =>
       unless s.nav.runState.currentRoom == .event && isCombatRoom room do throw "invalid combat subroom"
       pure { s.setRoom room with parentRooms := s.nav.runState.currentRoom :: s.parentRooms }
