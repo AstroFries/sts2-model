@@ -207,7 +207,7 @@ theorem obtainRunRelicWithHp_gainMaxHp_bounds (runRelics : RunRelicRegistry) (na
   unfold obtainRunRelicWithHp obtainRunRelicWithState at hOk
   cases hOwner : nav.runState.players.find? (·.playerId == pid) with
   | none =>
-      simp [Except.map, hRarity, hOwner] at hOk
+      simp [Except.map, hRarity, hPickup, hOwner] at hOk
   | some owner =>
       simp only [Except.map, hRarity, hPickup, hOwner, bind, Except.bind, pure, Except.pure,
         Option.isNone_none, ↓reduceIte] at hOk
@@ -631,5 +631,61 @@ theorem deckGainMaxHp_preserves_deficit (s : DeckAcquisition) (amount : Nat)
     t.maxHp ≤ Creature.statCap ∧ s.hp ≤ t.hp ∧ t.maxHp - t.hp = s.maxHp - s.hp := by
   simp only [DeckAcquisition.gainMaxHp]
   omega
+
+/-- Uniform creation with NoUpgradeRoll draws exactly once per returned card. -/
+theorem sampleDistinctCards_consumption (pool cards : List RewardCardCandidate) (n : Nat)
+    (rng next : Rng) (h : sampleDistinctCards pool n rng = .ok (cards, next)) :
+    cards.length = n ∧ next.counter = rng.counter + n := by
+  induction n generalizing pool cards rng with
+  | zero => rw [sampleDistinctCards] at h; cases h; simp
+  | succ n ih =>
+    rw [sampleDistinctCards] at h
+    split at h
+    · dsimp only at h
+      split at h
+      · contradiction
+      · rename_i rest r tail
+        cases h
+        obtain ⟨len, steps⟩ := ih _ _ _ tail
+        rw [Rng.nextInt_counter] at steps
+        simp [len, steps, Nat.add_assoc, Nat.add_comm 1]
+    · contradiction
+
+/-- Filtering by canonical identity keeps even distinct copies of the same
+    definition out of the remainder of a single card offer. -/
+theorem sampleDistinctCards_subset_nodup (pool cards : List RewardCardCandidate) (n : Nat)
+    (rng next : Rng) (h : sampleDistinctCards pool n rng = .ok (cards, next)) :
+    cards ⊆ pool ∧ (cards.map RewardCardCandidate.modelId).Nodup := by
+  induction n generalizing pool cards rng with
+  | zero => rw [sampleDistinctCards] at h; cases h; simp
+  | succ n ih =>
+    rw [sampleDistinctCards] at h
+    split at h
+    · dsimp only at h
+      split at h
+      · contradiction
+      · rename_i rest r tail
+        cases h
+        obtain ⟨sub, nodup⟩ := ih _ _ _ tail
+        refine ⟨?_, List.nodup_cons.mpr ⟨?_, nodup⟩⟩
+        · intro c hc
+          rcases List.mem_cons.mp hc with rfl | hr
+          · exact List.getElem_mem _
+          · exact (List.mem_filter.mp (sub hr)).1
+        · intro hm
+          obtain ⟨c, hc, heq⟩ := List.mem_map.mp hm
+          have missing := (List.mem_filter.mp (sub hc)).2
+          simp [heq] at missing
+    · contradiction
+
+theorem chosenTransform_eligible (deck : List CardInstance) (n : Nat) (up : Bool)
+    (input : Option (List CardInstanceId)) (ids : List CardInstanceId)
+    (ok : transformTargets deck (.chosen n up) input = .ok ids) :
+    ∀ id ∈ ids, ∃ c ∈ deck, c.instanceId = id ∧ c.cardType ≠ .quest ∧ c.isRemovable = true := by
+  simp only [transformTargets] at ok
+  intro id hid
+  obtain ⟨c, hc, same⟩ := List.mem_map.mp ((selectDeckInstances_exact _ _ _ _ ok).2 hid)
+  simp at hc
+  exact ⟨c, hc.1, same, hc.2⟩
 
 end Sts2Proofs

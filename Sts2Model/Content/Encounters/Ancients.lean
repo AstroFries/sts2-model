@@ -99,7 +99,8 @@ def neowAncient : AncientSpec :=
     supportedPickups := ["BOOMING_CONCH", "GOLDEN_PEARL", "NUTRITIOUS_OYSTER",
       "SILKEN_TRESS", "SILVER_CRUCIBLE", "NEOWS_TALISMAN", "POMANDER", "PRECARIOUS_SHEARS",
       "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL",
-      "LAVA_ROCK", "LOST_COFFER", "PHIAL_HOLSTER", "SMALL_CAPSULE"].map ModelId.mkRelic }
+      "LAVA_ROCK", "LOST_COFFER", "PHIAL_HOLSTER", "SMALL_CAPSULE", "ARCANE_SCROLL",
+      "HEFTY_TABLET", "LEAD_PAPERWEIGHT", "NEW_LEAF", "LEAFY_POULTICE"].map ModelId.mkRelic }
 
 /-- Shared across acts 2 and 3. Dusty Tome, when rolled, replaces the last slot. -/
 def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool :=
@@ -116,7 +117,8 @@ def darvAncient (actIndex : Nat) : AncientSpec :=
   { id := "DARV", actIndex
     validOffers := validDarvOffers actIndex
     supportedPickups := ((if actIndex == 1 then ["ECTOPLASM", "SOZU"] else []) ++
-      ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER", "EMPTY_CAGE", "BLACK_STAR"]).map ModelId.mkRelic }
+      ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER", "EMPTY_CAGE", "BLACK_STAR",
+       "ASTROLABE", "PANDORAS_BOX"]).map ModelId.mkRelic }
 
 /-- The disabled third option is an event text key, never an obtainable relic. -/
 def orobasLockedOption : ModelId :=
@@ -136,7 +138,7 @@ def validOrobasOffers (p : Player) (offers : List ModelId) : Bool :=
 
 def orobasAncient : AncientSpec :=
   { id := "OROBAS", actIndex := 1, validOffers := validOrobasOffers
-    supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE", "ALCHEMICAL_COFFER"].map ModelId.mkRelic }
+    supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE", "ALCHEMICAL_COFFER", "GLASS_EYE"].map ModelId.mkRelic }
 
 def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
   match offers with

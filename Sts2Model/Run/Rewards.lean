@@ -110,6 +110,27 @@ private def makeCombatRewardStock (candidates : List RewardCardCandidate) : Exce
       stock := stock.push card
   return stock
 
+/-- CardFactory.cs:90–109,215–242. A uniform pick consumes one Rewards draw,
+    even from a singleton. The blacklist is local to one offer. -/
+def sampleDistinctCards (pool : List RewardCardCandidate) (count : Nat) (rng : Rng) :
+    Except String (List RewardCardCandidate × Rng) :=
+  match count with
+  | 0 => .ok ([], rng)
+  | n + 1 =>
+    if h : 0 < pool.length then
+      let card := pool[(rng.nextInt pool.length).1]'(Rng.nextInt_lt rng h)
+      let rest := pool.filter (·.modelId != card.modelId)
+      match sampleDistinctCards rest n (rng.nextInt pool.length).2 with
+      | .error e => .error e
+      | .ok (cards, next) => .ok (card :: cards, next)
+    else .error "not enough distinct cards for a uniform reward"
+
+def rollUniformCards (pool : List RewardCardCandidate) (rarity : CardRarity) (count : Nat)
+    (rng : Rng) : Except String (List RolledRewardCard × Rng) := do
+  let stock ← makeCombatRewardStock pool
+  let (selected, next) ← sampleDistinctCards (stock.get rarity).toList count rng
+  return (selected.map (⟨·, false⟩), next)
+
 private def rewardRarityOrder : CardRarity → List CardRarity
   | .common => [.common, .uncommon, .rare]
   | .uncommon => [.uncommon, .rare, .common]

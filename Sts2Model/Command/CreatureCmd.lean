@@ -399,6 +399,7 @@ def dispatchDamageGiven (cs : CombatState) (reg : BehaviorRegistry) (result : Da
   runSnapshotHooks (snapshotCombatListeners cs subs) cs fun s ref =>
     match (reg ref.modelId).afterDamageGiven (resolveListenerCtx s ref) s result dealer source with
     | none => s
+    | some (.applyPower target power amount) => (applyPower s reg power target amount none subs).1
     | some (.loseMaxHp amount) =>
         loseMaxHpAfterHit s reg result.receiverId amount subs afterHpLost
     | some (.summonExistingPet pet amount) =>

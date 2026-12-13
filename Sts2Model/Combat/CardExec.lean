@@ -48,6 +48,8 @@ structure MonsterBlueprint where
 
 /-- Closed headless simulation environment (no UI / Godot runtime required). -/
 structure EffectEnv where
+  transformationPool : Player → CardInstance → Except String (List String) :=
+    fun _ _ => .error "missing transformation pool"
   behaviorReg      : CombatState → BehaviorRegistry := fun _ _ => HookBehavior.neutral
   cardFactory      : CardFactory := fun _ _ _ => none
   upgradeSpec      : CardUpgradeLookup := fun _ => none

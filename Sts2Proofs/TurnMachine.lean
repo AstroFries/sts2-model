@@ -915,7 +915,7 @@ theorem dispatchDamageGiven_preserves_orbCapacities (cs : CombatState) (reg : Be
                 · split
                   · exact orbCapacities_of_players (gainMaxHp_preserves_players _ _ _)
                   · rfl
-          | applyDebuff => exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
+          | applyPower | applyDebuff => exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
           | updatePowerData => exact patchPowerData_preserves_orbCapacities _ _ _ _
           | stunCreature => exact stunMonster_preserves_orbCapacities _ _ _ none
       · rfl
