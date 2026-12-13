@@ -35,11 +35,14 @@ private def player (s : Expedition) : Except String Player := do
   let [p] := s.nav.runState.players | throw "missing player"
   return p
 
-private def win (s : Expedition) : Except String Expedition := do
+private def openFight (s : Expedition) : Except String Expedition := do
   let room ← step s (.enterPoint ⟨3,s.nav.currentCoord.row + 1⟩ .monster)
-  let fight ← step room (.startEncounter {
+  step room (.startEncounter {
     id := ⟨"ENCOUNTER", "TEST_DUMMY"⟩
     enemies := [{ id := 2, side := .enemy, modelId := ModelId.mkMonster "BIG_DUMMY", currentHp := 1, maxHp := 1 }] })
+
+private def win (s : Expedition) : Except String Expedition := do
+  let fight ← openFight s
   let some pcs := (fight.combat.bind (·.findPlayer 1)).bind (·.combatState) | throw "missing hand"
   let some attack := pcs.piles.hand.head? | throw "empty hand"
   step fight (.combatInput (.playCard attack.instanceId (some 2)))
@@ -56,6 +59,20 @@ private def capsule : Except String Bool := do
     (p.deck.drop 1).all (·.upgradeLevel == 1) && p.deck.map (·.instanceId) == 1 :: (List.range 4).map (v.nextInstanceId + ·) &&
     got.phase == .ancient .settled && got.rewards.isEmpty && got.personalRelicBag == some got.nav.grabBag &&
     got.nav.grabBag.rare == bag.rare.drop 2 && (got.nav.rngsFor 1).rewards.any (·.counter == 2)
+
+private def combatDrop : Except String Bool := do
+  let start ← base 0
+  let drops : RelicGrabBag := { rare := ids ["BELLOWS", "MOLTEN_EGG"] }
+  let v ← neow { start with personalRelicBag := some drops, nav.grabBag := drops } "LARGE_CAPSULE"
+  let ready ← step (← step v (.chooseAncientRelic 2)) .leaveRoom
+  let battle ← openFight ready
+  let some pcs := (battle.combat.bind (·.findPlayer 1)).bind (·.combatState) | throw "no first turn"
+  let some strike := pcs.piles.hand.find? (·.modelId.entry == "STRIKE_IRONCLAD") | throw "missing attack"
+  let won ← step battle (.combatInput (.playCard strike.instanceId (some 2)))
+  let some (.independent (.cards cards ..) .pending) := won.rewards.getLast? | throw "missing card offer"
+  return (← player ready).deck.map (·.upgradeLevel) == [0,1,0] &&
+    pcs.piles.hand.length == 3 && pcs.piles.hand.all (·.upgradeLevel == 1) &&
+    cards.any (·.cardType == .attack) && cards.all (fun c => c.cardType != .attack || c.upgradeLevel == 1)
 
 private def capsuleSources : Except String Bool := do
   let v ← neow (← base 0) "LARGE_CAPSULE"
@@ -177,6 +194,7 @@ private def traceState : Except String Bool := do
 
 def allEventRelicWave4B8Tests : List (String × Bool) :=
   [ ("large_capsule_pulls_then_per_card_upgrade_and_clone", capsule.toOption == some true)
+  , ("large_capsule_combat_drop_runs_next_battle_and_egg_reward", combatDrop.toOption == some true)
   , ("large_capsule_missing_rng_unknown_drop_and_circlet", capsuleSources.toOption == some true)
   , ("neows_bones_nested_reward_required_parent_and_delayed_curse", bones.toOption == some true)
   , ("toy_box_melts_in_claim_order_and_stops_after_fifteen", wax.toOption == some true)

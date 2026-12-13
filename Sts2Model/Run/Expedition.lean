@@ -425,6 +425,28 @@ private def appendCombatBonus (env : EffectEnv) (p : Player) (pool : List Reward
   let (power, odds, next) ← rollLastingCandyPowerCard env.upgradeSpec pool typeOf cards act kind odds rng
   return (cards ++ power.toList, odds, next)
 
+private def materializeOfferedCard (env : EffectEnv) (owner : PlayerId) (source : String)
+    (candidate : RewardCardCandidate) (upgraded : Bool := false) : Except String CardInstance := do
+  let mid := candidate.modelId
+  let some prefab := candidate.template.orElse (fun _ => env.cardFactory mid.entry owner 0) |
+    throw s!"unmodeled {source} card construction: {mid.entry}"
+  let card := { prefab with isCanonical := false, ownerId := owner }
+  let card ← if upgraded then upgradeCardWith env.upgradeSpec card else pure card
+  unless (env.cardEffect card).any (!·.isOpaque) do
+    throw s!"unmodeled {source} card behavior: {mid.entry}"
+  return card
+
+/-- CardFactory.cs:105–109 runs reward modifiers on each batch before the next
+    reward is populated, including the first roll when an Egg is still live. -/
+private def finishCardOffer (env : EffectEnv) (p : Player) (rolled : List RolledRewardCard)
+    (combat : Bool) (rng : Rng) : Except String (ExpeditionOffer × List RelicInstance × Rng) := do
+  if p.isActiveForHooks && p.relics.any (fun r => !r.isMelted && (env.runRelic r.modelId).cardModifier != .none) then
+    let cards ← rolled.mapM fun c => materializeOfferedCard env p.playerId "reward" c.candidate c.upgraded
+    let result ← modifyRunCards env.runRelic env.upgradeSpec p (.reward false true false combat) cards (some rng)
+    let some next := result.rewardsRng | throw "missing player Rewards RNG"
+    return (.cards result.cards, result.relics, next)
+  return (.rolledCards rolled, p.relics, rng)
+
 private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
     (rng : Option Rng) (cs : CombatState) :
     Except String (RunNavigationState × Option RelicGrabBag × List ExpeditionReward × List RelicInstance × Option Rng) := do
@@ -485,9 +507,11 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
   let (mainCards, nextOdds0, nextRng0) ← appendCombatBonus env p activePoolCards rolled.cards
     rs.currentActIndex baseKind curOdds curRng
   curOdds := nextOdds0
-  curRng := nextRng0
+  let (main, activeRelics, afterMain) ← finishCardOffer env p mainCards true nextRng0
+  let mut items := activeRelics
+  curRng := afterMain
   let reroll := canReroll env p
-  offers := offers ++ [cardReward reroll (.encounter baseKind true) (.rolledCards mainCards)]
+  offers := offers ++ [cardReward reroll (.encounter baseKind true) main]
   if rs.currentRoom == .elite then
     let (mid, shared, personal, next) := pullRewardRelic sharedBag personalBag curRng
     sharedBag := shared
@@ -498,10 +522,11 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
   for _ in [:extraCount] do
     let (extraCards, nextOdds, nextRng) ←
       rollStandardCombatCards env.upgradeSpec activePoolCards rs.currentActIndex baseKind curOdds curRng
-    offers := offers ++ [cardReward reroll (.encounter baseKind false) (.rolledCards extraCards)]
+    let (offer, updated, after) ← finishCardOffer env { p with relics := items } extraCards true nextRng
+    items := updated
+    offers := offers ++ [cardReward reroll (.encounter baseKind false) offer]
     curOdds := nextOdds
-    curRng := nextRng
-  let mut items := p.relics
+    curRng := after
   if p.isActiveForHooks then
     for relic in p.relics, i in [:p.relics.length] do
       if !relic.isMelted then
@@ -520,9 +545,11 @@ private def resolveCombatRewards (env : EffectEnv) (s : Expedition) (p : Player)
             let k := toCardRarityOddsType spec.offerKind
             let (extraCards, nextOdds, nextRng) ←
               rollStandardCombatCards env.upgradeSpec activePoolCards rs.currentActIndex k curOdds curRng
-            offers := offers ++ [cardReward reroll (.encounter k false) (.rolledCards extraCards)]
+            let (offer, updated, after) ← finishCardOffer env { p with relics := items } extraCards true nextRng
+            items := updated
+            offers := offers ++ [cardReward reroll (.encounter k false) offer]
             curOdds := nextOdds
-            curRng := nextRng
+            curRng := after
   let hasCardOffer := offers.any fun
     | .independent (.rolledCards _) _ | .independent (.cards _ _ _) _ | .rerollable .. => true
     | .linked alts _ => alts.any fun | .rolledCards _ | .cards _ _ _ => true | _ => false
@@ -679,17 +706,6 @@ def legalTarget (cs : CombatState) (p : Player) (kind : TargetType) (target : Op
   | .osty => living.any fun c => c.petOwnerId == some p.playerId
   | .self => target.isNone || target == some p.creatureId
   | _ => target.isNone
-
-private def materializeOfferedCard (env : EffectEnv) (owner : PlayerId) (source : String)
-    (candidate : RewardCardCandidate) (upgraded : Bool := false) : Except String CardInstance := do
-  let mid := candidate.modelId
-  let some prefab := candidate.template.orElse (fun _ => env.cardFactory mid.entry owner 0) |
-    throw s!"unmodeled {source} card construction: {mid.entry}"
-  let card := { prefab with isCanonical := false, ownerId := owner }
-  let card ← if upgraded then upgradeCardWith env.upgradeSpec card else pure card
-  unless (env.cardEffect card).any (!·.isOpaque) do
-    throw s!"unmodeled {source} card behavior: {mid.entry}"
-  return card
 
 private def selectRewardCard (env : EffectEnv) (owner : PlayerId) (offer : ExpeditionOffer)
     (slot : Nat) : Except String CardInstance := do
@@ -868,12 +884,8 @@ private def generateCardOffer (env : EffectEnv) (s : Expedition) (p : Player) (s
         let (cards, odds, rng) ← rollStandardCombatCardsCount env.upgradeSpec candidates act kind odds rng count
         if fromCombat then appendCombatBonus env p candidates cards act kind odds rng
         else pure (cards, odds, rng)
-  if p.isActiveForHooks && p.relics.any (fun r => !r.isMelted && (env.runRelic r.modelId).cardModifier != .none) then
-    let cards ← rolled.mapM fun c => materializeOfferedCard env p.playerId "reward" c.candidate c.upgraded
-    let result ← modifyRunCards env.runRelic env.upgradeSpec p (.reward false true false combat) cards (some rng)
-    let some next := result.rewardsRng | throw "missing player Rewards RNG"
-    return (.cards result.cards, { p with relics := result.relics }, odds, next)
-  return (.rolledCards rolled, p, odds, rng)
+  let (offer, relics, next) ← finishCardOffer env p rolled combat rng
+  return (offer, { p with relics }, odds, next)
 
 /-- CardReward.cs:328–338 records the old choices and clears the ability before repopulating. -/
 private def rerollCardReward (env : EffectEnv) (s : Expedition) (i : Nat) : Except String Expedition := do
