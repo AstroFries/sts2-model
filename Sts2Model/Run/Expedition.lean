@@ -810,7 +810,7 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
   unless rewards.all (fun r => r.status == .pending) && e.extraRewards.all (fun r => r.status == .pending) do
     throw "new encounters require pending rewards"
   let p ← s.singlePlayer
-  if s.standardRewardPools.isSome then validateStandardRewards env s p e
+  if s.standardRewardPools.isSome && e.shouldGiveRewards then validateStandardRewards env s p e
   unless e.enemies.any (fun c => c.isAlive && c.isPrimaryEnemy) do throw "encounter has no living primary enemy"
   let mut seen := [p.creatureId]
   let mut nextId := p.deck.foldl (fun n c => max n (c.instanceId + 1)) s.nextInstanceId

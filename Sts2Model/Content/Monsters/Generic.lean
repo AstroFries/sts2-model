@@ -1,5 +1,5 @@
 /-
-  Unified Generic monster definitions (7 monsters).
+  Unified Generic monster definitions (11 monsters).
 -/
 import Sts2Model.Content.Types
 
@@ -32,7 +32,20 @@ def cultistDef : MonsterDef :=
 def coopGuardianBlueprint : MonsterBlueprint := coopGuardianDef.toBlueprint
 def cultistBlueprint : MonsterBlueprint := cultistDef.toBlueprint
 
+private def battleFriendDef (id : String) : MonsterDef :=
+  { id
+  , initialStateId := "NOTHING_MOVE"
+  , nodes := [
+      { id := "NOTHING_MOVE", followUpId := "NOTHING_MOVE" } ]
+  , moves := [
+      { moveId := "NOTHING_MOVE", effect := pure () } ]
+  , afterAddedToRoom :=
+      EffectM.applyPower .self (mkGenPower "BATTLEWORN_DUMMY_TIME_LIMIT_POWER" .buff .counter .none false) (Dec.ofNat 3) }
+
 def genericMonsterDefs : List MonsterDef := [
+  battleFriendDef "BATTLE_FRIEND_V1",
+  battleFriendDef "BATTLE_FRIEND_V2",
+  battleFriendDef "BATTLE_FRIEND_V3",
   { id := "BIG_DUMMY"
   , initialStateId := "NOTHING"
   , nodes := [
