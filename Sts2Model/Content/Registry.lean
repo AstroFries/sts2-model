@@ -197,7 +197,7 @@ theorem allSharedRelics_modeled :
 theorem eventAncientPickups_modeled :
     eventAncientRunEntries.all (fun (id, behavior) =>
       behavior.pickup != .none || behavior.afterRestHealMaxHp > 0 || behavior.upgradeDeckOnVictory.isSome ||
-      (relicEntries.map Prod.fst).contains id) = true := by
+      !behavior.onDeckCardAdded.isEmpty || (relicEntries.map Prod.fst).contains id) = true := by
   decide
 
 private def relicMap : Std.HashMap String (CombatState → HookBehavior) :=
@@ -326,5 +326,12 @@ private def approximateCardEffect (card : CardInstance) : Option CardPlaySpec :=
 def exploratoryVanillaEffectEnv : EffectEnv :=
   { vanillaEffectEnv with cardEffect := fun card =>
       (vanillaCardEffect card).orElse fun _ => approximateCardEffect card }
+
+/-- Fixed relic grants must resolve to executable special cards, including explicit empty plays. -/
+theorem relicDeckGrants_modeled :
+    eventAncientRunEntries.all (fun (_, b) => match b.pickup with
+      | .grantDeckCards id count _ => count > 0 && specialCards.any (fun d => d.id == id && d.onPlay.isSome)
+      | _ => true) = true := by
+  decide
 
 end Sts2Model.Content

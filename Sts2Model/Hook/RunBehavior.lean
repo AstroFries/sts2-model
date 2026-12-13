@@ -85,6 +85,14 @@ inductive DeckSelection where
   | random (count : Nat)
   deriving Repr, DecidableEq
 
+/-- Settlement relative to a fixed sequence of single-card deck additions. -/
+inductive DeckGrantEffect where
+  | none
+  | removeFirst (count : Nat)
+  | loseMaxHpFirst (amount : Nat)
+  | gainGoldAfter (amount : Nat)
+  deriving Repr, DecidableEq
+
 inductive RunRelicPickup where
   | none
   | enchantDeck (kind : DeckEnchantment) (amount : Int) (selection : DeckSelection)
@@ -97,6 +105,7 @@ inductive RunRelicPickup where
   | upgradeLastBasic (tags : List CardTag)
   | removeDeckCards (count : Nat) (damage : Nat := 0)
   | healPercent (percent : Nat)
+  | grantDeckCards (entry : String) (count : Nat) (effect : DeckGrantEffect := .none)
   | duplicateDeckCard
   | offerCustomPotions (count : Nat)
   | offerCustomCards (count : Nat)
@@ -132,6 +141,8 @@ inductive RunRoomEnteredEffect where
 inductive RunDeckCardAddedEffect where
   | healEveryNCards (every : Nat) (heal : Nat) (key : String)
   | gainGold (amount : Nat)
+  | gainMaxHpFor (cardType : CardType) (amount : Nat)
+  | cloneOnce
   deriving Repr, DecidableEq
 
 inductive RestSiteOptionKind where

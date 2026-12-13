@@ -199,31 +199,111 @@ def applyRunGoldGain (runRelics : RunRelicRegistry) (p : Player) (amount current
     let newHp := if currentHp == 0 then 0 else min newMax (currentHp + maxHpGain)
     (gained, newHp, newMax)
 
-/-- Out-of-combat `AfterCardChangedPiles` triggers when adding a permanent card to the player's deck
-    (`BookOfFiveRings` every 5 cards -> heal 20, `LuckyFysh` -> gain 15 gold). -/
-def afterDeckCardAdded (runRelics : RunRelicRegistry) (p : Player) (gold currentHp maxHp : Nat) :
-    Player × Nat × Nat × Nat :=
-  if !p.isActiveForHooks then (p, gold, currentHp, maxHp)
+private def upgradeFromEgg (upgradeSpec : CardUpgradeLookup) (stage : RunCardStage)
+    (cardType : CardType) (baseOnly : Bool) (card : CardInstance) : Except String CardInstance :=
+  if card.cardType != cardType then .ok card
   else
-    let (relicsRev, goldOut, hpOut, maxHpOut) := p.relics.foldl (fun (acc, g, hp, mhp) r =>
-      if r.isMelted then (r :: acc, g, hp, mhp)
-      else
-        (runRelics r.modelId).onDeckCardAdded.foldl (fun (curR, curG, curHp, curMax) eff =>
-          match eff with
-          | .healEveryNCards every heal key =>
-              if curHp == 0 || every == 0 then (curR, curG, curHp, curMax)
-              else
-                let n := curR.internalData.getNatD key 0 + 1
-                let curR' := { curR with
-                  counter := Int.ofNat (n % every)
-                  internalData := curR.internalData.setNatNonZero key n }
-                let curHp' := if n % every == 0 then min curMax (curHp + heal) else curHp
-                (curR', curG, curHp', curMax)
-          | .gainGold amount =>
-              let (added, hp', mhp') := applyRunGoldGain runRelics p amount curHp curMax
-              (curR, curG + added, hp', mhp')) (r, g, hp, mhp)
-        |> fun (r', g', hp', mhp') => (r' :: acc, g', hp', mhp')) ([], gold, currentHp, maxHp)
-    ({ p with relics := relicsRev.reverse }, goldOut, hpOut, maxHpOut)
+    match stage with
+    | .reward true .. => .ok card
+    | .addToDeck =>
+        if baseOnly && card.upgradeLevel > 0 then .ok card
+        else Command.upgradeCardWith upgradeSpec card
+    | _ => Command.upgradeCardWith upgradeSpec card
+
+private def enchantDetached (kind : DeckEnchantment) (amount : Int) (card : CardInstance) :
+    Except String CardInstance :=
+  if kind.canEnchant card false then kind.applyToCard amount card false else .ok card
+
+private def passiveCardModifier (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
+    (stage : RunCardStage) (relic : RelicInstance) :
+    Option (CardInstance → Except String CardInstance) :=
+  if relic.isMelted then none else
+    match (runRelics relic.modelId).cardModifier with
+    | .enchantDetached kind amount rewardsOnly =>
+        if !rewardsOnly then some (enchantDetached kind amount)
+        else match stage with
+          | .reward .. => some (enchantDetached kind amount)
+          | _ => none
+    | .eggUpgrade cardType baseOnly => some (upgradeFromEgg upgradeSpec stage cardType baseOnly)
+    | _ => none
+
+private def modifyNewDeckCard (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup) (owner : Player)
+    (card : CardInstance) : Except String CardInstance :=
+  if !owner.isActiveForHooks || card.ownerId != owner.playerId then .ok card else
+    owner.relics.foldlM (fun current relic =>
+      match passiveCardModifier runRelics upgradeSpec .addToDeck relic with
+      | none => pure current
+      | some modify => modify current) card
+
+/-- Assign the acquired card its permanent identity, applying the pre-insertion hooks to the fresh instance. -/
+def addNewCardToDeck (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup) (owner : Player)
+    (source : CardInstance) (id : CardInstanceId) : Except String Player := do
+  let fresh := { source with instanceId := id, ownerId := owner.playerId, deckVersionId := none, isCanonical := false }
+  let card ← modifyNewDeckCard runRelics upgradeSpec owner fresh
+  return { owner with deck := owner.deck ++ [card] }
+
+/-- Reserve above the pre-selection deck, including any cards removed by this pickup. -/
+def freshDeckId (deck : List CardInstance) (next : CardInstanceId) : CardInstanceId :=
+  deck.foldl (fun n c => max n (c.instanceId + 1)) next
+
+structure DeckAcquisition where
+  owner : Player
+  gold : Nat
+  hp : Nat
+  maxHp : Nat
+  nextId : CardInstanceId
+
+def DeckAcquisition.gainMaxHp (s : DeckAcquisition) (amount : Nat) : DeckAcquisition :=
+  let cap := min Creature.statCap (s.maxHp + amount)
+  { s with maxHp := cap, hp := min cap (s.hp + (cap - s.maxHp)) }
+
+private def DeckAcquisition.gainGold (s : DeckAcquisition) (reg : RunRelicRegistry) (amount : Nat) :
+    DeckAcquisition :=
+  let (added, hp, maxHp) := applyRunGoldGain reg s.owner amount s.hp s.maxHp
+  { s with gold := s.gold + added, hp, maxHp }
+
+private def DeckAcquisition.insert (s : DeckAcquisition) (reg : RunRelicRegistry)
+    (lookup : CardUpgradeLookup) (card : CardInstance) : Except String DeckAcquisition := do
+  let owner ← addNewCardToDeck reg lookup s.owner card s.nextId
+  return { s with owner, nextId := s.nextId + 1 }
+
+/-- Dispatch in snapshot order, reading live counters after any nested addition.
+    Only the original addition supplies a clone callback (`BingBong.cs:12–20`). -/
+private def runDeckAdded (reg : RunRelicRegistry) (s : DeckAcquisition)
+    (cloneCard : Option (DeckAcquisition → CardInstance → Except String DeckAcquisition)) :
+    Except String DeckAcquisition := do
+  if !s.owner.isActiveForHooks then return s
+  let some card := s.owner.deck.getLast? | throw "missing added deck card"
+  let mut acc := s
+  for r in s.owner.relics, i in [:s.owner.relics.length] do
+    if r.isMelted then continue
+    for effect in (reg r.modelId).onDeckCardAdded do
+      match effect with
+      | .gainGold amount => acc := acc.gainGold reg amount
+      | .gainMaxHpFor kind amount =>
+          if card.cardType == kind then acc := acc.gainMaxHp amount
+      | .cloneOnce =>
+          if let some addClone := cloneCard then acc ← addClone acc card
+      | .healEveryNCards every heal key =>
+          if acc.hp == 0 then continue
+          let some live := acc.owner.relics[i]? | throw "lost deck listener"
+          let n := live.internalData.getNatD key 0 + 1
+          let updated := { live with counter := Int.ofNat (n % every),
+                                     internalData := live.internalData.setNatNonZero key n }
+          acc := { acc with owner.relics := acc.owner.relics.set i updated,
+                            hp := if n % every == 0 then min acc.maxHp (acc.hp + heal) else acc.hp }
+  return acc
+
+/-- The appended card has already passed `ModifyCardBeingAddedToDeck`. A hook-created
+    copy runs both phases but cannot generate another copy (`CardPileCmd.cs:495–542`). -/
+def afterDeckCardAdded (reg : RunRelicRegistry) (lookup : CardUpgradeLookup) (s : DeckAcquisition) :
+    Except String DeckAcquisition :=
+  runDeckAdded reg s (some fun acc card => do
+    runDeckAdded reg (← acc.insert reg lookup card) none)
+
+def DeckAcquisition.add (s : DeckAcquisition) (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (card : CardInstance) : Except String DeckAcquisition := do
+  afterDeckCardAdded reg lookup (← s.insert reg lookup card)
 
 -- ============================================================================
 -- Permanent Deck Enchantments & Relic Obtain (`RelicCmd.Obtain`)
@@ -343,29 +423,55 @@ private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegis
   let some creature := next.findCreature pc.id | throw "pickup damage lost the player creature"
   return (player, creature.currentHp, creature.maxHp)
 
-private def duplicateDeckCardPickup (runRelics : RunRelicRegistry) (owner : Player) (gold currentHp maxHp : Nat)
-    (nextCardId : CardInstanceId) (selected : Option (List CardInstanceId)) :
-    Except String (Player × Nat × Nat × Nat × CardInstanceId) := do
-  let eligible := owner.deck.filter (·.cardType != .quest)
+private def removeSelectedCards (deck : List CardInstance) (count : Nat)
+    (selected : Option (List CardInstanceId)) : Except String (List CardInstance) := do
+  let eligible := deck.filterMap fun c => if c.isRemovable then some c.instanceId else none
+  let ids ← selectDeckInstances eligible count selected
+  return deck.filter (fun c => !ids.contains c.instanceId)
+
+private def duplicateDeckCardPickup (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (s : DeckAcquisition) (selected : Option (List CardInstanceId)) : Except String DeckAcquisition := do
+  let eligible := s.owner.deck.filter (·.cardType != .quest)
   if eligible.isEmpty then
     unless selected.isNone || selected == some [] do throw "unexpected deck duplicate selection"
-    return (owner, gold, currentHp, maxHp, nextCardId)
-  else
-    let some [cid] := selected | throw "missing or invalid deck duplicate selection"
-    let some src := eligible.find? (·.instanceId == cid) | throw "invalid deck duplicate selection"
-    let fresh := owner.deck.foldl (fun n c => max n (c.instanceId + 1)) nextCardId
-    let cloned : CardInstance :=
-      { src with instanceId := fresh, ownerId := owner.playerId, deckVersionId := none, isCanonical := false }
-    let withCard := { owner with deck := owner.deck ++ [cloned] }
-    let (owner', gold', hp', maxHp') := afterDeckCardAdded runRelics withCard gold currentHp maxHp
-    return (owner', gold', hp', maxHp', fresh + 1)
+    return s
+  let some [cid] := selected | throw "missing or invalid deck duplicate selection"
+  let some src := eligible.find? (·.instanceId == cid) | throw "invalid deck duplicate selection"
+  -- Dolly's Mirror calls Add without clonedBy, unlike an AfterCardChangedPiles clone.
+  let ready := { s with nextId := freshDeckId s.owner.deck s.nextId }
+  ready.add reg lookup src
+
+private def grantDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (factory : CardFactory) (behaviors : Option (CombatState → BehaviorRegistry)) (rs : RunState)
+    (s : DeckAcquisition) (entry : String) (count : Nat) (effect : DeckGrantEffect)
+    (selected : Option (List CardInstanceId)) : Except String DeckAcquisition := do
+  let mut acc := { s with nextId := freshDeckId s.owner.deck s.nextId }
+  if let .removeFirst n := effect then
+    let deck ← removeSelectedCards acc.owner.deck n selected
+    acc := { acc with owner.deck := deck }
+  else unless selected.isNone do throw "unexpected deck grant selection"
+  if let .loseMaxHpFirst amount := effect then
+    -- `CreatureCmd.LoseMaxHp:961–971` damages only the excess before setting the new cap.
+    let cap := max 1 (acc.maxHp - amount)
+    if acc.hp + amount > acc.maxHp then
+      let (owner, hp, _) ← applyPickupDamage behaviors rs acc.owner acc.hp acc.maxHp
+        (acc.hp + amount - acc.maxHp) DamageProps.nonCardHpLoss
+      acc := { acc with owner, hp := min cap hp }
+    acc := { acc with maxHp := cap }
+    if acc.hp == 0 then return acc  -- `CardPileCmd.Add` rejects a dead owner.
+  for _ in [:count] do
+    let some card := factory entry acc.owner.playerId acc.nextId | throw s!"unknown granted card: {entry}"
+    acc ← acc.add reg lookup card
+  if let .gainGoldAfter amount := effect then acc := acc.gainGold reg amount
+  return acc
 
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
 def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
     (nav : RunNavigationState) (currentHp maxHp : Nat) (nextCardId : CardInstanceId)
     (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId) := none)
-    (behaviors : Option (CombatState → BehaviorRegistry) := none) :
+    (behaviors : Option (CombatState → BehaviorRegistry) := none)
+    (cardFactory : CardFactory := fun _ _ _ => none) :
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
@@ -395,10 +501,8 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
             if c.rarity == .basic && c.hasTag tag then some c.instanceId else last) none
         pure (← upgradeDeckInstances upgradeSpec owner.deck ids, rngs.nonCombatGeneration)
     | .removeDeckCards count _ => do
-        let eligible := owner.deck.filter CardInstance.isRemovable
-        let ids ← selectDeckInstances (eligible.map (·.instanceId)) count selected
-        pure (owner.deck.filter (fun c => !ids.contains c.instanceId), rngs.nonCombatGeneration)
-    | .duplicateDeckCard =>
+        pure (← removeSelectedCards owner.deck count selected, rngs.nonCombatGeneration)
+    | .duplicateDeckCard | .grantDeckCards .. =>
         pure (owner.deck, rngs.nonCombatGeneration)
     | _ => do
         unless selected.isNone do throw "unexpected deck enchantment selection"
@@ -430,9 +534,14 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         pure (nav, updated, currentHp, maxHp, nextCardId)
     | .duplicateDeckCard => do
         unless nav.runState.players.length == 1 do throw s!"unsupported multiplayer duplicate for {mid.entry}"
-        let (owner', gold', hp', mhp', nextId') ←
-          duplicateDeckCardPickup runRelics owner nav.runState.gold currentHp maxHp nextCardId selected
-        pure ({ nav with runState.gold := gold' }, owner', hp', mhp', nextId')
+        let result ← duplicateDeckCardPickup runRelics upgradeSpec
+          ⟨owner, nav.runState.gold, currentHp, maxHp, nextCardId⟩ selected
+        pure ({ nav with runState.gold := result.gold }, result.owner, result.hp, result.maxHp, result.nextId)
+    | .grantDeckCards entry count effect => do
+        unless nav.runState.players.length == 1 do throw s!"unsupported multiplayer deck grant for {mid.entry}"
+        let result ← grantDeckCards runRelics upgradeSpec cardFactory behaviors nav.runState
+          ⟨owner, nav.runState.gold, currentHp, maxHp, nextCardId⟩ entry count effect selected
+        pure ({ nav with runState.gold := result.gold }, result.owner, result.hp, result.maxHp, result.nextId)
     | _ => pure (nav, { owner with deck }, currentHp, maxHp, nextCardId)
   let nav' := { nav with runState.players := nav.runState.players.map fun p =>
     if p.playerId == pid then owner else p }
@@ -460,34 +569,6 @@ structure RunCardResolution where
   rewardsRng : Option Rng
   relics : List RelicInstance
 
-private def upgradeFromEgg (upgradeSpec : CardUpgradeLookup) (stage : RunCardStage)
-    (cardType : CardType) (baseOnly : Bool) (card : CardInstance) : Except String CardInstance :=
-  if card.cardType != cardType then .ok card
-  else
-    match stage with
-    | .reward true .. => .ok card
-    | .addToDeck =>
-        if baseOnly && card.upgradeLevel > 0 then .ok card
-        else Command.upgradeCardWith upgradeSpec card
-    | _ => Command.upgradeCardWith upgradeSpec card
-
-private def enchantDetached (kind : DeckEnchantment) (amount : Int) (card : CardInstance) :
-    Except String CardInstance :=
-  if kind.canEnchant card false then kind.applyToCard amount card false else .ok card
-
-private def passiveCardModifier (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
-    (stage : RunCardStage) (relic : RelicInstance) :
-    Option (CardInstance → Except String CardInstance) :=
-  if relic.isMelted then none else
-    match (runRelics relic.modelId).cardModifier with
-    | .enchantDetached kind amount rewardsOnly =>
-        if !rewardsOnly then some (enchantDetached kind amount)
-        else match stage with
-          | .reward .. => some (enchantDetached kind amount)
-          | _ => none
-    | .eggUpgrade cardType baseOnly => some (upgradeFromEgg upgradeSpec stage cardType baseOnly)
-    | _ => none
-
 private def consumeOnCardReward (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup) (r : RelicInstance) :
     Option ((CardInstance → Except String CardInstance) × Int) :=
   if r.isMelted then none else
@@ -506,14 +587,6 @@ private def lavaLampRewards (upgradeSpec : CardUpgradeLookup) (relic : RelicInst
     (upgradeSpec c.modelId.entry).elim true (fun spec => c.upgradeLevel < spec.1)) then
     pure cards
   else throw "missing Lava Lamp damage state"
-
-private def modifyNewDeckCard (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup) (owner : Player)
-    (card : CardInstance) : Except String CardInstance :=
-  if !owner.isActiveForHooks || card.ownerId != owner.playerId then .ok card else
-    owner.relics.foldlM (fun current relic =>
-      match passiveCardModifier runRelics upgradeSpec .addToDeck relic with
-      | none => pure current
-      | some modify => modify current) card
 
 private def enchantRandomReward (kind : DeckEnchantment) (amount : Int) (cards : List CardInstance)
     (rng : Option Rng) : Except String (List CardInstance × Option Rng) := do
@@ -563,12 +636,5 @@ def modifyRunCards (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLook
       let relics := consumed.reverse.foldl (fun rs (index, counter) =>
         rs.modify index fun r => { r with counter }) result.relics
       return { result with relics }
-
-/-- Assign the acquired card its permanent identity, applying the pre-insertion hooks to the fresh instance. -/
-def addNewCardToDeck (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup) (owner : Player)
-    (source : CardInstance) (id : CardInstanceId) : Except String Player := do
-  let fresh := { source with instanceId := id, ownerId := owner.playerId, deckVersionId := none, isCanonical := false }
-  let card ← modifyNewDeckCard runRelics upgradeSpec owner fresh
-  return { owner with deck := owner.deck ++ [card] }
 
 end Sts2Model.Run
