@@ -24,6 +24,7 @@ import Sts2Model.Content.Powers.Glory
 import Sts2Model.Content.Relics.EventAncient
 import Sts2Model.Content.Events.Overgrowth
 import Sts2Model.Content.Events.Underdocks
+import Sts2Model.Content.Events.Hive
 
 namespace Sts2Model.Content
 
@@ -312,13 +313,53 @@ def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
   else HookBehavior.neutral
 
 def vanillaEventEntries : List (String × EventSpec) :=
-  questEventEntries ++ overgrowthEventEntries ++ underdocksEventEntries
+  questEventEntries ++ overgrowthEventEntries ++ underdocksEventEntries ++ hiveEventEntries
 
 theorem vanillaEventEntries_nodup : (vanillaEventEntries.map Prod.fst).Nodup := by
   decide
 
 def vanillaEventRegistry : EventRegistry :=
   fun id => vanillaEventEntries.lookup id
+
+/-- Exact 51 relics overriding `HasUponPickupEffect => true` (`MegaCrit.Sts2.Core.Models.Relics/*.cs`). -/
+private def uponPickupRelicIds : Std.HashSet String :=
+  Std.HashSet.ofList
+    [ "ALCHEMICAL_COFFER", "ASTROLABE", "BIG_MUSHROOM", "BLOOD_SOAKED_ROSE", "BYRDINE"
+    , "BYRDPIP", "CALLING_BELL", "CAULDRON", "DISTINGUISHED_CAPE", "DOLLYS_MIRROR"
+    , "DOWSING_ROD", "ELECTRIC_SHRYMP", "EMPTY_CAGE", "FAKE_LEES_WAFFLE", "FAKE_MANGO"
+    , "FRAGRANT_MUSHROOM", "GNARLED_HAMMER", "GOLDEN_COMPASS", "GOLDEN_PEARL", "HEFTY_TABLET"
+    , "JEWELRY_BOX", "KALEIDOSCOPE", "KIFUDA", "LEES_WAFFLE", "LOOMING_FRUIT", "LOST_COFFER"
+    , "MANGO", "NEOWS_SACRIFICE", "NEOWS_TALISMAN", "NEOWS_TORMENT", "NEW_LEAF"
+    , "NUTRITIOUS_OYSTER", "OLD_COIN", "ORRERY", "PAELS_TOOTH", "PANDORAS_BOX", "PEAR"
+    , "PHIAL_HOLSTER", "POTION_BELT", "PRECARIOUS_SHEARS", "PRECISE_SCISSORS", "PUNCH_DAGGER"
+    , "ROYAL_STAMP", "SAND_CASTLE", "SEA_GLASS", "SERE_TALON", "STRAWBERRY", "TOY_BOX"
+    , "WAR_PAINT", "WHETSTONE", "YUMMY_COOKIE" ]
+
+/-- Exact 4 relics overriding `SpawnsPets => true` (`RelicModel.cs:194`). -/
+private def petSpawningRelicIds : List String :=
+  ["BOUND_PHYLACTERY", "BYRDINE", "BYRDPIP", "PHYLACTERY_UNBOUND"]
+
+/-- Exact 5 relics overriding `IsAllowedInShops => false` (`RelicModel.cs:207`). -/
+private def disallowedInShopRelicIds : List String :=
+  ["AMETHYST_AUBERGINE", "BOWLER_HAT", "LUCKY_FYSH", "OLD_COIN", "THE_COURIER"]
+
+/-- `RelicModel.IsTradable` (`RelicModel.cs:178–205`). -/
+def vanillaIsRelicTradable (r : RelicInstance) : Bool :=
+  let usedUp := r.modelId == ModelId.mkRelic "LIZARD_TAIL" &&
+    r.internalData.getBoolD InternalKey.lizardTailUsed false
+  !r.isMelted && !usedUp &&
+    !uponPickupRelicIds.contains r.modelId.entry &&
+    !petSpawningRelicIds.contains r.modelId.entry &&
+    r.rarity != .starter && r.rarity != .event && r.rarity != .ancient
+
+/-- `RelicModel.IsAllowedInShops` (`RelicModel.cs:207`). -/
+def vanillaIsRelicAllowedInShops (mid : ModelId) : Bool :=
+  !disallowedInShopRelicIds.contains mid.entry
+
+/-- Exact 10 `CurseCardPool` cards with `CanBeGeneratedByModifiers == true`, ordered by `Id`
+    (`CurseCardPool.cs:18–41`, `MuseumOfTorture.cs:99–103`). -/
+def vanillaCurseModifierPool : List String :=
+  ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
 
 /-- Default original-game simulation environment over unified `Content`. -/
 def vanillaEffectEnv : EffectEnv :=
@@ -346,7 +387,10 @@ def vanillaEffectEnv : EffectEnv :=
   , potionEffect := lookupVanillaPotion
   , monsterBlueprint := lookupVanillaMonster
   , runRelic := vanillaRunRelicRegistry
-  , eventSpec := vanillaEventRegistry }
+  , eventSpec := vanillaEventRegistry
+  , isRelicTradable := vanillaIsRelicTradable
+  , isRelicAllowedInShops := vanillaIsRelicAllowedInShops
+  , curseModifierPool := vanillaCurseModifierPool }
 
 private def approximateCardEffect (card : CardInstance) : Option CardPlaySpec :=
   if card.cardType == .attack && Dec.zero < card.baseDamage then

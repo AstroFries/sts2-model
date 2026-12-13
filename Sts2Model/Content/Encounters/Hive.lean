@@ -1,5 +1,6 @@
 /- Act 2. Encounter order, tags, workers and slot names follow Hive.cs and Models.Encounters. -/
 import Sts2Model.Content.Encounters.Overgrowth
+import Sts2Model.Content.Events.Hive
 
 namespace Sts2Model.Content
 
@@ -147,6 +148,12 @@ theorem allHiveEncounterMonsters_modeled :
 theorem hiveEncounterRoster_exact :
     let ids := hiveEncounters.flatMap (·.possibleMonsters)
     ids.all hiveRosterIds.contains = true ∧ hiveRosterIds.all ids.contains = true := by decide
+
+/-- All 10 Act 2 Hive act events (`Hive.AllEvents`) are modeled in `questEventEntries ++ hiveEventEntries`. -/
+theorem allHiveEvents_modeled :
+    hiveActSpec.actEvents.all
+      (fun id => ((questEventEntries ++ hiveEventEntries).lookup id).isSome) = true := by
+  decide
 
 end Sts2Model.Content
 

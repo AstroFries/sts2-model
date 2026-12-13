@@ -122,6 +122,7 @@ import Sts2Model.Content.Relics.EventAncient
 import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Events.Overgrowth
 import Sts2Model.Content.Events.Underdocks
+import Sts2Model.Content.Events.Hive
 
 namespace Sts2Model
 
