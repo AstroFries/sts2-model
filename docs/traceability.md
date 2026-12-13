@@ -733,3 +733,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `CardSelectCmd.cs:365–380,573–611`、`CardModel.cs:818,866–876`：升级候选受等级上限约束，移除排除 Eternal。`selectDeckInstances_exact` 证明固定选择配额与合法性。`Pomander.cs:19`、`YummyCookie.cs:76` 选 1/4 张升级；`NeowsTalisman.cs:18–28` 只尝试最后一张基础 Strike 和 Defend，不向前补选。
 - `PreciseScissors.cs:20`、`EmptyCage.cs:20`、`PrecariousShears.cs:26–30`、`BiiigHug.cs:26–40` 移除 1/2/2/4 张；剪刀惩罚在移除之后，蘑菇扣血在升级之前。`CreatureCmd.cs:285` 的伤害管线保留 Tungsten Rod 与 Fairy in a Bottle；`StoneHumidifier.cs:18–24` 在休息治疗后增加生命上限。
 - `FakeLeesWaffle.cs:19–22` 按最大生命的 10% 治疗。Bath Towel、Fake Anchor、Fake Blood Vial、Fake Orichalcum、Fake Snecko Eye、Fake Strike Dummy 通过领取接入原有战斗钩子。[16 项回归](../Sts2Tests/EventRelicWave4B2Tests.lean)。
+
+### Wave 4B-3：固定加牌、诅咒与复制
+
+- `CardPileCmd.cs:396–409,489–509,539–543,1269–1287`、`Hook.cs:206–218`：新牌先修正再入堆，按监听顺序通知。`DollysMirror.cs:20–27` 未传复制来源；`BingBong.cs:12–21` 只复制无来源的加入。副本仍触发 `DarkstonePeriapt.cs:16–25`、`LuckyFysh.cs:18–25`、`BookOfFiveRings.cs:71–88`。[RoomInvariants](../Sts2Proofs/RoomInvariants.lean) 的 `freshDeckId_bounds` 与 `deckGainMaxHp_preserves_deficit` 证明永久 ID 下界和最大生命封顶时的缺血量守恒。
+- `NeowsTorment.cs:19–23`、`PaelsHorn.cs:17–26`、`JewelryBox.cs:19–23`、`Storybook.cs:17–21`、`TanxsWhistle.cs:17–21` 分别加入 Neow’s Fury、两张 Relax、Apotheosis、Brightest Flame 和 Whistle。`LoomingFruit.cs:45` 复用增加 31 最大生命的拾取。`relicDeckGrants_modeled` 核证赠牌均有出牌定义。
+- `CursedPearl.cs:19–23` 先加 Greed 再获 333 金；`BloodSoakedRose.cs:31–43` 加 Enthralled 并提高能量上限；`PreservedFog.cs:20–27` 先移除三张再加 Folly。`SereTalon.cs:31–40` 先损失 9 最大生命再加三张 Wish；`CreatureCmd.cs:955–971`、`Creature.cs:493–500` 先结算溢出伤害，再设置上限。
+- `HandDrill.cs:21`、`Thumbscrew.cs:11`、`ForgottenSoul.cs:18`、`ObsidianVice.cs:21` 的已有战斗行为接入事件拾取。[16 项回归](../Sts2Tests/EventRelicWave4B3Tests.lean)。

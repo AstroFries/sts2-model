@@ -40,3 +40,4 @@ import Sts2Tests.GloryWave3C3Tests
 import Sts2Tests.AncientWave4ATests
 import Sts2Tests.EventRelicWave4B1Tests
 import Sts2Tests.EventRelicWave4B2Tests
+import Sts2Tests.EventRelicWave4B3Tests

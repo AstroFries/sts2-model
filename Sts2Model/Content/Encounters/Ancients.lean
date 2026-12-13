@@ -44,14 +44,14 @@ def paelAncient : AncientSpec :=
   { id := "PAEL"
     actIndex := 1
     validOffers := validPaelOffers
-    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD"].map ModelId.mkRelic }
+    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN"].map ModelId.mkRelic }
 
 def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
     actIndex := 2
     validOffers := validNonupeipeOffers
     supportedPickups := ["DIAMOND_DIADEM", "BLESSED_ANTLER", "BEAUTIFUL_BRACELET", "GLITTER",
-      "SIGNET_RING"].map ModelId.mkRelic }
+      "SIGNET_RING", "JEWELRY_BOX", "LOOMING_FRUIT"].map ModelId.mkRelic }
 
 private def inPool (mid : ModelId) (entries : List String) : Bool :=
   mid.category == ModelCategory.relic.slug && entries.contains mid.entry
@@ -98,7 +98,7 @@ def neowAncient : AncientSpec :=
     validOffers := validNeowOffers
     supportedPickups := ["BOOMING_CONCH", "GOLDEN_PEARL", "NUTRITIOUS_OYSTER",
       "SILKEN_TRESS", "SILVER_CRUCIBLE", "NEOWS_TALISMAN", "POMANDER", "PRECARIOUS_SHEARS",
-      "PRECISE_SCISSORS", "STONE_HUMIDIFIER"].map ModelId.mkRelic }
+      "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL"].map ModelId.mkRelic }
 
 /-- Shared across acts 2 and 3. Dusty Tome, when rolled, replaces the last slot. -/
 def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool :=
@@ -148,7 +148,7 @@ def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
 
 def tezcataraAncient : AncientSpec :=
   { id := "TEZCATARA", actIndex := 1, validOffers := validTezcataraOffers
-    supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG"].map ModelId.mkRelic }
+    supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK"].map ModelId.mkRelic }
 
 def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
   let allowed := fun mid =>
@@ -163,7 +163,7 @@ def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
 def tanxAncient : AncientSpec :=
   { id := "TANX", actIndex := 2, validOffers := validTanxOffers
     supportedPickups := ["CROSSBOW", "IRON_CLUB", "SAI", "SPIKED_GAUNTLETS", "THROWING_AXE",
-      "TRI_BOOMERANG", "WAR_HAMMER"].map ModelId.mkRelic }
+      "TRI_BOOMERANG", "WAR_HAMMER", "TANXS_WHISTLE"].map ModelId.mkRelic }
 
 def validVakuuOffers (_ : Player) (offers : List ModelId) : Bool :=
   match offers with
@@ -175,7 +175,7 @@ def validVakuuOffers (_ : Player) (offers : List ModelId) : Bool :=
 
 def vakuuAncient : AncientSpec :=
   { id := "VAKUU", actIndex := 2, validOffers := validVakuuOffers
-    supportedPickups := [ModelId.mkRelic "FIDDLE"] }
+    supportedPickups := ["FIDDLE", "BLOOD_SOAKED_ROSE", "PRESERVED_FOG", "SERE_TALON"].map ModelId.mkRelic }
 
 /-- Resolve the drawn ancient ID, not the unlock roll or the event's random choices. -/
 def ancientSpecsForAct : Nat → List AncientSpec

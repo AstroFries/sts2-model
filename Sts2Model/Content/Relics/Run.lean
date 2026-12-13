@@ -31,9 +31,15 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , ("BIG_MUSHROOM", { rarity := some .event, pickup := .gainMaxHp 20
                      , modeledInStandardRoom := true, modeledInStandardReward := true })
   , pickup "BIIIG_HUG" .ancient (.removeDeckCards 4)
+  , ("BING_BONG", { rarity := some .event, onDeckCardAdded := [.cloneOnce]
+                  , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "BLOOD_SOAKED_ROSE" .ancient (.grantDeckCards "ENTHRALLED" 1)
   , event "BONE_TEA" 1
   , combatRunStd "CHOSEN_CHEESE" .event
   , combatRunStd "CROSSBOW" .ancient
+  , pickup "CURSED_PEARL" .ancient (.grantDeckCards "GREED" 1 (.gainGoldAfter 333))
+  , ("DARKSTONE_PERIAPT", { rarity := some .event, onDeckCardAdded := [.gainMaxHpFor .curse 6]
+                          , modeledInStandardRoom := true, modeledInStandardReward := true })
   , combatRunStd "DAUGHTER_OF_THE_WIND" .event
   , event "EMBER_TEA" 5
   , pickup "EMPTY_CAGE" .ancient (.removeDeckCards 2)
@@ -50,24 +56,35 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
       { rarity := some .event
       , roomEntered := [.setInternalBoolOnRoom .restSite InternalKey.venerableTeaSetArmed true]
       , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "FORGOTTEN_SOUL" .event
   , pickup "FRAGRANT_MUSHROOM" .event (.upgradeRandomDeckCards none 2 15)
+  , combatRunStd "HAND_DRILL" .event
   , ("IRON_CLUB", { rarity := some .ancient, initialCounter := 0
                   , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "JEWELRY_BOX" .ancient (.grantDeckCards "APOTHEOSIS" 1)
   , combatRunStd "LOST_WISP" .event
   , combatRunStd "MR_STRUGGLES" .event
   , pickup "NEOWS_TALISMAN" .ancient (.upgradeLastBasic [.strike, .defend])
+  , pickup "NEOWS_TORMENT" .ancient (.grantDeckCards "NEOWS_FURY" 1)
+  , combatRunStd "OBSIDIAN_VICE" .event
+  , pickup "PAELS_HORN" .ancient (.grantDeckCards "RELAX" 2)
   , pickup "POMANDER" .ancient (.upgradeDeckCards 1)
   , pickup "PRECARIOUS_SHEARS" .ancient (.removeDeckCards 2 16)
   , pickup "PRECISE_SCISSORS" .ancient (.removeDeckCards 1)
+  , pickup "PRESERVED_FOG" .ancient (.grantDeckCards "FOLLY" 1 (.removeFirst 3))
   , combatRunStd "ROYAL_POISON" .event
   , pickup "SAND_CASTLE" .ancient (.upgradeRandomDeckCards none 6)
+  , pickup "SERE_TALON" .ancient (.grantDeckCards "WISH" 3 (.loseMaxHpFirst 9))
   , ("SIGNET_RING", { rarity := some .ancient, pickup := .gainGold 888
                     , modeledInStandardRoom := true, modeledInStandardReward := true })
   , combatRunStd "SNECKO_EYE" .ancient
   , ("STONE_HUMIDIFIER", { rarity := some .ancient, afterRestHealMaxHp := 5
                          , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "STORYBOOK" .ancient (.grantDeckCards "BRIGHTEST_FLAME" 1)
   , combatRunStd "SWORD_OF_JADE" .event
+  , pickup "TANXS_WHISTLE" .ancient (.grantDeckCards "WHISTLE" 1)
   , combatRunStd "THROWING_AXE" .ancient
+  , combatRunStd "THUMBSCREW" .event
   , combatRunStd "TORMENTOUS_COLLAR" .event
   , combatRunStd "VELVET_CHOKER" .ancient
   , ("WAR_HAMMER", { rarity := some .ancient, upgradeDeckOnVictory := some (.elite, 4)

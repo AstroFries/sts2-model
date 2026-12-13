@@ -9,11 +9,11 @@
 - **纯净可信证明内核**：`Sts2Model/`、`Sts2Proofs/`、`Sts2Tests/` 与 `Sts2Sim/` 代码主体无 `sorry`、自定义 `axiom` 或 `native_decide`。
 - **一等续体 `EffectM` + 统一 717 `CardDef`**：通过正交 `CombatStep` 原语与 `EffectM` 续体单子统一支持选牌暂停、嵌套自动出牌与确定性回放；`instantiateCard` 唯一覆盖全部 **717 张卡牌**（`707/717` 具备基础与升级双变体可执行 `onPlay`，6 大角色卡池与 Colorless 100% 全量，仅余 `10` 张 Quest/KnowledgeDemon 缺项在严格模式下明确拒绝，并与 `inheritsEmptyOnPlay` 严格区分）。`lake exe sts2sim --audit-card-programs` 逐张核对全量条目。
 - **统一私有状态 `InternalData` & O(1) `Registry`**：能力、遗物与卡牌的动态私有状态统一由按键严格排序的 [InternalData](Sts2Model/Model/InternalData.lean) 管理；[Content/Registry.lean](Sts2Model/Content/Registry.lean) 以 `Std.HashMap` 汇编 `vanillaEffectEnv` 与 `vanillaBehaviorRegistry`，新增内容无需修改核心引擎。
-- **纯 Lean `lake test` 回归矩阵**：一键执行 **500 项**单元/见证测试与 [Sts2Tests/Data/](Sts2Tests/Data) 中按 5 域归档的 **19 族 2,460 条**黄金回归向量。
+- **纯 Lean `lake test` 回归矩阵**：一键执行 **516 项**单元/见证测试与 [Sts2Tests/Data/](Sts2Tests/Data) 中按 5 域归档的 **19 族 2,460 条**黄金回归向量。
 - **现版本源码行为索引**：[model_behavior_inventory.json](docs/model_behavior_inventory.json) 记录卡牌（717）、遗物（316）、能力（304）、药水（68）与怪物（122）共 **1,527** 个具体模型的源码位置、基类与覆盖成员；配合轻量化 Roslyn 工具 [tools/Sts2VersionAudit/](tools/Sts2VersionAudit/Sts2VersionAudit.csproj) 的 `--diff` 用于版本追赶定位，不计为可执行覆盖。
 - **通用局外流程与原版内容隔离**：[Sts2Model/Run/](Sts2Model/Run/Expedition.lean) 提供 7 个角色/幕无关的通用引擎模块，[Content/Characters/](Sts2Model/Content/Characters/Verify.lean) 与 [Content/Encounters/](Sts2Model/Content/Encounters/Ancients.lean) 分别承载全 6 名可玩角色的可复用 `CharacterTemplate` / `CharacterPoolData` 与 `AncientSpec` / Act 1–3 遭遇构造。
 - **第三幕 Glory**：[27 只怪物](Sts2Model/Content/Monsters/Verify.lean)（含两只跨幕构装体）与 [18 个遭遇](Sts2Model/Content/Encounters/Glory.lean) 均已覆盖。`gloryActSpec` 支持幕抽签、首领发现顺序和双首领；`Expedition.startGloryEncounter` 启动已选定的单人战斗。
-- **古神访问**：`Expedition.enterResolvedAncient` 按当前幕和古神 ID 校验[全部 8 位古神](Sts2Model/Content/Encounters/Ancients.lean)的标准单人已解析选项。支持领取 35 件遗物；其他选项可以展示，但领取会明确报错。详见[调用约定](docs/modder_guide.md)。
+- **古神访问**：`Expedition.enterResolvedAncient` 按当前幕和古神 ID 校验[全部 8 位古神](Sts2Model/Content/Encounters/Ancients.lean)的标准单人已解析选项。支持领取 45 件遗物；其他选项可以展示，但领取会明确报错。详见[调用约定](docs/modder_guide.md)。
 
 ---
 
@@ -31,9 +31,9 @@
 | [Sts2Model/Replay/](Sts2Model/Replay) | 关键帧 Seek / `forkTimeline` 分叉原语、纯内核 64 位 FNV-1a 校验和 (`Timeline.lean`) 与模块化外部 JSON Trace 协议 (`TraceCodec/`) |
 | [Sts2Model/Run/](Sts2Model/Run) | 7 个通用局外引擎模块：`Map`、`Odds`、`Rewards`、`Merchant`、`Acquisition`、`Rooms`（含 `GrabBag` / `ActRoomSet` / `generateActRooms` / `prepareSpawnEntries`）、`Expedition` |
 | [Sts2Model/Catalog/](Sts2Model/Catalog) | 静态目录 `Relics` (316) / `Powers` (304) / `TemporaryPowers` (22) 与纯内核唯一性证明 (`Verify.lean`) |
-| [Sts2Model/Content/](Sts2Model/Content) | 按卡池拆分的 717 `CardDef`、Powers、Relics（170 个战斗钩子条目、116 个局外条目，去重后 230 个 ID；`6/6` 角色初始遗物、`48/48` 职业遗物与共享池 `118/118`）、Potions（**68/68** + 1 钩子）、Monsters、Characters（**6/6** 全角色）、Encounters（四幕池共 80 个遭遇与 8 位古神）、`CombatPools` 与 `HashMap` `Registry.lean` |
+| [Sts2Model/Content/](Sts2Model/Content) | 按卡池拆分的 717 `CardDef`、Powers、Relics（171 个战斗钩子条目、131 个局外条目，去重后 241 个 ID；`6/6` 角色初始遗物、`48/48` 职业遗物与共享池 `118/118`）、Potions（**68/68** + 1 钩子）、Monsters、Characters（**6/6** 全角色）、Encounters（四幕池共 80 个遭遇与 8 位古神）、`CombatPools` 与 `HashMap` `Registry.lean` |
 | [Sts2Proofs/](Sts2Proofs) | 10 个独立形式化证明模块（伤害管线、Hook 安全、牌堆守恒、能力系统、回合机与 AI 停机、多人确定性、角色机制、地图/赔率、并发时间线、房间不变量） |
-| [Sts2Tests/](Sts2Tests) | `lake test` 独立测试套：5 域入口、500 项单元/见证测试与 `Data/*.tsv`（2,460 条黄金回归向量） |
+| [Sts2Tests/](Sts2Tests) | `lake test` 独立测试套：5 域入口、516 项单元/见证测试与 `Data/*.tsv`（2,460 条黄金回归向量） |
 | [Sts2Sim/](Sts2Sim) | 极简 CLI (`lake exe sts2sim`)：`--audit-card-programs`、`--export-sample-trace`、`--inspect`、`--audit-run-history`、`--audit-act-map` |
 | [tools/](tools) | 轻量化 Roslyn 版本差异审计器 [Sts2VersionAudit](tools/Sts2VersionAudit) 与游戏内全量录制 Mod [Sts2StateRecorderMod](tools/Sts2StateRecorderMod) |
 | [scripts/](scripts) | `decompile_reference.py`（参考源码导出）与原版存档/历史只读审计测试 (`test_run_history_audit.py`、`test_act_map_audit.py`) |

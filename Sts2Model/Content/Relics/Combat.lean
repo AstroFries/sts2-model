@@ -607,6 +607,7 @@ def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
         modifyEnergyCostInCombat := fun ctx card amount =>
           if ctx.playerId == some card.ownerId && card.cardType == .power then amount.add Dec.one else amount })
   , ("VELVET_CHOKER", fun _ => velvetChokerBehavior)
+  , ("BLOOD_SOAKED_ROSE", fun _ => ancientEnergyBonus)
   ]
 
 end Sts2Model.Content

@@ -169,7 +169,7 @@ private def tanxCombat : Except String Bool := do
     (← hero gloves).energy == 4 && cost inflame == 2 && cost strike == 1 && cost { inflame with ownerId := 2 } == 1
 
 private def vakuu : Except String Bool := do
-  let offers := relics ["FIDDLE", "SERE_TALON", "MUSIC_BOX"]
+  let offers := relics ["FIDDLE", "DISTINGUISHED_CAPE", "MUSIC_BOX"]
   let base ← solo 2
   let v ← base.enterResolvedAncient "VAKUU" offers
   let s ← fight (← send v (.chooseAncientRelic 0))
