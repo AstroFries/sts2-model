@@ -244,6 +244,24 @@ private def getUnlockedPoolCards (owner : Player) (isMultiplayer : Bool) (cards 
     (cardRequiredEpoch entry).all (isEpochRevealed owner) &&
       (isMultiplayer || !multiplayerOnlyCardSet.contains entry)
 
+/-- UnlockState.cs:57–85,115: preserve ModelDb order before pool unions. -/
+def unlockedClassIds (owner : Player) : List ModelId :=
+  characterCardPoolOrder.filterMap fun entry =>
+    if (characterUnlockEpoch entry).all (isEpochRevealed owner) then some (ModelId.mkCharacter entry)
+    else none
+
+/-- Permanent rewards use the native solo pool, not FilterForCombat. -/
+def vanillaClassRewardCards (lookupDef : String → Option CardDef) (owner : Player) (id : ModelId) :
+    Except String (List (String × CardRarity)) := do
+  unless id == ModelId.mkCharacter id.entry && characterCardPoolOrder.contains id.entry do
+    throw s!"unknown character card pool: {id.entry}"
+  let mut cards := []
+  for entry in getUnlockedPoolCards owner false (characterCardPoolByEntry id.entry) do
+    let some d := lookupDef entry | throw s!"unknown character reward card: {entry}"
+    if d.rarity == .common || d.rarity == .uncommon || d.rarity == .rare then
+      cards := (entry, d.rarity) :: cards
+  return cards.reverse
+
 private def matchesPoolFilter (lookupDef : String → Option CardDef) (filter : CombatCardPoolFilter)
     (entry : String) : Bool :=
   match filter with

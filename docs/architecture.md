@@ -68,7 +68,7 @@ flowchart TD
 
 3. **五合一 `CardDef` 与 717 全量造牌**（[Sts2Model/Content/Types.lean](../Sts2Model/Content/Types.lean)、[Sts2Model/Content/Cards/](../Sts2Model/Content/Cards/Verify.lean)）
    - 每张卡聚合为单一 `CardDef`（静态属性、默认实例化、`upgradeOps`、`onPlay : Option (Bool → CardPlaySpec)`、及关联钩子），按原版卡池拆分 9 个文件（`Ironclad` / `Silent` / `Defect` / `Necrobinder` / `Regent` / `Fool` / `Colorless` / `Tokens` / `Special`）。
-   - `instantiateCard` 唯一覆盖全部 **717 张卡牌**（`707/717` 具备双变体可执行 `onPlay`，全部 6 角色卡池与 Colorless 100% 打通，仅余 `10` 张 Quest/KnowledgeDemon 牌未建模并在严格模式明确报错）。`inheritsEmptyOnPlay` 与未建模 `none` 严格区分。
+   - `instantiateCard` 唯一覆盖全部 **717 张卡牌**（`713/717` 具备双变体可执行 `onPlay`，全部 6 角色卡池与 Colorless 全覆盖，余 4 张任务牌在严格模式明确报错）。Guilty 继承空 `OnPlay`，战后计数在永久牌实例上推进，区别于未建模 `none`。
 
 4. **`HashMap` O(1) `Registry` 与字符/遭遇模板**（[Sts2Model/Content/Registry.lean](../Sts2Model/Content/Registry.lean)、[Sts2Model/Content/Characters/SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean)）
    - `vanillaBehaviorRegistry` 与 `vanillaEffectEnv` 通过编译期证明 `Nodup`、运行期 `Std.HashMap` 实现 O(1) 查表。
@@ -80,13 +80,14 @@ flowchart TD
    - [第三幕遭遇](../Sts2Model/Content/Encounters/Glory.lean) 用 `gloryActSpec` 驱动 `generateActRooms`。`gloryEncounterRoster_exact` 核对所有可能成员（含召唤物），并不要求它们全部开场。幕抽签用 UpFront，卷轴开场用遭遇独立流，逐只生命值用 Niche，三个流互不替代。
    - [SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean) 与 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 提供通用 `CharacterTemplate` / `CharacterPoolData` 范式，已全量覆盖 6 名角色（Ironclad / Silent / Defect / Necrobinder / Regent / Fool）；[Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean)、[Acts.lean](../Sts2Model/Content/Encounters/Acts.lean) 与 [Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 分别承载 `AncientSpec`、幕遭遇构造与 Act 1 Overgrowth 全量 22/22 遭遇及 `overgrowthActSpec` 抽签。
    - `ActRoomSet.ancient` 是抽中的 ID。`ancientSpecsForAct` 将其映射到八位古神的标准单人规则（Darv 跨二、三幕）。`Expedition.enterResolvedAncient` 验证外部给出的三个显示槽，不重复采样。`AncientSpec.entryHp` 可在治疗前重置生命；`chooseAncientRelic` 将可选的永久牌 ID 交给通用拾取流程。`ancient_reset_missing_hp` 和 `ancient_entry_hp_bounds` 核证取整与生命边界。
-   - 遗物拾取可暂停在 `.relicCardChoice`（单张可跳过）或 `.relicBundleChoice`（整包必选），选完恢复原阶段。两者使用玩家 `Rewards` 流，但不是 `CardReward`；整包逐张入牌。随机变换另用 `Transformations`，定牌变换不消耗随机数。
+   - 遗物拾取可暂停在 `.relicCardChoice`（单张可跳过）、`.relicBundleChoice`（整包必选）或 `.relicCardGrid`（按选择顺序逐张加入），选完恢复原阶段。三者使用玩家 `Rewards` 流，但不是 `CardReward`。`EffectEnv` 提供解锁角色及局外卡池，不沿用战斗生成排除表。随机变换另用 `Transformations`，定牌变换不消耗随机数。
+   - `execEnemyTurnResumable` 将下一玩家回合的选牌请求交回 `Expedition` 和 `Timeline`。续体保留未执行的监听者和阶段，回答后不重复抽牌、耗能或生成候选。
 
 ---
 
 ## 3. 扩展新内容与版本追赶流程
 
-- **补齐/新增卡牌行为**：当前已达 `707 / 717`（全角色池与 Colorless 100%，余 10 张 Quest / KnowledgeDemon 边界卡，详见 [交接与续做路线图](./handoff.md)）。编辑对应卡池文件（如 `Sts2Model/Content/Cards/Ironclad.lean`）中对应 `CardDef` 的 `onPlay`（如需自定义卡牌钩子则同步挂入 [Content/Cards/Hooks.lean](../Sts2Model/Content/Cards/Hooks.lean)），无需修改任何引擎文件。
+- **补齐/新增卡牌行为**：当前已达 `713 / 717`（全角色池与 Colorless 100%，余 4 张任务牌，详见 [交接与续做路线图](./handoff.md)）。编辑对应卡池文件中 `CardDef` 的 `onPlay`；如需自定义卡牌钩子，同步挂入 [Content/Cards/Hooks.lean](../Sts2Model/Content/Cards/Hooks.lean)。
 - **新增遗物 / 能力 / 药水 / 怪物**：在 `Sts2Model/Content/{Relics,Powers,Potions,Monsters}/` 对应文件中添加实现，并在 [Content/Registry.lean](../Sts2Model/Content/Registry.lean)（或对应 `Verify.lean`）完成注册；全量 `Nodup` 由内核分块 `isStrictlySorted` + `decide` 自动验证。
 - **新增可玩角色 / 古神 / 遭遇**：6 名原版可玩角色已全量建模；新增扩展角色可仿照 [Content/Characters/SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean) 定义 `CharacterPoolData` 并经 `toTemplate` 派生，古神/事件仿照 [Content/Encounters/Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean) 编写 `AncientSpec`。
 - **原版游戏版本更新雷达**：使用 [scripts/decompile_reference.py](../scripts/decompile_reference.py) 反编译新版 `sts2.dll` 后，运行：

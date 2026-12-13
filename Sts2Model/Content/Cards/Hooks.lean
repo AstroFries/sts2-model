@@ -401,6 +401,13 @@ def cardHookEntries : List (String × (CombatState → HookBehavior)) :=
   , ("BAD_LUCK", fun _ => handEndSelfDamage (fun _ => Dec.ofNat 13) DamageProps.cardHpLoss)
   , ("DOUBT", fun _ => handEndDebuff (ModelId.mkPower "WEAK_POWER"))
   , ("SHAME", fun _ => handEndDebuff (ModelId.mkPower "FRAIL_POWER"))
+  , ("GUILTY", fun _ =>
+      { afterCombatEnd := fun ctx cs =>
+          match ctx.ref with
+          | .card pid cid _ =>
+              if containsRunDeckListener cs ctx.ref then [.tickDeckCard pid cid InternalKey.guiltyCombats 5]
+              else []
+          | _ => [] })
   , ("WHISTLING_ARROWS", fun _ => whistlingArrowsBehavior)
   , ("EPIC_RETRIEVAL", fun _ => epicRetrievalBehavior)
   , ("FLATTEN", fun _ => flattenBehavior)

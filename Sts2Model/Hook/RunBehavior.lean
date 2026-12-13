@@ -171,6 +171,11 @@ inductive RunRelicPickup where
   | grantCardAndOfferRewards (entry : String) (offers : List RunRewardSpec)
   | generatedDeck (kind : GeneratedDeckPickup)
   | cardBundles (bonusCharacter : ModelId) (bonusCard : String)
+  | classCardGrid (perRarity : Nat)
+  | mixedClassRewards
+  | upgradedClassCard (targets : List (String × String))
+  | sampleThenGrant (pool : List String) (draws : Nat) (entry : String) (copies : Nat)
+  | tryPotionAndGrant (potion card : String)
   | transformDeck (selection : TransformSelection)
   | replaceStarterRelic (upgrades : List (String × String)) (fallback : String)
   deriving Repr, DecidableEq
@@ -247,6 +252,8 @@ structure RunRelicBehavior where
   extraCombatGoldRewards      : List Nat := []
   onDeckCardAdded             : List RunDeckCardAddedEffect := []
   addColorlessToCardRewards   : Bool := false
+  addClassesToCardRewards     : Bool := false
+  sacrificeCardsForRelicEvery : Option Nat := none
   bonusPowerCardEveryNCombats : Option (Nat × String) := none
   unknownRoomBlacklist        : List RoomType := []
   addsRestSiteOption          : Option RestSiteOptionKind := none

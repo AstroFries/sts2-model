@@ -46,3 +46,5 @@ import Sts2Tests.EventRelicWave4B4Tests
 import Sts2Tests.EventRelicWave4B5Tests
 import Sts2Tests.EventRelicWave4B6Tests
 import Sts2Tests.EventRelicWave4B6CombatTests
+import Sts2Tests.EventRelicWave4B7Tests
+import Sts2Tests.EventRelicWave4B7CombatTests

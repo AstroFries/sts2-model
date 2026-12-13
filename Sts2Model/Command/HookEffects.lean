@@ -219,6 +219,12 @@ private def makeRandomHandCardFreeThisTurnCore (cs : CombatState) (reg : Behavio
                 if c.instanceId == picked.instanceId then c.setToFreeThisTurn else c } } }
       return { updated with combatCardSelectionRng := some nextRng }
 
+/-- Guilty.cs:45–56: only the permanent instance ages, not its combat copies. -/
+def tickDeckCard (card : CardInstance) (key : String) (limit : Nat) : Option CardInstance :=
+  let seen := card.internalData.getNatD key + 1
+  if seen ≥ limit then none
+  else some { card with internalData := card.internalData.setNatNonZero key seen }
+
 /-- Execute a single non-batch hook effect. -/
 private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (eff : HookEffect)
     (modSubscribers : List (ModId × ModelId)) (source : Option CardInstance) : CombatState :=
@@ -333,6 +339,10 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
       losePlayerGold acc pid amount
   | .patchCardData pid cid patches =>
       modifyCardInPiles acc pid cid fun c => { c with internalData := c.internalData.patch patches }
+  | .tickDeckCard pid cid key limit =>
+      acc.updatePlayer pid fun p =>
+        { p with deck := p.deck.filterMap fun c =>
+            if c.instanceId == cid then tickDeckCard c key limit else some c }
   | .upgradeRandomDeckCards pid count =>
       upgradeRandomDeckCardsCore acc reg pid count
   | .upgradeHandCards pid =>

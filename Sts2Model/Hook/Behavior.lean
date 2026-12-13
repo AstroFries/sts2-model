@@ -114,6 +114,7 @@ inductive HookEffect where
   | heal (target : CreatureId) (amount : Dec)
   | loseGold (player : PlayerId) (amount : Nat)
   | patchCardData (player : PlayerId) (card : CardInstanceId) (patches : List (String × Option InternalVal))
+  | tickDeckCard (player : PlayerId) (card : CardInstanceId) (key : String) (limit : Nat)
   | upgradeRandomDeckCards (player : PlayerId) (count : Nat)
   | upgradeHandCards (player : PlayerId)
   | makeRandomHandCardFreeThisTurn (player : PlayerId)
@@ -204,6 +205,8 @@ inductive BeforeHandDrawEffect where
 
 inductive TurnStartChoiceEffect where
   | discardAndDrawAny (player : PlayerId)
+  | exhaustHandThen (player : PlayerId) (count : Nat) (effect : HookEffect)
+  | chooseDistinctCharacterCard (player : PlayerId) (count : Nat) (keyword : CardKeyword)
   deriving Repr, DecidableEq
 
 /-- Spawn specification for monsters added dynamically mid-combat (e.g., `INFESTED_POWER`). -/

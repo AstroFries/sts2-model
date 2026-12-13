@@ -44,7 +44,8 @@ def paelAncient : AncientSpec :=
   { id := "PAEL"
     actIndex := 1
     validOffers := validPaelOffers
-    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN", "PAELS_TEARS", "PAELS_GROWTH"].map ModelId.mkRelic }
+    supportedPickups := ["PAELS_CLAW", "PAELS_BLOOD", "PAELS_HORN", "PAELS_TEARS", "PAELS_GROWTH",
+      "PAELS_FLESH", "PAELS_WING"].map ModelId.mkRelic }
 
 def nonupeipeAncient : AncientSpec :=
   { id := "NONUPEIPE"
@@ -101,7 +102,7 @@ def neowAncient : AncientSpec :=
       "PRECISE_SCISSORS", "STONE_HUMIDIFIER", "NEOWS_TORMENT", "CURSED_PEARL",
       "LAVA_ROCK", "LOST_COFFER", "PHIAL_HOLSTER", "SMALL_CAPSULE", "ARCANE_SCROLL",
       "HEFTY_TABLET", "LEAD_PAPERWEIGHT", "NEW_LEAF", "LEAFY_POULTICE",
-      "FISHING_ROD", "SCROLL_BOXES", "WINGED_BOOTS"].map ModelId.mkRelic }
+      "FISHING_ROD", "SCROLL_BOXES", "WINGED_BOOTS", "KALEIDOSCOPE", "NEOWS_SACRIFICE"].map ModelId.mkRelic }
 
 /-- Shared across acts 2 and 3. Dusty Tome, when rolled, replaces the last slot. -/
 def validDarvOffers (actIndex : Nat) (_ : Player) (offers : List ModelId) : Bool :=
@@ -119,7 +120,7 @@ def darvAncient (actIndex : Nat) : AncientSpec :=
     validOffers := validDarvOffers actIndex
     supportedPickups := ((if actIndex == 1 then ["ECTOPLASM", "SOZU"] else []) ++
       ["RUNIC_PYRAMID", "SNECKO_EYE", "VELVET_CHOKER", "EMPTY_CAGE", "BLACK_STAR",
-       "ASTROLABE", "PANDORAS_BOX", "CALLING_BELL", "PHILOSOPHERS_STONE"]).map ModelId.mkRelic }
+       "ASTROLABE", "PANDORAS_BOX", "CALLING_BELL", "PHILOSOPHERS_STONE", "DUSTY_TOME"]).map ModelId.mkRelic }
 
 /-- The disabled third option is an event text key, never an obtainable relic. -/
 def orobasLockedOption : ModelId :=
@@ -140,7 +141,7 @@ def validOrobasOffers (p : Player) (offers : List ModelId) : Bool :=
 def orobasAncient : AncientSpec :=
   { id := "OROBAS", actIndex := 1, validOffers := validOrobasOffers
     supportedPickups := ["RADIANT_PEARL", "SAND_CASTLE", "ALCHEMICAL_COFFER", "GLASS_EYE",
-      "ARCHAIC_TOOTH", "ELECTRIC_SHRYMP", "TOUCH_OF_OROBAS"].map ModelId.mkRelic }
+      "ARCHAIC_TOOTH", "ELECTRIC_SHRYMP", "TOUCH_OF_OROBAS", "PRISMATIC_GEM", "SEA_GLASS"].map ModelId.mkRelic }
 
 def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
   match offers with
@@ -154,7 +155,7 @@ def validTezcataraOffers (p : Player) (offers : List ModelId) : Bool :=
 def tezcataraAncient : AncientSpec :=
   { id := "TEZCATARA", actIndex := 1, validOffers := validTezcataraOffers
     supportedPickups := ["VERY_HOT_COCOA", "YUMMY_COOKIE", "BIIIG_HUG", "STORYBOOK", "SEAL_OF_GOLD",
-      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE"].map ModelId.mkRelic }
+      "NUTRITIOUS_SOUP", "PUMPKIN_CANDLE", "TOASTY_MITTENS"].map ModelId.mkRelic }
 
 def validTanxOffers (p : Player) (offers : List ModelId) : Bool :=
   let allowed := fun mid =>
@@ -182,7 +183,7 @@ def validVakuuOffers (_ : Player) (offers : List ModelId) : Bool :=
 def vakuuAncient : AncientSpec :=
   { id := "VAKUU", actIndex := 2, validOffers := validVakuuOffers
     supportedPickups := ["FIDDLE", "BLOOD_SOAKED_ROSE", "PRESERVED_FOG", "SERE_TALON",
-      "JEWELED_MASK", "MUSIC_BOX"].map ModelId.mkRelic }
+      "JEWELED_MASK", "MUSIC_BOX", "CHOICES_PARADOX", "DISTINGUISHED_CAPE"].map ModelId.mkRelic }
 
 /-- Resolve the drawn ancient ID, not the unlock roll or the event's random choices. -/
 def ancientSpecsForAct : Nat → List AncientSpec
@@ -206,10 +207,17 @@ end Sts2Model.Content
 
 /-- Enter the ancient selected by `ActRoomSet.ancient` with its resolved display slots. -/
 def Sts2Model.Run.Expedition.enterResolvedAncient (s : Sts2Model.Run.Expedition) (id : String)
-    (offers : List Sts2Model.Core.ModelId) : Except String Sts2Model.Run.Expedition := do
+    (offers : List Sts2Model.Core.ModelId) (seaGlassCharacter : Option Sts2Model.Core.ModelId := none) :
+    Except String Sts2Model.Run.Expedition := do
   let specs := Sts2Model.Content.ancientSpecsForAct s.nav.runState.currentActIndex
   let some spec := specs.find? (·.id == id) | throw s!"unknown ancient for this act: {id}"
-  s.enterAncient spec offers Sts2Model.Content.vanillaRunRelicRegistry
+  if offers.contains (Sts2Model.Core.ModelId.mkRelic "SEA_GLASS") then
+    let [p] := s.nav.runState.players | throw "expected one player"
+    let others := (Sts2Model.Content.unlockedClassIds p).filter (· != p.characterId)
+    let allowed := if others.isEmpty then [p.characterId] else others
+    unless seaGlassCharacter.any allowed.contains do throw "missing or invalid Sea Glass character"
+  else if seaGlassCharacter.isSome then throw "unexpected Sea Glass character"
+  s.enterAncient spec offers Sts2Model.Content.vanillaRunRelicRegistry seaGlassCharacter
 
 def Sts2Model.Run.Expedition.enterPael (s : Sts2Model.Run.Expedition) (offers : List Sts2Model.Core.ModelId) :
     Except String Sts2Model.Run.Expedition :=

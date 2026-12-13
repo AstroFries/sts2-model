@@ -235,6 +235,10 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 若领取后进入 `.relicCardChoice`，用 `.chooseRelicCard (some 0)` 选第一张，或 `.chooseRelicCard none` 跳过。Scroll Boxes 进入 `.relicBundleChoice`，必须用 `.chooseRelicBundle 0` 或 `.chooseRelicBundle 1` 选一整包；Dingy Rug 不会加入无色牌。Calling Bell 进入 `.rewards`，用 `.leaveRewards` 返回。等到 `.ancient .settled` 后再离房。
 
+Orobas 展示 Sea Glass 时用 `s.enterResolvedAncient "OROBAS" offers (some silentCharacterId)` 传入事件已抽出的角色。须为已解锁的其他角色；只有自己可用时传自己。领取后 `.chooseRelicCards [14, 0]` 按顺序选最后和第一张，`[]` 跳过；不能重复。Darv 展示 Dusty Tome 时就要有 `Rewards` 流，即使不选。Kaleidoscope 还需 `NonCombatGeneration`，两组奖励分别选或跳过。
+
+Pael’s Wing 用 `.sacrificeCardReward i` 代替 `.chooseCard`，关联奖励另传选项下标。每两次献祭立即从遗物袋领取一次。Neow’s Sacrifice 即使没有空药水槽也会加入 Guilty；第五场战斗结束移除。Toasty Mittens 和 Choices Paradox 可让回合开始暂停，检查 `pendingCard` 并通过 `.answerCardChoice` 回答，再继续出牌。
+
 二幕起点可调用 [`Expedition.enterPael`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient paelAncient offers`），其中三件已解析的遗物按原版池顺序给出。Pael’s Growth 可给永久牌附加 Clone，之后在营火使用 `.restClone` 复制所有带该附魔的牌。持有 Meat Cleaver 时用 `.restCook [4, 1]` 移除两张不同的可移除牌并增加 5 点最大生命；持有 Pumpkin Candle 时用 `.restKindle` 增加 5 场充能。
 
 三幕同样走 [`Expedition.enterNonupeipe`](../Sts2Model/Content/Encounters/Ancients.lean)（经由通用 `Expedition.enterAncient nonupeipeAncient offers`）、`.chooseAncientRelic slot` 和 `.leaveRoom`。三个已解析选项来自一个池，可按任意原版显示顺序提交，但不能重复；Beautiful Bracelet 要求至少四张能附 Swift 的永久牌。已支持领取 Diadem、Antler、Bracelet、Glitter、Signet Ring、Jewelry Box、Looming Fruit 与 Delicate Frond。Darv 还可领取 Snecko Eye、Velvet Choker、Black Star 和仅限二幕的 Sozu，Tanx 还可领取 Crossbow、Iron Club、Throwing Axe 和 Tanx’s Whistle。
@@ -282,7 +286,7 @@ dotnet run --no-build --project tools/Sts2VersionAudit/Sts2VersionAudit.csproj -
 
 [行为清单](model_behavior_inventory.json) 记录 717 卡、316 遗物、304 能力、68 药水与 122 怪物共 1,527 个具体模型的 C# 定义、基类与覆盖成员；详见 [card_extraction_status.md](./card_extraction_status.md)。
 
-静态目录与构造表覆全部 717 张卡牌，其中 **707/717** 已实现基础与升级双变体 `OnPlay`（10 张缺项）。`lake exe sts2sim --audit-card-programs` 逐张查询 [Content/Registry.lean](../Sts2Model/Content/Registry.lean) 并列出缺项；`inheritsEmptyOnPlay` 标记已核实继承原版空实现的卡，仍由共用规则处理 `Unplayable`、`Ethereal`、支付及归堆。另有药水 **68 / 68** 个（含 `FAIRY_IN_A_BOTTLE` 钩子）与怪物 **28** 个。
+静态目录与构造表覆盖全部 717 张卡牌，其中 **713/717** 已实现基础与升级双变体 `OnPlay`（4 张缺项）。`lake exe sts2sim --audit-card-programs` 逐张查询 [Content/Registry.lean](../Sts2Model/Content/Registry.lean) 并列出缺项；`inheritsEmptyOnPlay` 标记已核实继承原版空实现的卡，仍由共用规则处理 `Unplayable`、`Ethereal`、支付及归堆。
 
 运行时升级查 `CardDef.upgradeOps` / `lookupCardUpgrade`：只升级现有战斗实例，保留身份、所有者和未被原版升级规则改写的费用修饰。自动出牌批次在任何牌开打前升级本批实例；需要的升级规则未建模时停止，和 `OnPlay` 是否已登记是两个不同的判断。
 

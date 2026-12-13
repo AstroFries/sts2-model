@@ -234,6 +234,28 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
                 , .run (.setRelicCounter pid ctx.ref.modelId (ctx.amount - 1)) ]
               else []
           | none => [] })
+  -- `ToastyMittens.cs:31–42`: apply Strength after the selection, even with an empty hand.
+  , ("TOASTY_MITTENS", fun _ =>
+      { afterPlayerTurnStartChoice := fun ctx _ p =>
+          if ctx.playerId == some p.playerId then
+            [.exhaustHandThen p.playerId 1
+              (.applyPowerById p.creatureId (ModelId.mkPower "STRENGTH_POWER") 1 .buff true (some p.creatureId))]
+          else [] })
+  -- `ChoicesParadox.cs:27–49`: Retain is applied before the mandatory grid choice.
+  , ("CHOICES_PARADOX", fun _ =>
+      { afterPlayerTurnStartChoice := fun ctx _ p =>
+          if ctx.playerId == some p.playerId && p.combatState.any (·.turnNumber == 1) then
+            [.chooseDistinctCharacterCard p.playerId 5 .retain]
+          else [] })
+  -- `PaelsFlesh.cs:37–48`, `PrismaticGem.cs:19–26`.
+  , ("PAELS_FLESH", fun _ =>
+      { modifyMaxEnergy := fun ctx p amount =>
+          if ctx.playerId == some p.playerId && p.combatState.any (·.turnNumber ≥ 3) then
+            amount.add Dec.one
+          else amount })
+  , ("PRISMATIC_GEM", fun _ =>
+      { modifyMaxEnergy := fun ctx p amount =>
+          if ctx.playerId == some p.playerId then amount.add Dec.one else amount })
   ]
 
 end Sts2Model.Content

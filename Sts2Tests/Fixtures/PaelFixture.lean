@@ -63,6 +63,7 @@ def paelVector (ascension : Nat) : Except String String := do
     { runState := { currentActIndex := 1, ascensionLevel := ascension, players := [p] }, actMap, currentCoord := start }
   let before : Expedition := { nav, currentHp := 31, maxHp := 70, actCount := 3 }
   let after ← before.enterPael offers
+  let unsupported ← before.enterPael (offers.set 2 (ModelId.mkRelic "PAELS_LEGION"))
   let claw ← apply after (.chooseAncientRelic 1)
   let blood ← apply after (.chooseAncientRelic 2)
   let clawPlayer ← player claw
@@ -90,7 +91,7 @@ def paelVector (ascension : Nat) : Except String String := do
   let nextBlood ← apply bloodCombat (.combatInput .endTurn)
   let rejected := fun run action => !(apply run action).isOk
   let rejects := [!({ before with nav.runState.currentActIndex := 0 }.enterPael offers).isOk,
-    rejected after .leaveRoom, rejected after (.chooseAncientRelic 0), rejected after (.chooseAncientRelic 3),
+    rejected after .leaveRoom, rejected unsupported (.chooseAncientRelic 2), rejected after (.chooseAncientRelic 3),
     rejected claw (.chooseAncientRelic 2), rejected claw (.obtainRelic (ModelId.mkRelic "PAELS_BLOOD")),
     !((← apply blood .leaveRoom).enterPael offers).isOk]
   let exactly := fun (p : Player) => String.intercalate "," (p.relics.map (·.modelId.entry))

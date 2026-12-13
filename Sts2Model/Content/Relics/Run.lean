@@ -168,6 +168,22 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , combatRunStd "MUSIC_BOX" .ancient
   , combatRunStd "JEWELED_MASK" .ancient
   , event "TEA_OF_DISCOURTESY" 1
+  , combatRunStd "CHOICES_PARADOX" .ancient
+  , pickup "DISTINGUISHED_CAPE" .ancient (.sampleThenGrant
+      ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
+      2 "APPARITION" 3)
+  , pickup "DUSTY_TOME" .ancient (.upgradedClassCard
+      [ ("IRONCLAD", "CORRUPTION"), ("SILENT", "WRAITH_FORM"), ("REGENT", "THE_SEALED_THRONE")
+      , ("NECROBINDER", "FORBIDDEN_GRIMOIRE"), ("DEFECT", "BIASED_COGNITION"), ("FOOL", "LOST_LUTE") ])
+  , pickup "KALEIDOSCOPE" .ancient .mixedClassRewards
+  , pickup "NEOWS_SACRIFICE" .ancient (.tryPotionAndGrant "AMBERGRIS" "GUILTY")
+  , combatRunStd "PAELS_FLESH" .ancient
+  , ("PAELS_WING", { rarity := some .ancient, initialCounter := 0, sacrificeCardsForRelicEvery := some 2
+                     , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("PRISMATIC_GEM", { rarity := some .ancient, addClassesToCardRewards := true
+                        , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "SEA_GLASS" .ancient (.classCardGrid 5)
+  , combatRunStd "TOASTY_MITTENS" .ancient
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=

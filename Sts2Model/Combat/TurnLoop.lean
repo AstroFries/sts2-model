@@ -351,33 +351,33 @@ def drawPlayerTurnHand (cs : CombatState) (reg : BehaviorRegistry) (pid : Player
                    else ((draws.mantissa.toNat - 1) / (10 ^ draws.scale)) + 1
       (drawCards beforeDraw reg pid count true modSubscribers).1
 
-def runPlayerTurnStartPass (state : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
-    (modSubscribers : List (ModId × ModelId) := [])
-    (hook : HookBehavior → ListenerCtx → CombatState → Player → Except String (List HookEffect))
-    (pileHook : Option (HookBehavior → ListenerCtx → CombatState → Player → List CardPileHookStep) := none) :
-    Except String CombatState := do
-  if !state.isInProgress || state.isEnding || isCombatEnding state reg modSubscribers then return state
-  let mut current := state
-  for ref in snapshotCombatListeners state modSubscribers do
-    if containsListener current ref then
-      if let some player := current.findPlayer pid then
-        let effects ← hook (reg ref.modelId) (resolveListenerCtx current ref) current player
-        unless effects.isEmpty do
-          current := executeHookEffects current reg effects modSubscribers
-        if let some ph := pileHook then
-          if current.isInProgress && !current.isEnding && !isCombatEnding current reg modSubscribers then
-            if let some livePlayer := current.findPlayer pid then
-              let steps := ph (reg ref.modelId) (resolveListenerCtx current ref) current livePlayer
-              unless steps.isEmpty do
-                current := executeCardPileHookSteps current reg steps modSubscribers
-        if !current.isInProgress || current.isEnding || isCombatEnding current reg modSubscribers then
-          break
-  return current
+/-- `Hook.cs:933–956`: finish one listener, including any choices, before the next. -/
+def runPlayerTurnStartListener (state : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (ref : ListenerRef) (mods : List (ModId × ModelId)) :
+    Except String (CombatState × List TurnStartChoiceEffect) := do
+  if !containsListener state ref then return (state, [])
+  let some player := state.findPlayer pid | return (state, [])
+  let behavior := reg ref.modelId
+  let effects ← behavior.afterPlayerTurnStart (resolveListenerCtx state ref) state player
+  let current := if effects.isEmpty then state else executeHookEffects state reg effects mods
+  if !current.isInProgress || current.isEnding || isCombatEnding current reg mods then return (current, [])
+  let some live := current.findPlayer pid | return (current, [])
+  let steps := behavior.afterPlayerTurnStartPile (resolveListenerCtx current ref) current live
+  let next := if steps.isEmpty then current else executeCardPileHookSteps current reg steps mods
+  let some owner := next.findPlayer pid | return (next, [])
+  return (next, behavior.afterPlayerTurnStartChoice (resolveListenerCtx next ref) next owner)
 
 def finishPlayerTurnSetup (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
     (modSubscribers : List (ModId × ModelId) := []) : Except String CombatState := do
-  let afterStart ← runPlayerTurnStartPass cs reg pid modSubscribers HookBehavior.afterPlayerTurnStartLate
-  return setPlayerPhase (setPlayerPhase afterStart pid .autoPrePlay) pid .play
+  let mut current := cs
+  for ref in snapshotCombatListeners cs modSubscribers do
+    if !current.isInProgress || current.isEnding || isCombatEnding current reg modSubscribers then break
+    if containsListener current ref then
+      if let some player := current.findPlayer pid then
+        let effects ← (reg ref.modelId).afterPlayerTurnStartLate (resolveListenerCtx current ref) current player
+        unless effects.isEmpty do
+          current := executeHookEffects current reg effects modSubscribers
+  return setPlayerPhase (setPlayerPhase current pid .autoPrePlay) pid .play
 
 /-- Reset energy, modify and draw the opening hand, then move to `AutoPrePlay`/`Play`.
     Ref: `CombatManager.SetupPlayerTurn` and `CardPileCmd.DrawInternal`. -/
@@ -389,8 +389,12 @@ def setupPlayerTurn (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
   let energized := setupPlayerTurnEnergy cs reg pid modSubscribers
   let prepared ← runBeforeHandDraw energized reg pid modSubscribers
   let cs4 := drawPlayerTurnHand prepared reg pid baseDraw modSubscribers
-  let started ← runPlayerTurnStartPass cs4 reg pid modSubscribers
-    HookBehavior.afterPlayerTurnStart (some HookBehavior.afterPlayerTurnStartPile)
+  let mut started := cs4
+  for ref in snapshotCombatListeners cs4 modSubscribers do
+    if !started.isInProgress || started.isEnding || isCombatEnding started reg modSubscribers then break
+    let (next, choices) ← runPlayerTurnStartListener started reg pid ref modSubscribers
+    unless choices.isEmpty do throw "interactive turn start requires setupPlayerTurnResumable"
+    started := next
   finishPlayerTurnSetup started reg pid modSubscribers
 
 /-- Mark player ready to end turn. Ref: `CombatManager.SetReadyToEndTurn`. -/

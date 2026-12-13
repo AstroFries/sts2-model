@@ -10,6 +10,49 @@ namespace Sts2Proofs
 
 open Sts2Model.Core Sts2Model.Model Sts2Model.Hook Sts2Model.Run Sts2Model.Content
 
+private theorem mixedClassGroup_length {spec : CardUpgradeLookup}
+    {pools : List (List RewardCardCandidate)} {act : Nat} {odds : CardRarityOddsF32}
+    {rng next : Rng} {cards : List CardInstance}
+    {finish : RolledRewardCard → Rng → Except String (CardInstance × Rng)}
+    (h : rollMixedClassRewards.group spec act odds finish pools rng = .ok (cards, next)) :
+    cards.length = 3 := by
+  simp only [rollMixedClassRewards.group, bind, Except.bind, pure, Except.pure] at h
+  repeat' split at h
+  all_goals cases h
+  rfl
+
+/-- A successful pickup cannot leave a partial group or omit the second choice. -/
+theorem rollMixedClassRewards_shape {spec : CardUpgradeLookup}
+    {pools : List (List RewardCardCandidate)} {act : Nat} {odds : CardRarityOddsF32}
+    {nc rewards nc' rewards' : Rng} {groups : List (List CardInstance)}
+    {finish : RolledRewardCard → Rng → Except String (CardInstance × Rng)}
+    (h : rollMixedClassRewards spec pools act odds nc rewards finish = .ok (groups, nc', rewards')) :
+    groups.map List.length = [3, 3] := by
+  simp only [rollMixedClassRewards, bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · cases h
+  · rename_i a ha
+    obtain ⟨first, mid⟩ := a
+    split at h
+    · cases h
+    · rename_i b hb
+      obtain ⟨second, finalRng⟩ := b
+      cases h
+      simp only [List.map_cons, List.map_nil, mixedClassGroup_length ha, mixedClassGroup_length hb]
+
+/-- Only the two child seeds come from NonCombatGeneration, irrespective of
+    the number of classes or the rarity and upgrade rolls on Rewards. -/
+theorem rollMixedClassRewards_nonCombat {spec : CardUpgradeLookup}
+    {pools : List (List RewardCardCandidate)} {act : Nat} {odds : CardRarityOddsF32}
+    {nc rewards nc' rewards' : Rng} {groups : List (List CardInstance)}
+    {finish : RolledRewardCard → Rng → Except String (CardInstance × Rng)}
+    (h : rollMixedClassRewards spec pools act odds nc rewards finish = .ok (groups, nc', rewards')) :
+    nc' = nc.nextULong.2.nextULong.2 ∧ nc'.counter = nc.counter + 2 := by
+  simp only [rollMixedClassRewards, bind, Except.bind, pure, Except.pure] at h
+  repeat' split at h
+  all_goals cases h
+  exact ⟨rfl, rfl⟩
+
 private theorem rollPotionCandidate_mem {pool : List RewardPotionCandidate}
     {rng next : Rng} {picked : RewardPotionCandidate}
     (h : rollPotionCandidate pool rng = .ok (picked, next)) : picked ∈ pool := by
@@ -755,5 +798,20 @@ theorem cookRestSite_requires_two_removable (runRelics : RunRelicRegistry) (p : 
     · simp [hAct, hRelics, hMelt]
     · simp [hAct, hRelics, hMelt, hCleaver, hLift, Nat.not_le.mpr hFew]
   · simp [hAct]
+
+/-- Combat copies never shorten a permanent card's lifetime; the threshold is inclusive. -/
+theorem tickDeckCard_expires_iff (card : CardInstance) (key : String) (limit : Nat) :
+    Sts2Model.Command.tickDeckCard card key limit = none ↔ limit ≤ card.internalData.getNatD key + 1 := by
+  simp [Sts2Model.Command.tickDeckCard]
+
+/-- An aging card that survives retains its permanent ID and upgrades. -/
+theorem tickDeckCard_preserves_identity (card kept : CardInstance) (key : String) (limit : Nat)
+    (h : Sts2Model.Command.tickDeckCard card key limit = some kept) :
+    kept.instanceId = card.instanceId ∧ kept.modelId = card.modelId ∧ kept.upgradeLevel = card.upgradeLevel := by
+  by_cases expired : limit ≤ card.internalData.getNatD key + 1
+  · simp [Sts2Model.Command.tickDeckCard, expired] at h
+  · simp [Sts2Model.Command.tickDeckCard, expired] at h
+    subst kept
+    exact ⟨rfl, rfl, rfl⟩
 
 end Sts2Proofs

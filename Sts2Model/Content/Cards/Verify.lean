@@ -1,5 +1,5 @@
 /-
-  Kernel-verified Card catalog invariants (717 total, 712 modeled, 0 sorry, 0 native_decide).
+  Kernel-verified Card catalog invariants (717 total, 713 modeled, 0 sorry, 0 native_decide).
 -/
 import Sts2Model.Core.SortedList
 import Sts2Model.Content.Cards.Ironclad
