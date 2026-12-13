@@ -844,48 +844,42 @@ private def addBundleCards (env : EffectEnv) (s : Expedition) (cards : List Card
   return { s with nav.runState.players := [acc.owner], nav.runState.gold := acc.gold
                   currentHp := acc.hp, maxHp := acc.maxHp, nextInstanceId := acc.nextId }
 
-private def generateScrollBundles (env : EffectEnv) (s : Expedition) : Except String Expedition := do
+/-- ScrollBoxes.cs:69–103: direct bundles lack IsCardReward. Only the designated
+    character rolls for a triple, which does not reserve any ordinary card ID. -/
+private def generateCardBundles (env : EffectEnv) (s : Expedition) (bonusCharacter : ModelId)
+    (bonusCard : String) : Except String Expedition := do
   let p ← s.singlePlayer
   let streams := s.nav.rngsFor p.playerId
   let some startRng := streams.rewards | throw "missing player Rewards RNG"
-  let some pool := s.standardRewardPools | throw "missing card pools for scroll bundles"
-  let allCards := rewardCardsFor env.runRelic p pool
-  let commons := allCards.filter (·.rarity == .common)
-  let uncommons := allCards.filter (·.rarity == .uncommon)
-  let isDefect := p.characterId == ModelId.mkCharacter "DEFECT"
+  let some pool := s.standardRewardPools | throw "missing card pools for bundles"
+  let commons := pool.cards.filter (·.rarity == .common)
+  let uncommons := pool.cards.filter (·.rarity == .uncommon)
   let mut rng := startRng
   let mut used : List ModelId := []
   let mut bundles : List (List CardInstance) := []
   for _ in [:2] do
-    let (roll, nextRoll) := if isDefect then rng.nextInt 100 else (1, rng)
-    if isDefect then rng := nextRoll
-    if isDefect && roll < 1 then
-      let some raw := env.cardFactory "CLAW" p.playerId 0 | throw "unknown scroll bundle card: CLAW"
-      unless (env.cardEffect raw).any (!·.isOpaque) do throw "unmodeled scroll bundle card: CLAW"
-      let claw := { raw with isCanonical := false, ownerId := p.playerId }
-      bundles := bundles ++ [List.replicate 3 claw]
-    else
-      let mut picked : List RewardCardCandidate := []
-      for _ in [:2] do
-        let avail := commons.filter (fun c => !used.contains c.modelId)
-        let (some c, next) := rng.nextItem avail | throw "not enough distinct common cards for scroll bundle"
-        rng := next
-        used := c.modelId :: used
-        picked := picked ++ [c]
-      let availU := uncommons.filter (fun c => !used.contains c.modelId)
-      let (some u, next) := rng.nextItem availU | throw "not enough distinct uncommon cards for scroll bundle"
+    if p.characterId == bonusCharacter then
+      let (roll, next) := rng.nextInt 100
       rng := next
-      used := u.modelId :: used
-      picked := picked ++ [u]
-      let cards ← picked.mapM fun c => materializeOfferedCard env p.playerId "relic" c false
-      bundles := bundles ++ [cards]
+      if roll == 0 then
+        let some raw := env.cardFactory bonusCard p.playerId 0 | throw s!"unknown bundle card: {bonusCard}"
+        unless (env.cardEffect raw).any (!·.isOpaque) do throw s!"unmodeled bundle card: {bonusCard}"
+        bundles := bundles ++ [List.replicate 3 { raw with isCanonical := false, ownerId := p.playerId }]
+        continue
+    let available := fun (cards : List RewardCardCandidate) =>
+      if used.isEmpty then cards else cards.filter fun c => !used.contains c.modelId
+    let (pair, next) ← sampleDistinctCards (available commons) 2 rng
+    let (third, next) ← sampleDistinctCards (available uncommons) 1 next
+    rng := next
+    let cards ← (pair ++ third).mapM fun c => materializeOfferedCard env p.playerId "relic" c
+    used := cards.map (·.modelId)
+    bundles := bundles ++ [cards]
   let nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some rng }
   return { s with nav, phase := .relicBundleChoice bundles s.phase }
 
 /-- CardFactory uses reward hooks but not the IsCardReward flag for direct Choose-a-Card screens. -/
 private def generatePickupCards (env : EffectEnv) (s : Expedition) (kind : GeneratedDeckPickup) :
     Except String Expedition := do
-  if kind == .scrollBundles then return ← generateScrollBundles env s
   let p ← s.singlePlayer
   let streams := s.nav.rngsFor p.playerId
   let some rng := streams.rewards | throw "missing player Rewards RNG"
@@ -897,7 +891,6 @@ private def generatePickupCards (env : EffectEnv) (s : Expedition) (kind : Gener
       pure (cards, next)
     | .singleRare | .chooseRare _ =>
       rollUniformCards pool.cards .rare (if kind == .singleRare then 1 else 3) rng
-    | .scrollBundles => throw "unreachable"
   let cards ← rolled.mapM fun c => materializeOfferedCard env p.playerId "relic" c.candidate c.upgraded
   let result ← modifyRunCards env.runRelic env.upgradeSpec p (.reward false false false false) cards (some next)
   let some finalRng := result.rewardsRng | throw "lost player Rewards RNG"
@@ -907,7 +900,6 @@ private def generatePickupCards (env : EffectEnv) (s : Expedition) (kind : Gener
   | .singleRare => addPickupCards env base result.cards
   | .chooseRare extra => return { base with phase := .relicCardChoice result.cards (some extra) s.phase }
   | .chooseColorless => return { base with phase := .relicCardChoice result.cards none s.phase }
-  | .scrollBundles => throw "unreachable"
 
 private def settlePickupChoice (env : EffectEnv) (s : Expedition) (cards : List CardInstance)
     (extra : Option String) (slot : Option Nat) : Except String Expedition := do
@@ -956,6 +948,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
   match (env.runRelic mid).pickup with
   | .offerRewards specs | .grantCardAndOfferRewards _ specs => offerRunRewards env base specs
   | .generatedDeck kind => generatePickupCards env base kind
+  | .cardBundles character card => generateCardBundles env base character card
   | _ => pure base
 
 /-- The sole transition entry point. An error carries no successor state. -/

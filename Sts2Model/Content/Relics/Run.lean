@@ -161,7 +161,7 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
       , ("CRACKED_CORE", "INFUSED_CORE"), ("SONG_BOW", "STORYTELLER") ] "CIRCLET")
   , pickup "CALLING_BELL" .ancient (.grantCardAndOfferRewards "CURSE_OF_THE_BELL"
       [.relicOfRarity .common, .relicOfRarity .uncommon, .relicOfRarity .rare])
-  , pickup "SCROLL_BOXES" .ancient (.generatedDeck .scrollBundles)
+  , pickup "SCROLL_BOXES" .ancient (.cardBundles (ModelId.mkCharacter "DEFECT") "CLAW")
   , combatRunStd "PHILOSOPHERS_STONE" .ancient
   , ("BRILLIANT_SCARF", { rarity := some .ancient, initialCounter := 0
                           , modeledInStandardRoom := true, modeledInStandardReward := true })

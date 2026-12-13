@@ -716,7 +716,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     Except String (RunNavigationState × Nat × Nat × CardInstanceId) := do
   let beh := runRelics mid
   match beh.pickup with
-  | .generatedDeck _ | .offerRewards _ | .grantCardAndOfferRewards .. =>
+  | .generatedDeck _ | .cardBundles .. | .offerRewards _ | .grantCardAndOfferRewards .. =>
     unless deferOffers do throw "relic offer requires Expedition"
   | _ => pure ()
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"

@@ -144,7 +144,6 @@ inductive GeneratedDeckPickup where
   | singleRare
   | chooseRare (extra : String)
   | chooseColorless
-  | scrollBundles
   deriving Repr, DecidableEq
 
 inductive CombatRelicBonus where
@@ -171,6 +170,7 @@ inductive RunRelicPickup where
   | offerRewards (offers : List RunRewardSpec)
   | grantCardAndOfferRewards (entry : String) (offers : List RunRewardSpec)
   | generatedDeck (kind : GeneratedDeckPickup)
+  | cardBundles (bonusCharacter : ModelId) (bonusCard : String)
   | transformDeck (selection : TransformSelection)
   | replaceStarterRelic (upgrades : List (String × String)) (fallback : String)
   deriving Repr, DecidableEq

@@ -324,19 +324,26 @@ private def callingBellTest : Except String Bool := do
     (← player settled).relics.map (·.modelId.entry) == ["DARKSTONE_PERIAPT", "CALLING_BELL"] ++ expected
 
 private def scrollBoxesTest : Except String Bool := do
-  let sIron ← base 0 basics ["DINGY_RUG"] ironcladCharacterId mkRoute (mkPool ["INFLAME"])
-  let ancIron ← sIron.enterResolvedAncient "NEOW" (["SCROLL_BOXES", "POMANDER", "CURSED_PEARL"].map ModelId.mkRelic)
+  let offers := ["SCROLL_BOXES", "POMANDER", "CURSED_PEARL"].map ModelId.mkRelic
+  let short ← base 0 basics ["DINGY_RUG"] ironcladCharacterId mkRoute (mkPool ["INFLAME"])
+  let shortAnc ← short.enterResolvedAncient "NEOW" offers
+  if (step shortAnc (.chooseAncientRelic 0)).isOk then return false
+  let sIron ← base 0 basics ["DINGY_RUG"]
+  let ancIron ← sIron.enterResolvedAncient "NEOW" offers
   let offerIron ← step ancIron (.chooseAncientRelic 0)
   let .relicBundleChoice [b0, b1] _ := offerIron.phase | throw "missing bundles"
   let chosen ← step offerIron (.chooseRelicBundle 1)
   let allEntries := (b0 ++ b1).map (·.modelId.entry)
-  let rugUsedFin := allEntries.contains "FINESSE" || allEntries.contains "FLASH_OF_STEEL"
+  let pool : StandardCombatRewardPools := mkPool
+  let classOnly := allEntries.all fun id => pool.cards.any (·.modelId.entry == id)
   let sDefect ← base 0 ["STRIKE_DEFECT"] [] defectCharacterId mkRoute mkPool 100 { streams with rewards := some (Rng.ofSeed 9) }
-  let ancDef ← sDefect.enterResolvedAncient "NEOW" (["SCROLL_BOXES", "POMANDER", "CURSED_PEARL"].map ModelId.mkRelic)
+  let ancDef ← sDefect.enterResolvedAncient "NEOW" offers
   let offerDef ← step ancDef (.chooseAncientRelic 0)
   let .relicBundleChoice [db0, db1] _ := offerDef.phase | throw "missing defect bundles"
   let chosenDef ← step offerDef (.chooseRelicBundle 0)
-  return b0.length == 3 && b1.length == 3 && allEntries.eraseDups.length == 6 && rugUsedFin &&
+  return b0.length == 3 && b1.length == 3 && allEntries.eraseDups.length == 6 && classOnly &&
+    (chosen.nav.rngsFor 1).rewards.any (·.counter == 6) &&
+    (chosenDef.nav.rngsFor 1).rewards.any (·.counter == 5) &&
     (← deckEntries chosen) == basics ++ b1.map (·.modelId.entry) &&
     chosen.nav.relicCardHistory.isEmpty && chosen.phase == .ancient .settled &&
     db0.map (·.modelId.entry) == ["CLAW", "CLAW", "CLAW"] &&
@@ -355,6 +362,6 @@ def allEventRelicWave4B6Tests : List (String × Bool) :=
   , ("winged_boots_solo_three_flights_and_direct_edge", wingedBootsTest.toOption == some true)
   , ("touch_of_orobas_starter_upgrades_and_fallback_circlet", touchOfOrobasTest.toOption == some true)
   , ("calling_bell_curse_and_three_fixed_rarity_relics", callingBellTest.toOption == some true)
-  , ("scroll_boxes_bundles_dingy_rug_and_defect_claw_roll", scrollBoxesTest.toOption == some true) ]
+  , ("scroll_boxes_ignore_dingy_rug_and_only_defect_rolls_for_claw", scrollBoxesTest.toOption == some true) ]
 
 end Sts2Tests.EventRelicWave4B6Tests
