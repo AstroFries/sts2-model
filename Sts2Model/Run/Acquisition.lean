@@ -38,6 +38,9 @@ structure PlayerRunRngs where
 structure RunNavigationState where
   runState     : RunState
   actMap       : ActMap
+  eventOnlyAct : Option Nat := none
+  markedCombats : List (PlayerId × ModelId × List MapCoord) := []
+  markedCombatHistory : List (Nat × PlayerId × ModelId) := []
   currentCoord : MapCoord
   visited      : List MapCoord := []
   unknownOdds  : UnknownMapPointOdds := {}
@@ -188,6 +191,13 @@ def effectiveUnknownRoomBlacklist (runRelics : RunRelicRegistry) (players : List
               inner ++ q.finalBlacklist
             else inner
         | none => inner) blocked) base
+
+/-- The map modifier replaces even an event exclusion from the base roll.
+    A sample is still consumed by the caller (UnknownMapPointOdds.cs). -/
+def RunNavigationState.unknownExclusions (nav : RunNavigationState) (reg : RunRelicRegistry)
+    (base : List RoomType := []) : List RoomType :=
+  if nav.eventOnlyAct == some nav.runState.currentActIndex then [.monster, .elite, .treasure, .shop]
+  else effectiveUnknownRoomBlacklist reg nav.runState.players base
 
 /-- Roll next unknown map point room type respecting active `ModifyUnknownMapPointRoomTypes` hooks. -/
 def rollUnknownMapPointWithRelics (runRelics : RunRelicRegistry) (players : List Player)
@@ -801,6 +811,31 @@ private def storeDeckCards (lookup : CardUpgradeLookup) (owner : Player) (hp cou
   return (owner.deck.filter (fun c => !ids.contains c.instanceId),
           cards.mergeSort (fun a b => decide (a.modelId.entry ≤ b.modelId.entry)))
 
+/-- A route contains the interior rows. Its starting point and boss lie on the
+    same column as the grid (GoldenPathActMap.cs:39–72). -/
+def linearActMap (route : List MapPointType) : ActMap :=
+  let last := route.length + 1
+  let points := (MapPointType.ancient :: route).zipIdx.map fun (kind,i) =>
+    MapPoint.mk ⟨3,i⟩ kind [⟨3,i+1⟩]
+  { mapLength := last, bossPoint := ⟨3,last⟩, points := points ++ [⟨⟨3,last⟩,.boss,[]⟩] }
+
+/-- ActMap.GetAllMapPoints enumerates columns before rows. Reuse saved marks
+    when all still refer to combat rooms on the reconstructed map. -/
+def markCombatRooms (nav : RunNavigationState) (pid : PlayerId) (mid : ModelId) (count : Nat) :
+    Except String RunNavigationState := do
+  let some slot := nav.runState.players.findIdx? (·.playerId == pid) | throw "missing map owner"
+  let combat := fun (p : MapPoint) => p.pointType == .monster || p.pointType == .elite
+  let eligible := (nav.actMap.points.filter combat).mergeSort fun a b =>
+    a.coord.col < b.coord.col || (a.coord.col == b.coord.col && a.coord.row ≤ b.coord.row)
+  let marks := nav.markedCombats
+  if let some (_,_,saved) := marks.find? (fun (p,m,_) => p == pid && m == mid) then
+    if saved.all (fun c => (nav.actMap.getPoint c).any combat) then return nav
+  let others := marks.filter (fun (p,m,_) => p != pid || m != mid)
+  let pool := eligible.filterMap fun p =>
+    if others.any (fun (_,m,cs) => m == mid && cs.contains p.coord) then none else some p.coord
+  let rng := Rng.ofSeed (nav.runState.rngSet.seed + slot.toUInt64 + xxh64String mid.entry)
+  return { nav with markedCombats := others ++ [(pid, mid, (Rng.unstableShuffle pool rng).1.take count)] }
+
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
 def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUpgradeLookup)
@@ -815,7 +850,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
   match beh.pickup with
   | .generatedDeck _ | .cardBundles .. | .offerRewards _ | .grantCardAndOfferRewards ..
   | .classCardGrid .. | .mixedClassRewards | .upgradedClassCard .. | .sampleThenGrant ..
-  | .tryPotionAndGrant .. | .pullRelicsThenBasics .. | .waxRelics .. | .requiredRelicsThenCurse .. =>
+  | .multiplayerCardChoice _ | .tryPotionAndGrant .. | .pullRelicsThenBasics .. | .waxRelics .. | .requiredRelicsThenCurse .. =>
     unless deferOffers do throw "relic offer requires Expedition"
   | _ => pure ()
   let some rarity := beh.rarity | throw s!"unsupported relic obtain: {mid.entry}"
@@ -860,6 +895,13 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
         pure (owner.deck, rngs.nonCombatGeneration)
   let nav := if next.isSome then nav.setPlayerRngs pid { rngs with nonCombatGeneration := next } else nav
   let (nav, owner, nextHp, nextMaxHp, nextIdOut) ← match beh.pickup with
+    | .replacePath solo multi => do
+        let map := linearActMap (if nav.runState.players.length > 1 then multi else solo)
+        let visited := nav.visited.filter fun c => (map.getPoint c).isSome
+        pure ({ nav with actMap := map, visited, eventOnlyAct := some nav.runState.currentActIndex },
+          owner, currentHp, maxHp, nextCardId)
+    | .markCombatRooms count => do
+        pure (← markCombatRooms nav pid mid count, owner, currentHp, maxHp, nextCardId)
     | .setGoldZero => do
         unless nav.runState.players.length == 1 do throw s!"unsupported multiplayer gold for {mid.entry}"
         pure ({ nav with runState.gold := 0 }, { owner with deck }, currentHp, maxHp, nextCardId)

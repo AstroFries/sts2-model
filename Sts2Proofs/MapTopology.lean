@@ -269,4 +269,33 @@ theorem expedition_missing_point_leaves_state (env : Sts2Model.Combat.EffectEnv)
       | .error _ => s) = s := by
   rw [Expedition.missing_point_rejected env s dest room hMap hMissing]
 
+/-- Every edge of the replacement path advances exactly one row, regardless
+    of the types or number of intermediate rooms. -/
+theorem linearActMap_step (route : List MapPointType) (u v : MapCoord)
+    (h : (linearActMap route).hasEdge u v = true) :
+    v.col = 3 ∧ v.row = u.row + 1 := by
+  unfold ActMap.hasEdge ActMap.getPoint at h
+  split at h
+  · contradiction
+  next p hp =>
+    have pos := List.find?_some hp
+    replace pos : p.coord = u := eq_of_beq pos
+    have mem := List.mem_of_find?_eq_some hp
+    simp only [linearActMap, List.mem_append, List.mem_map, List.mem_singleton] at mem
+    rcases mem with ⟨⟨kind,i⟩, _, rfl⟩ | rfl
+    · simp at h
+      subst u
+      subst v
+      exact ⟨rfl, rfl⟩
+    · simp at h
+
+/-- A fixed event path cannot advance the pity counters for other rooms,
+    even if a caller supplied an initial ban on events. -/
+theorem eventOnlyAct_roll (nav : RunNavigationState) (reg : Sts2Model.Hook.RunRelicRegistry)
+    (base : List RoomType) (sample : Dec)
+    (active : nav.eventOnlyAct = some nav.runState.currentActIndex) :
+    nav.unknownOdds.rollFromSample (nav.unknownExclusions reg base) sample = (.event, nav.unknownOdds) := by
+  simp [RunNavigationState.unknownExclusions, active, UnknownMapPointOdds.rollFromSample,
+    UnknownMapPointOdds.trackedTypes]
+
 end Sts2Proofs

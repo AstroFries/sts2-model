@@ -267,7 +267,7 @@ private def preparePoint (env : EffectEnv) (s : Expedition) (kind : MapPointType
     Except String (Option (DeckAcquisition × List RunHistoryEntryEx × List (Nat × Nat × PlayerId × ModelId))) := do
   if kind != .unknown then return none
   let players := s.nav.runState.players
-  if (effectiveUnknownRoomBlacklist env.runRelic players).contains room then
+  if (s.nav.unknownExclusions env.runRelic).contains room then
     throw "room excluded at unknown map point"
   unless hasUnknownPointQuest players do return none
   return some (← beforeUnknownMapPointEntered env.runRelic env.upgradeSpec env.cardFactory
@@ -673,6 +673,15 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
     { id := p.creatureId, modelId := p.characterId, side := .player
       playerId := some p.playerId, currentHp := s.currentHp, maxHp := s.maxHp }
   let ncg := (s.nav.rngsFor p.playerId).nonCombatGeneration
+  -- Marked encounters are fixed before opening hooks and before summons.
+  let active := s.nav.markedCombats.filterMap fun (pid, mid, coords) =>
+    if pid == p.playerId && coords.contains s.nav.currentCoord &&
+       p.relics.any (fun r => r.modelId == mid && !r.isMelted) then some mid else none
+  let relics := p.relics.map fun r =>
+    match (env.runRelic r.modelId).pickup with
+    | .markCombatRooms _ => { r with counter := if active.contains r.modelId then 1 else 0 }
+    | _ => r
+  let p := { p with relics }
   let entering ← fillBeforeCombat env s { p with gold := rs.gold, nonCombatGenerationRng := ncg, combatState := some pCombat }
   let cs : CombatState :=
     { allies := [pc], enemies := e.enemies, players := [entering]
@@ -689,6 +698,7 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
   let res ← beginCombatResumable env cs rs (runMonsterRoomEntry env) [] s.choiceSync
   let s' :=
     { s with
+      nav.markedCombatHistory := s.nav.markedCombatHistory ++ active.map (fun mid => (rs.totalFloors, p.playerId, mid))
       encounter := some e.id
       escapeGoldRule := e.escapeGoldRule
       rewards := rewards
@@ -706,6 +716,54 @@ def legalTarget (cs : CombatState) (p : Player) (kind : TargetType) (target : Op
   | .osty => living.any fun c => c.petOwnerId == some p.playerId
   | .self => target.isNone || target == some p.creatureId
   | _ => target.isNone
+
+/-- A resolved multiplayer pickup owns only its recipient's deck, personal bag
+    and HP. Solo Expedition state must never be substituted for the other players. -/
+structure MultiplayerRelicOffer where
+  nav : RunNavigationState
+  personal : RelicGrabBag
+  recipient : DeckAcquisition
+  cards : List CardInstance
+
+/-- MassiveScroll.cs:19–46. Use the player's Rewards stream, with base encounter
+    odds, upgrade rolls and direct selection (no IsCardReward flag). -/
+def offerMultiplayerRelic (env : EffectEnv) (nav : RunNavigationState) (personal : RelicGrabBag)
+    (pid : PlayerId) (currentHp maxHp nextId : Nat) (mid : ModelId) :
+    Except String MultiplayerRelicOffer := do
+  unless nav.runState.players.length > 1 do throw "relic requires multiplayer"
+  let .multiplayerCardChoice count := (env.runRelic mid).pickup | throw "unsupported multiplayer pickup"
+  let (nav,hp,cap,next) ← obtainRunRelicWithState env.runRelic env.upgradeSpec nav currentHp maxHp
+    nextId pid mid (deferOffers := true)
+  let some owner := nav.runState.players.find? (·.playerId == pid) | throw "missing multiplayer recipient"
+  let streams := nav.rngsFor pid
+  let some rng := streams.rewards | throw "missing player Rewards RNG"
+  let pool := (← env.multiplayerRewardCards owner).map fun (id, rarity) =>
+    RewardCardCandidate.mk (ModelId.mkCard id) rarity none
+  let (rolled, _, rng) ← rollStandardCombatCardsCount env.upgradeSpec pool nav.runState.currentActIndex
+    .regularEncounter nav.rarityOdds rng count true
+  let cards ← rolled.mapM fun c => materializeOfferedCard env pid "multiplayer" c.candidate c.upgraded
+  let result ← modifyRunCards env.runRelic env.upgradeSpec owner (.reward false false false false) cards (some rng)
+  let some rng := result.rewardsRng | throw "lost player Rewards RNG"
+  let recipient := { owner with relics := result.relics }
+  let nav := nav.setPlayerRngs pid { streams with rewards := some rng }
+  let players := nav.runState.players.map fun p => if p.playerId == pid then recipient else p
+  return ⟨{ nav with runState.players := players }, personal.removeRelic mid,
+    ⟨recipient, owner.gold, hp, cap, freshDeckId owner.deck next⟩, result.cards⟩
+
+def MultiplayerRelicOffer.choose (offer : MultiplayerRelicOffer) (env : EffectEnv) (slot : Option Nat) :
+    Except String (RunNavigationState × DeckAcquisition) := do
+  let s ← match slot with
+    | none => pure offer.recipient
+    | some i => do
+        let some card := offer.cards[i]? | throw "multiplayer card slot out of range"
+        offer.recipient.add env.runRelic env.upgradeSpec card
+  let rs := offer.nav.runState
+  let pid := s.owner.playerId
+  let players := rs.players.map fun p => if p.playerId == pid then { s.owner with gold := s.gold } else p
+  let passed := offer.cards.zipIdx.filterMap fun (card,i) =>
+    if slot == some i then none
+    else some (RunHistoryEntryEx.cardChoice rs.currentActIndex rs.totalFloors pid card.modelId false)
+  return ({ offer.nav with runState.players := players, relicCardHistory := offer.nav.relicCardHistory ++ passed }, s)
 
 private def selectRewardCard (env : EffectEnv) (owner : PlayerId) (offer : ExpeditionOffer)
     (slot : Nat) : Except String CardInstance := do
@@ -1146,6 +1204,7 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
   if base.phase == .terminal .defeat then return base
   let factory := pickupCardFactory env
   match (env.runRelic mid).pickup with
+  | .multiplayerCardChoice _ => throw "relic requires multiplayer"
   | .pullRelicsThenBasics count basics => do
       let p ← base.singlePlayer
       let some (strike, defend) := basics.lookup p.characterId.entry | throw "missing character basics"
@@ -1536,7 +1595,7 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       unless next < s.actCount do throw "last act is complete; enter the final event"
       pure { s with
         phase := .map, nav.actMap := map, nav.currentCoord := map.startPoint
-        nav.visited := [], nav.unknownOdds := s.nav.unknownOdds.resetToBase
+        nav.visited := [], nav.markedCombats := [], nav.unknownOdds := s.nav.unknownOdds.resetToBase
         nav.runState.currentActIndex := next }
   | .nextAct, .enterFinalEvent =>
       unless s.nav.runState.currentActIndex + 1 == s.actCount do throw "not the last act"

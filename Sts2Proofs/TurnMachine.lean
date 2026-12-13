@@ -779,6 +779,15 @@ private theorem spawnEncounterMonstersWithIds_fst_preserves_orbCapacities (cs : 
   dsimp only
   cases side <;> rfl
 
+theorem setHpToOne_preserves_orbCapacities (cs : CombatState) (reg : BehaviorRegistry)
+    (cid : CreatureId) (subs : List (ModId × ModelId)) :
+    playerOrbCapacities (setHpToOne cs reg cid subs) = playerOrbCapacities cs := by
+  unfold setHpToOne
+  split
+  · rfl
+  · rw [dispatchCurrentHpChanged_preserves_orbCapacities]
+    exact orbCapacities_of_players (updateCreature_preserves_players _ _ _)
+
 private theorem dispatchCreatureAddedToCombat_preserves_orbCapacities (cs : CombatState)
     (reg : BehaviorRegistry) (creatureId : CreatureId) (subs : List (ModId × ModelId)) :
     playerOrbCapacities (dispatchCreatureAddedToCombat cs reg creatureId subs) = playerOrbCapacities cs := by
@@ -797,6 +806,7 @@ private theorem dispatchCreatureAddedToCombat_preserves_orbCapacities (cs : Comb
           apply foldl_preserves_orbCapacities
           intro next eff
           cases eff with
+          | setHpToOne tid => exact setHpToOne_preserves_orbCapacities _ _ _ _
           | applyPower tid power amount applier =>
               exact applyPower_preserves_orbCapacities _ _ _ _ _ _ _
     · rfl

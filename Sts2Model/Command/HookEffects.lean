@@ -260,6 +260,7 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
         | none => acc
         | some enemy =>
             (damageSingleTarget { acc with rng } reg enemy.id amount props dealer none .all modSubscribers).1
+  | .setHpToOne cid => setHpToOne acc reg cid modSubscribers
   | .gainBlock targetId amt props =>
       (gainBlock acc reg targetId amt props source modSubscribers).1
   | .doomKillSide side => triggerSideDoomKill acc reg side modSubscribers
