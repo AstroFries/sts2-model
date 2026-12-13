@@ -26,6 +26,7 @@ import Sts2Model.Content.Events.Overgrowth
 import Sts2Model.Content.Events.Underdocks
 import Sts2Model.Content.Events.Hive
 import Sts2Model.Content.Events.Glory
+import Sts2Model.Content.Events.SharedA
 
 namespace Sts2Model.Content
 
@@ -314,7 +315,8 @@ def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
   else HookBehavior.neutral
 
 def vanillaEventEntries : List (String × EventSpec) :=
-  questEventEntries ++ overgrowthEventEntries ++ underdocksEventEntries ++ hiveEventEntries ++ gloryEventEntries
+  questEventEntries ++ overgrowthEventEntries ++ underdocksEventEntries ++ hiveEventEntries ++
+    gloryEventEntries ++ sharedAEventEntries
 
 theorem vanillaEventEntries_nodup : (vanillaEventEntries.map Prod.fst).Nodup := by
   decide

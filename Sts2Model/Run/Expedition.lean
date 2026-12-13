@@ -1874,8 +1874,9 @@ private def applyEventEffect (env : EffectEnv) (s : Expedition) (rng : Rng)
       | (some candidate, nextRng) =>
           let nav := s.nav.setPlayerRngs p.playerId { streams with rewards := some nextRng }
           pure (showCustomRewards { s with nav } [.independent (.potion candidate.modelId)], rng, false)
-  | .offerSpecificPotion entry => do
-      pure (showCustomRewards s [.independent (.potion (ModelId.mkPotion entry))], rng, false)
+  | .offerSpecificPotion entry count => do
+      let offers := List.replicate count (ExpeditionReward.independent (.potion (ModelId.mkPotion entry)))
+      pure (if offers.isEmpty then s else showCustomRewards s offers, rng, false)
   | .offerPotionOfRarity rarity => do
       let p ← s.singlePlayer
       let streams := s.nav.rngsFor p.playerId
