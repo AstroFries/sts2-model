@@ -1,6 +1,7 @@
 /- Act 3. Keep Glory.cs:16–49,69–98 order for the UpFront draws. The encounter
    roster includes summons and is not necessarily the initial formation. -/
 import Sts2Model.Content.Encounters.Overgrowth
+import Sts2Model.Content.Events.Glory
 
 namespace Sts2Model.Content
 
@@ -134,6 +135,11 @@ theorem gloryEncounterRoster_exact :
 theorem gloryEncounterHp_complete :
     gloryRosterIds.all (fun id => (gloryMonsterHpRange id 0).isSome &&
       (gloryMonsterHpRange id 8).isSome) = true := by decide
+
+/-- All 9 Act 3 Glory act events (`Glory.AllEvents`) are modeled in `gloryEventEntries`. -/
+theorem allGloryEvents_modeled :
+    gloryActSpec.actEvents.all (fun id => (gloryEventEntries.lookup id).isSome) = true := by
+  decide
 
 end Sts2Model.Content
 

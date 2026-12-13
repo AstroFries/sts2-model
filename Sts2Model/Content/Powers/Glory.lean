@@ -99,8 +99,20 @@ private def soarBehavior : HookBehavior :=
         Dec.ofScaled 5 1
       else Dec.one }
 
+/-- `BattlewornDummyTimeLimitPower.cs:13–36`: decrements at end of owner's side turn while `> 1`,
+    then escapes the dummy on the final tick (`RanOutOfTime`). -/
+private def battlewornDummyTimeLimitBehavior : HookBehavior :=
+  { afterSideTurnEnd := fun ctx _ _ participants =>
+      match ctx.ref with
+      | .power owner iid _ =>
+          if !participants.contains owner then []
+          else if ctx.amount > 1 then [.decrementPower owner iid]
+          else [.escapeCreature owner]
+      | _ => [] }
+
 def gloryPowerEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("ADAPTABLE_POWER", fun _ => adaptableBehavior)
+  , ("BATTLEWORN_DUMMY_TIME_LIMIT_POWER", fun _ => battlewornDummyTimeLimitBehavior)
   , ("HIGH_VOLTAGE_POWER", fun _ => highVoltageBehavior)
   , ("NEMESIS_POWER", fun _ => nemesisBehavior)
   , ("PAPER_CUTS_POWER", fun _ => paperCutsBehavior)

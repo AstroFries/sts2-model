@@ -58,3 +58,4 @@ import Sts2Tests.EventQuestWave5ATests
 import Sts2Tests.EventOvergrowthWave5BTests
 import Sts2Tests.EventUnderdocksWave5CTests
 import Sts2Tests.EventHiveWave5DTests
+import Sts2Tests.EventGloryWave5ETests
