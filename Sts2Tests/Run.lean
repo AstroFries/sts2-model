@@ -14,6 +14,7 @@ import Sts2Tests.EventRelicWave4B2Tests
 import Sts2Tests.EventRelicWave4B3Tests
 import Sts2Tests.EventRelicWave4B4CombatTests
 import Sts2Tests.EventRelicWave4B4Tests
+import Sts2Tests.EventRelicWave4B5Tests
 
 namespace Sts2Tests.RunDomain
 
@@ -36,7 +37,8 @@ def unitTests : List (String × Bool) :=
     Sts2Tests.EventRelicWave4B2Tests.allEventRelicWave4B2Tests ++
     Sts2Tests.EventRelicWave4B3Tests.allEventRelicWave4B3Tests ++
     Sts2Tests.EventRelicWave4B4CombatTests.allEventRelicWave4B4CombatTests ++
-    Sts2Tests.EventRelicWave4B4Tests.allEventRelicWave4B4Tests
+    Sts2Tests.EventRelicWave4B4Tests.allEventRelicWave4B4Tests ++
+    Sts2Tests.EventRelicWave4B5Tests.allEventRelicWave4B5Tests
 
 def corpus : Sts2Tests.Corpus.CorpusSpec := Sts2Tests.Corpus.runCorpus
 

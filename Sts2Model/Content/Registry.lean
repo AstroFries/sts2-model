@@ -310,6 +310,7 @@ def vanillaEffectEnv : EffectEnv :=
   , cardFactory := instantiateCard
   , upgradeSpec := lookupCardUpgrade
   , combatCardPool := vanillaCombatCardPool lookupCardDef
+  , transformationPool := vanillaTransformationPool lookupCardDef
   , combatPotionPool := vanillaCombatPotionPool
   , outOfCombatPotionPool := vanillaOutOfCombatPotionPool
   , cardEffect := vanillaCardEffect

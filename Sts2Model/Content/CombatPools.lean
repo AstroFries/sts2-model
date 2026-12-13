@@ -363,4 +363,35 @@ def vanillaOutOfCombatPotionPool (owner : Player) : List (String × PotionRarity
     if reqEpoch.all (isEpochRevealed owner) then some (entry, rarity) else none
   charPots ++ sharedPots
 
+/-- CurseCardPool.cs and StatusCardPool.cs in native GenerateAllCards order. -/
+private def cursePoolCardIds :=
+  ["ASCENDERS_BANE", "BAD_LUCK", "CLUMSY", "CURSE_OF_THE_BELL", "DEBT", "DECAY", "DOUBT",
+   "ENTHRALLED", "FOLLY", "GREED", "GUILTY", "INJURY", "NORMALITY", "POOR_SLEEP", "REGRET",
+   "SHAME", "SPORE_MIND", "WRITHE"]
+
+private def statusPoolCardIds :=
+  ["BECKON", "BURN", "DAZED", "DEBRIS", "FRANTIC_ESCAPE", "INFECTION", "WITHER", "SADNESS",
+   "SLIMED", "SOOT", "TOXIC", "VOID", "WOUND"]
+
+/-- CardFactory.cs:171–212 uses the original card's pool, including off-class cards.
+    Permanent transformations do not apply CanBeGeneratedInCombat. -/
+def vanillaTransformationPool (lookupDef : String → Option CardDef) (owner : Player)
+    (original : CardInstance) : Except String (List String) := do
+  let entry := original.modelId.entry
+  let some src := lookupDef entry | throw s!"unknown transformation source: {entry}"
+  let pool ←
+    if src.cardType == .quest || [CardRarity.event, .ancient, .token].contains src.rarity then pure colorlessPoolCardIds
+    else do
+      let pools := [colorlessPoolCardIds, cursePoolCardIds, statusPoolCardIds] ++
+        characterCardPoolOrder.map characterCardPoolByEntry
+      let some pool := pools.find? (·.contains entry) | throw s!"unknown native pool for {entry}"
+      pure pool
+  let mut options := []
+  for id in getUnlockedPoolCards owner false pool do
+    let some card := lookupDef id | throw s!"unknown card in transformation pool: {id}"
+    if id != entry && (src.rarity == .curse || src.rarity == .status ||
+        [CardRarity.common, .uncommon, .rare].contains card.rarity) then
+      options := id :: options
+  return options.reverse
+
 end Sts2Model.Content

@@ -747,3 +747,12 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `LostCoffer.cs:16–24`、`DreamCatcher.cs:16–25`、`CardFactory.cs:245–265`、`CardRarityOdds.cs:136–151`：前者用基础概率，后者读写遭遇偏移。`RewardsSet.cs:126–146` 先生成，后按 `RewardsSetIndex` 排列。
 - `SmallCapsule.cs:13–20`、`BlackStar.cs:13–26`、`LavaRock.cs:38–64`、`WongosMysteryTicket.cs:72–110` 通过 `RelicFactory.cs:29–32,53–57` 从前端取出遗物。`SwordOfStone.cs:40–51` 第五次精英胜利时按 `RelicCmd.cs:74–82` 原位替换；`victoryReplacements_modeled` 核证替换目标。[12 项跨房间回归](../Sts2Tests/EventRelicWave4B4Tests.lean)。
 - `PaelsTears.cs:34–60`、`SealOfGold.cs:17–32`、`PollinousCore.cs:59–71,88–121` 和 `TheBoot.cs:26–48`：剩余能量、金币换能量、跨战斗抽牌计数、动力伤害下限。[4 项战斗回归](../Sts2Tests/EventRelicWave4B4CombatTests.lean)。
+
+### Wave 4B-5 遗物选牌、永久变牌与拾取钩子
+
+- `ArcaneScroll.cs:19–28` 直接加一张稀有牌，`HeftyTablet.cs:22–45` 从三张不同的稀有牌中选一或跳过，两者均不掷升级骰。后者即使跳过也追加 Injury。按 `CardPileCmd.cs:476–544` 和 `BingBong.cs:12–21`，整批入牌后才依次通知，复制牌排在诅咒之后。`LeadPaperweight.cs:18–35` 用基础概率生成两张无色牌，保留遭遇稀有度偏移。
+- `GlassEye.cs:15–32` 生成五组各三张牌的独立奖励，依次两组普通、两组罕见、一组稀有，只在组内去重。`CardFactory.cs:90–109,215–265`、`CardCreationOptions.cs:124–126,162–165`、`CardReward.cs:118–119,153–166` 和 `DingyRug.cs:14–29` 区分直接选牌与带 IsCardReward 标记的奖励。`sampleDistinctCards_consumption` 和 `sampleDistinctCards_subset_nodup` 核证均匀抽样的消耗、归属及唯一性。
+- `NewLeaf.cs:20–28`、`Astrolabe.cs:19–29` 逐张变换一张或三张牌，后者先升级替换牌。`CardSelectCmd.cs:419–440` 与 `CardModel.cs:758–774` 限定可选目标，`chosenTransform_eligible` 核证选择结果。`LeafyPoultice.cs:18–36` 按 `CreatureCmd.cs:955–971` 先减 12 最大生命，再取首张基础打击与防御。`PandorasBox.cs:18–30` 取全部可移除的基础打击和防御。
+- `PlayerRngSet.cs:19–34` 将 Transformations 与 Rewards 分流。`CardFactory.cs:171–212` 按原牌所属池生成，排除自身，特殊来源转无色池，诅咒和状态池沿用 `CurseCardPool.cs` 与 `StatusCardPool.cs` 顺序。`CardCmd.cs:330–358,378–461` 按请求顺序生成并移除，按移除时的下标排序追加，记录变换并触发入牌钩子。
+- `MightyWings.cs:19–35` 对持有者或其 Osty 的单次动力攻击检查含格挡的总伤害，达到 30 时给持有者施加无来源的 2 力量。`DivineDestiny.cs:16–24` 首回合获得 7 星。`Storyteller.cs:22–46` 入战斗房获得 12 Aim，持有者参与的回合结束前再加 3。
+- `RelicCmd.cs:35–46`、`Circlet.cs:5–10`、`DeprecatedRelic.cs:8–13` 规定可叠加拾取保留两份遗物袋中的条目，`stackableRelics_exact` 核证名单。`FakeMerchantsRug.cs` 和 `WongoCustomerAppreciationBadge.cs` 只覆盖事件稀有度，继承空钩子。来源见 `FakeMerchant.cs:161` 与 `WelcomeToWongos.cs:134`，本波仅处理已确定的拾取。[15 项回归](../Sts2Tests/EventRelicWave4B5Tests.lean)。

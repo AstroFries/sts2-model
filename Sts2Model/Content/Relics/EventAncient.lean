@@ -1,6 +1,7 @@
 /- Combat hooks for resolved event and ancient relic pickups. -/
 import Sts2Model.Content.Relics.Opening
 import Sts2Model.Command.OstyCmd
+import Sts2Model.Content.Types
 
 namespace Sts2Model.Content
 
@@ -135,6 +136,26 @@ def eventAncientRelicEntries : List (String × (CombatState → HookBehavior)) :
   , ("SEAL_OF_GOLD", fun _ => sealOfGold)
   , ("POLLINOUS_CORE", fun _ => pollinousCore)
   , ("THE_BOOT", theBoot)
+  , ("DIVINE_DESTINY", fun _ =>
+      { afterSideTurnStart := fun ctx cs _ participants =>
+          match ctx.playerId.bind cs.findPlayer with
+          | some p => if participants.contains p.creatureId && p.combatState.any (·.turnNumber ≤ 1)
+                      then [.gainStars p.playerId 7] else []
+          | none => [] })
+  , ("MIGHTY_WINGS", fun _ =>
+      { afterDamageGiven := fun ctx cs result dealer _ => do
+          let owner ← ctx.ownerId
+          let source ← dealer
+          guard (result.props.isPoweredAttack && result.totalDamage ≥ 30)
+          guard (source == owner || (ctx.playerId.bind (Command.findOsty cs)).any (·.id == source))
+          return .applyPower owner (mkStrengthPower 2) (Dec.ofNat 2) })
+  , ("STORYTELLER", fun _ =>
+      { combatRoomPowerRelic (ModelId.mkPower "AIM_POWER") (amount := 12) with
+        beforeSideTurnEnd := fun ctx _ _ participants =>
+          ctx.ownerId.elim [] fun owner =>
+            if participants.contains owner then
+              [.applyPowerById owner (ModelId.mkPower "AIM_POWER") 3 .buff false (some owner)]
+            else [] })
   ]
 
 end Sts2Model.Content

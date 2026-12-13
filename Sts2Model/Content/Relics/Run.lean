@@ -115,6 +115,19 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , ("WONGOS_MYSTERY_TICKET",
       { rarity := some .event, initialCounter := 5, combatRelicBonus := some (.onCountdown 3)
         modeledInStandardRoom := true, modeledInStandardReward := true })
+  , pickup "ARCANE_SCROLL" .ancient (.generatedDeck .singleRare)
+  , pickup "ASTROLABE" .ancient (.transformDeck (.chosen 3 true))
+  , combatRunStd "DIVINE_DESTINY" .starter
+  , pickup "GLASS_EYE" .ancient (.offerRewards
+      [.uniformCards .common, .uniformCards .common, .uniformCards .uncommon,
+       .uniformCards .uncommon, .uniformCards .rare])
+  , pickup "HEFTY_TABLET" .ancient (.generatedDeck (.chooseRare "INJURY"))
+  , pickup "LEAD_PAPERWEIGHT" .ancient (.generatedDeck .chooseColorless)
+  , pickup "LEAFY_POULTICE" .ancient (.transformDeck (.firstBasics 12))
+  , combatRunStd "MIGHTY_WINGS" .event
+  , pickup "NEW_LEAF" .ancient (.transformDeck (.chosen 1 false))
+  , pickup "PANDORAS_BOX" .ancient (.transformDeck .allBasics)
+  , combatRunStd "STORYTELLER" .starter
   ]
 
 private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
@@ -404,10 +417,23 @@ private def baseRunRelicEntries : List (String × RunRelicBehavior) :=
       , pickup := .upgradeRandomDeckCards (some .attack) 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
+  -- These four classes inherit all hooks. Only the first two override IsStackable.
+  , ("CIRCLET", { rarity := some .none, stackable := true
+                 , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("DEPRECATED_RELIC", { rarity := some .none, stackable := true
+                          , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("FAKE_MERCHANTS_RUG", { rarity := some .event
+                            , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("WONGO_CUSTOMER_APPRECIATION_BADGE", { rarity := some .event
+                                          , modeledInStandardRoom := true, modeledInStandardReward := true })
   ]
 
 def runRelicEntries : List (String × RunRelicBehavior) :=
   baseRunRelicEntries ++ eventAncientRunEntries
+
+theorem stackableRelics_exact :
+    (runRelicEntries.filter (·.2.stackable)).map Prod.fst = ["CIRCLET", "DEPRECATED_RELIC"] := by
+  decide
 
 theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup := by
   unfold runRelicEntries
