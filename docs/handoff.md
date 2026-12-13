@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。下一棒为 **Wave 4B**：分批补齐池外遗物，先核对战斗和局外注册表的并集，再区分已实现钩子与可完整领取的遗物。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-1 已完成，下一棒为 4B-2**，范围见 Track B。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -55,7 +55,8 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。下一�
   - 完整多 Agent 并行认领表、文件所有权矩阵与 Codex / GPT 任务卡派发模板见 [collaboration.md](./collaboration.md)。
 
 ### Track B — 补齐剩余事件/古神遗物与能力
-- **Wave 4A 后的遗物基线**：`relicEntries` 154 项，`runRelicEntries` 78 项；两表按 ID 去重共 201 项。注册不等于已完整建模，例如 Snecko Eye 有战斗钩子，但 Darv 领取时的 `AfterObtained` 仍需补齐。4B 按 [任务卡](collaboration.md) 每批 15–20 件。
+- **Wave 4B-1**：[20 件可领取遗物](../Sts2Model/Content/Relics/Run.lean)，含 14 件事件遗物和 6 件古神遗物。Snecko Eye、Throwing Axe 复用既有战斗钩子，其他 18 件首次注册。`relicEntries` 170 项、`runRelicEntries` 98 项，去重 219/316；古神可领取共 25 件。见 [16 项回归](../Sts2Tests/EventRelicWave4B1Tests.lean)。
+- **Wave 4B-2**：按 [任务卡](collaboration.md) 继续每批 15–20 件。以 `Catalog.allRelics` 减两张表的 ID 并集，尚有 97 件未注册；另查仅有战斗钩子的拾取缺口。优先按共用机制分组，例如 Sand Castle、War Hammer 和 Fragrant Mushroom 都需要 `StableShuffle` 的永久牌升级，不能改用 `UnstableShuffle`。普通事件的选项生成归 Wave 5。
 - **能力（Powers）**：多数未实现能力对应尚未建模的怪物或事件/古神遗物机制，按 `Content/Powers/{Core,Combat,Character}.lean` 分类补全并注册入 `powerEntries`。
   - **重要技巧**：`powerEntries` 长度已达 139，直接 `by decide` 会触发 Lean 内核 `maxRecDepth`；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 按 `corePowerEntries` / `combatPowerEntries` / `characterPowerEntries` 三段调用 `nodup_of_sortStr _ (by decide)` 再以 `nodup_append_of_check` 归并（全过程纯内核 `decide`，勿用 `native_decide` 或 `List.mergeSort`）。
 - **遗物（Relics）**：战斗遗物钩子放在 `Content/Relics/{Opening,Combat,CardFlow}.lean` 与 `Content/Registry.lean` `poolRelicEntries`（`relicEntries_nodup` 已使用 `nodup_of_sortStr`）；局外遗物策略统一注册在 [Content/Relics/Run.lean](../Sts2Model/Content/Relics/Run.lean) 并经由 [Hook/RunBehavior.lean](../Sts2Model/Hook/RunBehavior.lean) 与 [Run/Acquisition.lean](../Sts2Model/Run/Acquisition.lean) / [Run/Rooms.lean](../Sts2Model/Run/Rooms.lean) 通用派发。全 6 名角色 48 个职业遗物、6 个初始遗物及 **118 个共享遗物池已 100% 完备**（均经纯内核定理核证），后续仅余事件/古神池外专属遗物。

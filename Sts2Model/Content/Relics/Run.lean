@@ -18,6 +18,40 @@ private def starterStd (id : String) : String × RunRelicBehavior :=
 private def combatRunStd (id : String) (rarity : RelicRarity) : String × RunRelicBehavior :=
   (id, { rarity := some rarity, modeledInStandardRoom := true, modeledInStandardReward := true })
 
+/-- Resolved event rewards and ancient choices. Counters are initialized once, on pickup. -/
+def eventAncientRunEntries : List (String × RunRelicBehavior) :=
+  let event (id : String) (counter : Int) : String × RunRelicBehavior :=
+    (id, { rarity := some .event, initialCounter := counter
+         , modeledInStandardRoom := true, modeledInStandardReward := true })
+  [ event "BATH_ROBES" 0
+  , ("BIG_MUSHROOM", { rarity := some .event, pickup := .gainMaxHp 20
+                     , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , event "BONE_TEA" 1
+  , combatRunStd "CHOSEN_CHEESE" .event
+  , combatRunStd "CROSSBOW" .ancient
+  , combatRunStd "DAUGHTER_OF_THE_WIND" .event
+  , event "EMBER_TEA" 5
+  , event "FAKE_HAPPY_FLOWER" 0
+  , ("FAKE_MANGO", { rarity := some .event, pickup := .gainMaxHp 3
+                   , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("FAKE_VENERABLE_TEA_SET",
+      { rarity := some .event
+      , roomEntered := [.setInternalBoolOnRoom .restSite InternalKey.venerableTeaSetArmed true]
+      , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , ("IRON_CLUB", { rarity := some .ancient, initialCounter := 0
+                  , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "LOST_WISP" .event
+  , combatRunStd "MR_STRUGGLES" .event
+  , combatRunStd "ROYAL_POISON" .event
+  , ("SIGNET_RING", { rarity := some .ancient, pickup := .gainGold 888
+                    , modeledInStandardRoom := true, modeledInStandardReward := true })
+  , combatRunStd "SNECKO_EYE" .ancient
+  , combatRunStd "SWORD_OF_JADE" .event
+  , combatRunStd "THROWING_AXE" .ancient
+  , combatRunStd "TORMENTOUS_COLLAR" .event
+  , combatRunStd "VELVET_CHOKER" .ancient
+  ]
+
 def runRelicEntries : List (String × RunRelicBehavior) :=
   -- 6 Starter relics (not obtainable via pools/shops, valid inside standard rooms & rewards)
   [ starterStd "BURNING_BLOOD"
@@ -305,7 +339,7 @@ def runRelicEntries : List (String × RunRelicBehavior) :=
       , pickup := .upgradeRandomDeckCards .attack 2
       , modeledInStandardRoom := true
       , modeledInStandardReward := true })
-  ]
+  ] ++ eventAncientRunEntries
 
 theorem runRelicEntries_nodup : (runRelicEntries.map Prod.fst).Nodup :=
   nodup_of_sortStr _ (by decide)

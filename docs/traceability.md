@@ -719,3 +719,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `AncientEventModel.cs:165–185,259–276,299–357`、`Neow.cs:219–293`：Neow 先清零再治疗；正面选项排除冲突的诅咒和互斥对子。`Kaleidoscope.cs:24–31`、`ScrollBoxes.cs:50–61`、`MassiveScroll.cs:19–22` 对应角色池解锁、基础牌池下界 `scrollBoxes_basePools_sufficient` 和多人限制。`ancient_reset_missing_hp` 与 `ancient_entry_hp_bounds` 位于 [RoomInvariants](../Sts2Proofs/RoomInvariants.lean)。
 - `RunManager.cs:808–817`、`ModelDb.cs:192`、`Darv.cs:151–202`：共享古神仅在首幕后，选项受当前幕限制。`Orobas.cs:86–120,214–235`、`TouchOfOrobas.cs:119–122`、`ArchaicTooth.cs:29–50,148–151` 对应第三槽是否锁定。`Tezcatara.cs:55–108,202–210`、`Tanx.cs:30–45,138–146`、`Vakuu.cs:41–95,245–248` 对应原版池位与牌组条件。见 [Ancients](../Sts2Model/Content/Encounters/Ancients.lean) 的 `ancientSpecsForAct_exact` 和 `ancientPickups_registered`。
 - `TriBoomerang.cs:23–28`：领取时传入永久牌选择。`NutritiousOyster.AfterObtained`、`BoomingConch.ModifyHandDraw/AfterSideTurnStart`、`Ectoplasm.ModifyGoldGained/ModifyMaxEnergy`、`SpikedGauntlets.ModifyMaxEnergy/TryModifyEnergyCostInCombat` 对应生命上限、精英首回合、战斗内外金币禁令与能力牌费用。[13 项回归](../Sts2Tests/AncientWave4ATests.lean)覆盖 6 位新增古神的 13 件可领取遗物与错误路径。
+
+### Wave 4B-1：已解析的事件与古神遗物
+
+- `BathRobes.cs:46`、`BigMushroom.cs:24,36`、`ChosenCheese.cs:16`、`FakeMango.cs:19`、`RoyalPoison.cs:18`：首次首领前治疗、拾取加生命与首手减抽、战后加生命、无动力穿甲自伤。
+- `BoneTea.cs:50`、`EmberTea.cs:57`、`SwordOfJade.cs:21`、`TormentousCollar.cs:24`、`FakeHappyFlower.cs:83`、`FakeVenerableTeaSet.cs:43,53`：一次首手升级、五场力量与常驻力量、精英首回合虚弱、跨战斗五回合及营火蓄能。
+- `DaughterOfTheWind.cs:18`、`LostWisp.cs:19`、`MrStruggles.cs:15`、`ThrowingAxe.cs:27–65`、`IronClub.cs:83`：按出牌类型触发、按个人回合数伤害、首次双打与跨场每四次出牌抽牌。
+- `Crossbow.cs:17`、`CardFactory.cs:120–130`：每个己方回合用 CombatCardGeneration 从角色攻击池生成本回合免费牌。`VelvetChoker.cs:43–71` 按本回合开始出牌次数限制，`SneckoEye.cs:25–49` 仅战斗中拾取才即时施加混乱，`SignetRing.cs:15` 走标准金币管线。见 [16 项回归](../Sts2Tests/EventRelicWave4B1Tests.lean) 和 `eventAncientPickups_modeled`。

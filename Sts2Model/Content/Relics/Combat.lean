@@ -325,13 +325,13 @@ def undyingSigilBehavior : HookBehavior :=
           else Dec.one
       | _, _, _ => Dec.one }
 
-private def happyFlowerBehavior : HookBehavior :=
+private def happyFlowerBehavior (period : Nat) : HookBehavior :=
   { afterSideTurnStart := fun ctx _ _ participants =>
       match ctx.ownerId, ctx.playerId with
       | some owner, some pid =>
           if !participants.contains owner then []
           else
-            let next := (ctx.amount.toNat + 1) % 3
+            let next := (ctx.amount.toNat + 1) % period
             if next == 0 then
               [.setRelicCounter pid ctx.ref.modelId 0, .gainEnergy pid 1]
             else [.setRelicCounter pid ctx.ref.modelId next]
@@ -529,6 +529,16 @@ private def ancientEnergyBonus : HookBehavior :=
   { modifyMaxEnergy := fun ctx player amount =>
       if ctx.playerId == some player.playerId then amount.add Dec.one else amount }
 
+private def velvetChokerBehavior : HookBehavior :=
+  { ancientEnergyBonus with
+    shouldPlay := fun ctx cs card _ =>
+      if !cs.isInProgress || ctx.playerId != some card.ownerId then true
+      else
+        let started := cs.history.countP fun
+          | .cardPlayStarted turn play _ => play.playerId == card.ownerId && cs.matchesTurnStamp turn
+          | _ => false
+        started < 6 }
+
 def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("SELF_FORMING_CLAY", fun _ => selfFormingClayBehavior)
   , ("LAVA_LAMP", fun _ => lavaLampBehavior)
@@ -575,7 +585,8 @@ def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
   , ("RUINED_HELMET", fun _ => ruinedHelmetBehavior)
   , ("BOOK_REPAIR_KNIFE", fun _ => bookRepairKnifeBehavior)
   , ("UNDYING_SIGIL", fun _ => undyingSigilBehavior)
-  , ("HAPPY_FLOWER", fun _ => happyFlowerBehavior)
+  , ("HAPPY_FLOWER", fun _ => happyFlowerBehavior 3)
+  , ("FAKE_HAPPY_FLOWER", fun _ => happyFlowerBehavior 5)
   , ("LIZARD_TAIL", fun _ => lizardTailBehavior)
   , ("CENTENNIAL_PUZZLE", fun _ => centennialPuzzleBehavior)
   , ("GREMLIN_HORN", fun _ => gremlinHornBehavior)
@@ -595,6 +606,7 @@ def combatRelicEntries : List (String × (CombatState → HookBehavior)) :=
       { ancientEnergyBonus with
         modifyEnergyCostInCombat := fun ctx card amount =>
           if ctx.playerId == some card.ownerId && card.cardType == .power then amount.add Dec.one else amount })
+  , ("VELVET_CHOKER", fun _ => velvetChokerBehavior)
   ]
 
 end Sts2Model.Content
