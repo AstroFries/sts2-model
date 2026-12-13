@@ -336,7 +336,7 @@ theorem bowlerHat_and_dragonFruit_gold_gain (p : Player) (amount currentHp maxHp
     cases currentHp with
     | zero => omega
     | succ _ => rfl
-  simp only [applyRunGoldGain, hActive, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+  simp only [applyRunGoldGain, applyRunGoldGainDec, hActive, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
     hRelics, List.foldl_cons, List.foldl_nil, hBowlMul, hDragMul, hBowlHp, hDragHp,
     Nat.zero_add, hMulOne, hPos, decide_true, Bool.not_true, ↓reduceIte, hNe]
 
@@ -1064,8 +1064,8 @@ theorem forcedEventQuest_forces_event_only_in_target_act
     event, it is the `Hook.ModifyNextEvent` image of a queue entry and is recorded in `visitedEventIds`. -/
 theorem pullNextEvent_records_visit_and_applies_override
     (rs rs' : ActRoomSet) (runState runState' : RunState) (hp maxHp : Nat)
-    (eventReg : EventRegistry) (ev : ModelId)
-    (hPull : rs.pullNextEvent runState hp maxHp eventReg = (some ev, rs', runState')) :
+    (eventReg : EventRegistry) (hasRelics : Bool) (ev : ModelId)
+    (hPull : rs.pullNextEvent runState hp maxHp eventReg hasRelics = (some ev, rs', runState')) :
     runState'.visitedEventIds.contains ev = true ∧
     ∃ entry ∈ rs.events, ev = ActRoomSet.modifyNextEvent runState.players runState.currentActIndex (ModelId.mkEvent entry) := by
   unfold ActRoomSet.pullNextEvent at hPull
@@ -1163,5 +1163,34 @@ theorem attachSpoilsMapToActMap_marks_first_treasure
   unfold attachSpoilsMapToActMap
   simp only [hTreasure, List.foldl_cons, List.foldl_nil, hAct, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   exact hFoldMem p.deck [] actMap hc
+
+/-- `Slither.cs:31–38`: `DeckEnchantment.slither` rejects unplayable and X-cost cards regardless
+    of whether the card is checked in the deck or elsewhere. -/
+theorem slither_rejects_unplayable_and_costsX (card : CardInstance) (inDeck : Bool)
+    (hOk : DeckEnchantment.slither.canEnchant card inDeck = true) :
+    card.hasKeyword .unplayable = false ∧ card.energyCost.costsX = false := by
+  unfold DeckEnchantment.canEnchant at hOk
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hOk
+  exact ⟨hOk.2.1, hOk.2.2⟩
+
+/-- `PlayerCmd.GainGold(decimal)` (`PlayerCmd.cs:140–177`): when an active non-melted relic zeroes
+    gold gain (e.g. `ECTOPLASM`), `applyRunGoldGainDec` awards 0 gold and leaves HP/MaxHp untouched
+    even for arbitrary fractional `Dec` gold rolls (`JungleMazeAdventure.cs:67–68`). -/
+theorem applyRunGoldGainDec_zero_multiplier_blocks_gain
+    (runRelics : RunRelicRegistry) (p : Player) (r : RelicInstance) (amount : Dec)
+    (currentHp maxHp : Nat) (hActive : p.isActiveForHooks = true)
+    (hRelics : p.relics = [r]) (hAlive : r.isMelted = false)
+    (hZero : (runRelics r.modelId).goldGainMultiplier = Dec.zero) :
+    applyRunGoldGainDec runRelics p amount currentHp maxHp = (0, currentHp, maxHp) := by
+  have hNotPos : ¬ (Dec.zero < amount.mul Dec.zero) := by
+    change ¬ (0 * Dec.pow10 (amount.scale + 0) < (amount.mantissa * 0) * Dec.pow10 0)
+    simp
+  simp [applyRunGoldGainDec, hActive, hRelics, hAlive, hZero, hNotPos]
+
+/-- `LuminousChoir.cs:25`, `RelicGrabBag.cs:47–58`: `hasAvailableRelics` coincides with pullability
+    through `.shop`'s full standard fallback chain. -/
+theorem relicGrabBag_hasAvailableRelics_iff_pullable (b : RelicGrabBag) :
+    b.hasAvailableRelics = true ↔ (b.pullFromFront .shop).2.isSome = true :=
+  RelicGrabBag.hasAvailableRelics_iff_pullable b
 
 end Sts2Proofs

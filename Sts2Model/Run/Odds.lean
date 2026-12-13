@@ -292,6 +292,11 @@ def totalCount (b : RelicGrabBag) : Nat :=
   b.common.length + b.uncommon.length + b.rare.length + b.shop.length +
     b.event.length + b.ancient.length + b.fallback.length
 
+/-- `RelicGrabBag.HasAvailableRelics` (`RelicGrabBag.cs:16–22,47–58`):
+    true iff any standard rarity deque (`common`/`uncommon`/`rare`/`shop`) or `fallback` is non-empty. -/
+def hasAvailableRelics (b : RelicGrabBag) : Bool :=
+  !b.common.isEmpty || !b.uncommon.isEmpty || !b.rare.isEmpty || !b.shop.isEmpty || !b.fallback.isEmpty
+
 private def findMatchingRarity (b : RelicGrabBag) (r : RelicRarity)
     (available : List ModelId → Bool) : Option RelicRarity :=
   let order : List RelicRarity := match r with
@@ -319,6 +324,15 @@ def pullFromFront (b : RelicGrabBag) (rarity : RelicRarity) : RelicGrabBag × Op
       match b.fallback with
       | [] => (b, none)
       | x :: xs => ({ b with fallback := xs }, some x)
+
+/-- `RelicGrabBag.HasAvailableRelics` (`RelicGrabBag.cs:16–22,47–58`): true iff pulling from `.shop`
+    (whose fallback chain covers shop, common, uncommon, rare, and fallback) yields a relic. -/
+theorem hasAvailableRelics_iff_pullable (b : RelicGrabBag) :
+    b.hasAvailableRelics = true ↔ (b.pullFromFront .shop).2.isSome = true := by
+  cases b with
+  | mk common uncommon rare shop event ancient fallback refreshAllowed =>
+    cases common <;> cases uncommon <;> cases rare <;> cases shop <;> cases fallback <;>
+      simp [hasAvailableRelics, pullFromFront, findNonEmptyRarity, findMatchingRarity, getDeque]
 
 /-- Shop filters skip an entire bucket if none of its relics qualify. Rejected
     relics stay in the bag; permanent run-eligibility pruning happens before the pull. -/

@@ -22,8 +22,8 @@ private def playerHasEventPet (p : Player) : Bool :=
 def byrdonisNestEvent : EventSpec :=
   { id := "BYRDONIS_NEST"
   , isShared := false
-  , isAllowed := fun rs _ _ => rs.players.all (!playerHasEventPet ·)
-  , options := fun page _ _ _ =>
+  , isAllowed := fun rs _ _ _ => rs.players.all (!playerHasEventPet ·)
+  , options := fun page _ _ _ _ =>
       match page with
       | "INITIAL" =>
           [ { optionId := "EAT", effects := [.gainMaxHp 7] }
@@ -38,8 +38,8 @@ def byrdonisNestEvent : EventSpec :=
 def theLanternKeyEvent : EventSpec :=
   { id := "THE_LANTERN_KEY"
   , isShared := true
-  , isAllowed := fun _ _ _ => true
-  , options := fun page _ _ _ =>
+  , isAllowed := fun _ _ _ _ => true
+  , options := fun page _ _ _ _ =>
       match page with
       | "INITIAL" =>
           [ { optionId := "RETURN_THE_KEY", effects := [.gainGold 100] }
@@ -65,8 +65,8 @@ def warHistorianRepyEvent : EventSpec :=
   let chestRewards : List RunRewardSpec := [.potion, .potion, .relic, .relic]
   { id := "WAR_HISTORIAN_REPY"
   , isShared := true
-  , isAllowed := fun _ _ _ => false
-  , options := fun page rs _ _ =>
+  , isAllowed := fun _ _ _ _ => false
+  , options := fun page rs _ _ _ =>
       let firstOnly := rs.players.length ≤ 1
       match page with
       | "INITIAL" =>
@@ -101,10 +101,10 @@ def warHistorianRepyEvent : EventSpec :=
 def theLegendsWereTrueEvent : EventSpec :=
   { id := "THE_LEGENDS_WERE_TRUE"
   , isShared := false
-  , isAllowed := fun rs curHp _ =>
+  , isAllowed := fun rs curHp _ _ =>
       rs.currentActIndex == 0 && !rs.players.isEmpty &&
         rs.players.all (fun p => !p.deck.isEmpty) && curHp ≥ 10
-  , options := fun page _ _ _ =>
+  , options := fun page _ _ _ _ =>
       match page with
       | "INITIAL" =>
           [ { optionId := "NAB_THE_MAP", effects := [.addCard "SPOILS_MAP"] }

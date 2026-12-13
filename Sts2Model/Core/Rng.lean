@@ -292,6 +292,11 @@ def nextFloat32 (rng : Rng) : Float32 × Rng :=
   let (d, rng') := rng.nextDouble
   (d.toFloat32, rng')
 
+/-- `Rng.NextFloat(float min, float max)` (`Rng.cs:189–197`). -/
+def nextFloatRange (rng : Rng) (min max : Float) : Float32 × Rng :=
+  let (d, rng') := rng.nextDouble
+  ((d * (max - min) + min).toFloat32, rng')
+
 def takeRandom {α : Type} (xs : List α) (count : Nat) (rng : Rng) : List α × Rng :=
   let (shuffled, rng') := unstableShuffle xs rng
   (shuffled.take count, rng')

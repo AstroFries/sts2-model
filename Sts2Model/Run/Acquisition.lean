@@ -213,14 +213,14 @@ def rollUnknownMapPointWithRelics (runRelics : RunRelicRegistry) (players : List
     RoomType × UnknownMapPointOdds :=
   odds.rollFromSample (effectiveUnknownRoomBlacklist runRelics players base) sample
 
-/-- `PlayerCmd.GainGold` out-of-combat hooks (`BowlerHat` `* 1.25`, `DragonFruit` `+1 maxHp` if gain > 0). -/
-def applyRunGoldGain (runRelics : RunRelicRegistry) (p : Player) (amount currentHp maxHp : Nat) :
-    Nat × Nat × Nat :=
+/-- `PlayerCmd.GainGold(decimal, ...)` out-of-combat hooks (`BowlerHat` `* 1.25`, `DragonFruit` `+1 maxHp` if gain > 0). -/
+def applyRunGoldGainDec (runRelics : RunRelicRegistry) (p : Player) (amount : Dec)
+    (currentHp maxHp : Nat) : Nat × Nat × Nat :=
   let raw :=
-    if !p.isActiveForHooks then Dec.ofNat amount
+    if !p.isActiveForHooks then amount
     else p.relics.foldl (fun acc r =>
       if r.isMelted then acc
-      else acc.mul (runRelics r.modelId).goldGainMultiplier) (Dec.ofNat amount)
+      else acc.mul (runRelics r.modelId).goldGainMultiplier) amount
   if !(Dec.zero < raw) then (0, currentHp, maxHp)
   else
     let gained := raw.truncate.toNat
@@ -231,6 +231,11 @@ def applyRunGoldGain (runRelics : RunRelicRegistry) (p : Player) (amount current
     let newMax := maxHp + maxHpGain
     let newHp := if currentHp == 0 then 0 else min newMax (currentHp + maxHpGain)
     (gained, newHp, newMax)
+
+/-- `PlayerCmd.GainGold` for integral gold amounts. -/
+def applyRunGoldGain (runRelics : RunRelicRegistry) (p : Player) (amount currentHp maxHp : Nat) :
+    Nat × Nat × Nat :=
+  applyRunGoldGainDec runRelics p (Dec.ofNat amount) currentHp maxHp
 
 /-- `Hook.ShouldAllowFreeTravel` (`WingedBoots.cs:47–55`): solo only, while uses remain. -/
 def shouldAllowFreeTravel (runRelics : RunRelicRegistry) (players : List Player) : Bool :=
@@ -494,7 +499,7 @@ def selectDeckInstances (eligible : List CardInstanceId) (count : Nat)
       if ids.length == count && ids.eraseDups.length == count && ids.all eligible.contains then .ok ids
       else .error "invalid deck selection"
 
-private def upgradeDeckInstances (lookup : CardUpgradeLookup) (deck : List CardInstance)
+def upgradeDeckInstances (lookup : CardUpgradeLookup) (deck : List CardInstance)
     (ids : List CardInstanceId) : Except String (List CardInstance) :=
   deck.mapM fun c => if ids.contains c.instanceId then Command.upgradeCardWith lookup c else pure c
 
@@ -643,7 +648,7 @@ private def applyPickupDamage (behaviors : Option (CombatState → BehaviorRegis
     Except String (Player × Nat × Nat) :=
   applyRunDamage behaviors rs p hp maxHp amount props
 
-private def removeSelectedCards (deck : List CardInstance) (count : Nat)
+def removeSelectedCards (deck : List CardInstance) (count : Nat)
     (selected : Option (List CardInstanceId)) : Except String (List CardInstance) := do
   let eligible := deck.filterMap fun c => if c.isRemovable then some c.instanceId else none
   let ids ← selectDeckInstances eligible count selected
@@ -794,6 +799,65 @@ private def transformDeckCards (reg : RunRelicRegistry) (lookup : CardUpgradeLoo
         pid original card.modelId]
   let nav' := if needsRng then nav.setPlayerRngs pid { streams with transformations := rng? } else nav
   return ({ nav' with relicCardHistory := history }, acc)
+
+/-- `CardSelectCmd.FromDeckForTransformation` + `CardCmd.TransformToRandom(_, rng)` using an explicit
+    stream (e.g., `EventModel.Rng` in `AromaOfChaos.cs:33`, `MorphicGrove.cs:50`, `WhisperingHollow.cs:66`). -/
+def transformDeckCardsWithRng (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (factory : CardFactory) (pool : Player → CardInstance → Except String (List String))
+    (nav : RunNavigationState) (s : DeckAcquisition) (count : Nat) (rng : Rng)
+    (selected : Option (List CardInstanceId)) : Except String (RunNavigationState × DeckAcquisition × Rng) := do
+  let pid := s.owner.playerId
+  let eligible := (s.owner.deck.filter fun c => c.cardType != .quest && c.isRemovable).map (·.instanceId)
+  let ids ← selectDeckInstances eligible count selected
+  if ids.isEmpty then return (nav, s, rng)
+  let mut stream := rng
+  let mut history := nav.relicCardHistory
+  let mut acc := { s with nextId := freshDeckId s.owner.deck s.nextId }
+  for id in ids do
+    let some i := acc.owner.deck.findIdx? (·.instanceId == id) | throw "missing transformation target"
+    let some src := acc.owner.deck[i]? | throw "invalid deck index"
+    unless src.isRemovable && src.ownerId == pid do throw "invalid transformation target"
+    let (some entry, next) := stream.nextItem (← pool acc.owner src) | throw "empty transformation pool"
+    let some card := factory entry pid acc.nextId | throw s!"unknown transformation card: {entry}"
+    stream := next
+    acc := { acc with owner.deck := acc.owner.deck.eraseIdx i }
+    acc ← acc.add reg lookup card
+    history := history ++ [.cardTransformation nav.runState.currentActIndex nav.runState.totalFloors
+      pid src.modelId card.modelId]
+  return ({ nav with relicCardHistory := history }, acc, stream)
+
+/-- `CardSelectCmd.FromDeckGeneric(IsTransformable && Basic, 1)` + `CardCmd.TransformTo<T>`
+    creating a fresh canonical replacement (`CardCmd.cs:342–346`, `WoodCarvings.cs:55–59,80–84`). -/
+def transformDeckCardToFresh (reg : RunRelicRegistry) (lookup : CardUpgradeLookup)
+    (factory : CardFactory) (nav : RunNavigationState) (s : DeckAcquisition)
+    (toEntry : String) (selected : Option (List CardInstanceId)) :
+    Except String (RunNavigationState × DeckAcquisition) := do
+  let pid := s.owner.playerId
+  let eligible := (s.owner.deck.filter fun c => c.rarity == .basic && c.isRemovable).map (·.instanceId)
+  let ids ← selectDeckInstances eligible 1 selected
+  if ids.isEmpty then return (nav, s)
+  let mut history := nav.relicCardHistory
+  let mut acc := { s with nextId := freshDeckId s.owner.deck s.nextId }
+  for id in ids do
+    let some i := acc.owner.deck.findIdx? (·.instanceId == id) | throw "missing transformation target"
+    let some src := acc.owner.deck[i]? | throw "invalid deck index"
+    unless src.rarity == .basic && src.isRemovable && src.ownerId == pid do
+      throw "invalid basic transformation target"
+    let some card := factory toEntry pid acc.nextId | throw s!"unknown transformation card: {toEntry}"
+    acc := { acc with owner.deck := acc.owner.deck.eraseIdx i }
+    acc ← acc.add reg lookup card
+    history := history ++ [.cardTransformation nav.runState.currentActIndex nav.runState.totalFloors
+      pid src.modelId card.modelId]
+  return ({ nav with relicCardHistory := history }, acc)
+
+/-- `CardSelectCmd.FromDeckForEnchantment` + `CardCmd.Enchant` (`CardSelectCmd.cs:505–523`,
+    `SapphireSeed.cs:49–54`, `WoodCarvings.cs:65–68`). -/
+def enchantSelectedDeckCards (kind : DeckEnchantment) (amount : Int) (count : Nat)
+    (deck : List CardInstance) (selected : Option (List CardInstanceId)) :
+    Except String (List CardInstance) := do
+  let eligible := (deck.filter (kind.canEnchant · true)).map (·.instanceId)
+  let ids ← selectDeckInstances eligible count selected
+  deck.mapM fun c => if ids.contains c.instanceId then kind.applyToDeckCard amount c else pure c
 
 def preventsPotionProcurement (reg : RunRelicRegistry) (p : Player) : Bool :=
   p.isActiveForHooks && p.relics.any fun r => !r.isMelted && (reg r.modelId).preventPotionProcurement

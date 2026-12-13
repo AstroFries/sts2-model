@@ -504,7 +504,8 @@ def isForcedEventForAct (players : List Player) (actIndex : Nat) (eventId : Mode
     c.forcedEventQuest.any fun q => q.actIndex == actIndex && q.eventId == eventId
 
 private def advanceToValidEvent (events : List String) (runState : RunState)
-    (currentHp maxHp : Nat) (eventReg : EventRegistry) (visited : Nat) : Nat → Nat
+    (currentHp maxHp : Nat) (eventReg : EventRegistry) (hasAvailableRelics : Bool)
+    (visited : Nat) : Nat → Nat
   | 0 => visited
   | fuel + 1 =>
       match events[visited % events.length]? with
@@ -512,19 +513,20 @@ private def advanceToValidEvent (events : List String) (runState : RunState)
       | some entry =>
           let mid := ModelId.mkEvent entry
           let allowed := match eventReg entry with
-            | some spec => spec.isAllowed runState currentHp maxHp
+            | some spec => spec.isAllowed runState currentHp maxHp hasAvailableRelics
             | none => true
           if allowed && !runState.visitedEventIds.contains mid then visited
-          else advanceToValidEvent events runState currentHp maxHp eventReg (visited + 1) fuel
+          else advanceToValidEvent events runState currentHp maxHp eventReg hasAvailableRelics (visited + 1) fuel
 
 /-- `RoomSet.EnsureNextEventIsValid` (`RoomSet.cs:110–125`) + `ActModel.PullNextEvent` (`ActModel.cs:463–469`):
     skips disallowed/already-visited events (falling back after a full cycle), applies `Hook.ModifyNextEvent`,
     and records the resulting event in `runState.visitedEventIds`. -/
 def pullNextEvent (rs : ActRoomSet) (runState : RunState) (currentHp maxHp : Nat)
-    (eventReg : EventRegistry) : Option ModelId × ActRoomSet × RunState :=
+    (eventReg : EventRegistry) (hasAvailableRelics : Bool := true) :
+    Option ModelId × ActRoomSet × RunState :=
   if rs.events.isEmpty then (none, rs, runState)
   else
-    let visited' := advanceToValidEvent rs.events runState currentHp maxHp eventReg rs.eventsVisited rs.events.length
+    let visited' := advanceToValidEvent rs.events runState currentHp maxHp eventReg hasAvailableRelics rs.eventsVisited rs.events.length
     let rs' := { rs with eventsVisited := visited' }
     match rs'.nextEvent? with
     | none => (none, rs', runState)
