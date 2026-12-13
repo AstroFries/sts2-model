@@ -118,6 +118,7 @@ import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
 import Sts2Model.Content.Encounters.Glory
 import Sts2Model.Content.Relics.EventAncient
+import Sts2Model.Content.Events.Quests
 
 namespace Sts2Model
 

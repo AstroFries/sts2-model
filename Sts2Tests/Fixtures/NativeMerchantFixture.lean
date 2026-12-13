@@ -73,9 +73,10 @@ private def checkPurchases (room first : Expedition) : Except String Unit := do
       , some { candidate := ⟨ModelId.mkCard "UNKNOWN_CARD_999", .common, none⟩, price := 10, onSale := false } ]
     , relics := [none, some ⟨ModelId.mkRelic "UNKNOWN_RELIC_999", 10⟩], potions := [] }
   let fakeShop := { first with merchantStock := some { cards := [], native := some unmodeledStock } }
+  let unmodeledEnv := { env with cardEffect := fun c => if c.modelId.entry == "BYRDONIS_EGG" then none else env.cardEffect c }
   unless backstabPerm.modelId.entry == "BACKSTAB" && backstabPerm.baseDamage == Dec.ofNat 11 &&
       backstabPerm.keywords == [.exhaust, .innate] &&
-      rejects (go fakeShop (.buyMerchantCard 1)) "unmodeled merchant card behavior: BYRDONIS_EGG" &&
+      rejects (fakeShop.step unmodeledEnv (.buyMerchantCard 1)) "unmodeled merchant card behavior: BYRDONIS_EGG" &&
       rejects (go fakeShop (.buyMerchantCard 2)) "unmodeled merchant card construction: UNKNOWN_CARD_999" &&
       rejects (go first (.buyMerchantRelic 0)) "insufficient gold for merchant relic" &&
       rejects (go fakeShop (.buyMerchantRelic 1)) "unmodeled merchant relic purchase: UNKNOWN_RELIC_999" do

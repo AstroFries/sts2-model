@@ -251,7 +251,7 @@ def offered (s : Episode) : List OfferedAction := Id.run do
   | .finalEvent => return [⟨.proceed, none⟩]
   | .merchantRemoval => return p.deck.map fun c => option (.remove c.instanceId) c.isRemovable "card cannot be removed"
   | .merchantRelicSelection _ => return []  -- Course shops contain only card offers.
-  | .ancient _ | .relicCardChoice .. | .relicBundleChoice .. | .relicCardGrid .. | .terminal _ => return []
+  | .ancient _ | .event _ | .relicCardChoice .. | .relicBundleChoice .. | .relicCardGrid .. | .terminal _ => return []
 
 private def Episode.go (s : Episode) (input : ExpeditionAction) : Except String Episode := do
   let run ← s.run.step vanillaEffectEnv input

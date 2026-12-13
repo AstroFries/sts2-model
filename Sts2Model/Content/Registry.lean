@@ -10,6 +10,7 @@ import Sts2Model.Content.Powers.Hive
 import Sts2Model.Content.Relics.Opening
 import Sts2Model.Content.Relics.CardFlow
 import Sts2Model.Content.Relics.Run
+import Sts2Model.Content.Events.Quests
 import Sts2Model.Content.Cards.Verify
 import Sts2Model.Content.Potions.Verify
 import Sts2Model.Content.Potions.Hooks
@@ -333,7 +334,8 @@ def vanillaEffectEnv : EffectEnv :=
   , cardEffect := vanillaCardEffect
   , potionEffect := lookupVanillaPotion
   , monsterBlueprint := lookupVanillaMonster
-  , runRelic := vanillaRunRelicRegistry }
+  , runRelic := vanillaRunRelicRegistry
+  , eventSpec := vanillaEventRegistry }
 
 private def approximateCardEffect (card : CardInstance) : Option CardPlaySpec :=
   if card.cardType == .attack && Dec.zero < card.baseDamage then

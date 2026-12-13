@@ -33,6 +33,9 @@ structure CardDef where
   upgradeOps          : Option (List UpgradeInstruction) := some []
   inheritsEmptyOnPlay : Bool := false
   unknownPointQuest   : Option UnknownPointQuest := none
+  restSiteHatchRelic  : Option ModelId := none
+  forcedEventQuest    : Option ForcedEventQuest := none
+  spoilsMapQuest      : Option SpoilsMapQuest := none
   onPlay              : Option (Bool → CardPlaySpec) := none
   hooks               : Option (CombatState → HookBehavior) := none
 
@@ -52,7 +55,10 @@ def CardDef.instantiate (d : CardDef) (owner : PlayerId) (id : CardInstanceId) :
   , baseDamage := d.baseDamage
   , baseBlock := d.baseBlock
   , gainsBlock := d.gainsBlock
-  , unknownPointQuest := d.unknownPointQuest }
+  , unknownPointQuest := d.unknownPointQuest
+  , restSiteHatchRelic := d.restSiteHatchRelic
+  , forcedEventQuest := d.forcedEventQuest
+  , spoilsMapQuest := d.spoilsMapQuest }
 
 /-- Unified potion definition combining model ID and executable `PotionProgram`. -/
 structure PotionDef where

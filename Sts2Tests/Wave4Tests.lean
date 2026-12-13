@@ -102,8 +102,8 @@ private def checkStrictCoverage : Bool :=
     , "MANIFEST_AUTHORITY", "QUASAR", "BLOT_OUT_THE_SKY", "ALCHEMIZE", "DISCOVERY"
     , "JACKPOT", "JACK_OF_ALL_TRADES", "SPLASH", "THE_HIEROPHANT", "THE_LOVERS"
     , "ABUNDANCE", "DISTRACTION", "MAD_SCIENCE", "METAMORPHOSIS" ]
-  let modeled := (allCardDefs.filter (·.onPlay.isSome)).length == 714
-  let unmodeled := (allCardDefs.filter (·.onPlay.isNone)).length == 3
+  let modeled := (allCardDefs.filter (·.onPlay.isSome)).length == 717
+  let unmodeled := (allCardDefs.filter (·.onPlay.isNone)).length == 0
   let poolsFull :=
     ironcladCards.length == 90 && ironcladCards.all (·.onPlay.isSome) &&
     silentCards.length == 91 && silentCards.all (·.onPlay.isSome) &&
@@ -113,7 +113,7 @@ private def checkStrictCoverage : Bool :=
     foolCards.length == 90 && foolCards.all (·.onPlay.isSome) &&
     colorlessCards.length == 66 && colorlessCards.all (·.onPlay.isSome) &&
     tokensCards.length == 39 && (tokensCards.filter (·.onPlay.isSome)).length == 39 &&
-    specialCards.length == 68 && (specialCards.filter (·.onPlay.isSome)).length == 65
+    specialCards.length == 68 && (specialCards.filter (·.onPlay.isSome)).length == 68
   let waveOk := wave4Ids.length == 19 && wave4Ids.all fun id =>
     (lookupCardDef id).any (·.onPlay.isSome)
   let strictOk := Sts2Tests.Wave1Tests.checkQuestAndKnowledgeCards
