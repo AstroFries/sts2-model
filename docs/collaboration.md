@@ -118,7 +118,7 @@
 | **Wave 4B-8** | Track R | 已完成 6 件古神遗物、Dowsing、奖励重抽、蜡制遗物与战后返牌，见 [交接](handoff.md) | Wave 4B-7 | `13` | `CardReward.cs`, `Models.Relics/*.cs`, `Cards/Dowsing.cs` |
 | **Wave 4B-9** | Track R | 已完成黄金路径、战斗标记和多人选牌 | Wave 4B-8 | `8` | `GoldenCompass.cs`, `FurCoat.cs`, `MassiveScroll.cs` |
 | **Wave 4B-10** | Track R | 已完成领主阳伞与商店池 | Wave 4B-9 | `8` | `LordsParasol.cs`, `Entities.Merchant/*.cs` |
-| **Wave 4B-11 起** | Track R | 分批处理回合和宠物组剩余 7 件遗物 | Wave 4B-10 | `8–18` | `Models.Relics/*.cs`, `RunRelicBehavior` |
+| **Wave 4B-11** | Track R | 已完成：收官最后 7 件回合自动出牌与宠物遗物（全量 **`316/316` = 100%** 经 `allCatalogRelics_modeled` 纯内核核证，单人古神 `101/101`），见 [10 项回归](../Sts2Tests/EventRelicWave4B11Tests.lean) | Wave 4B-10 | `10` | `Models.Relics/{HistoryCourse,PaelsEye,WhisperingEarring,Byrdpip,Byrdine,Wuppy,PaelsLegion}.cs`, `VakuuCardSelector.cs`, `Powers/{WuppysLoyalty,GodByrd}Power.cs` |
 | **Wave 5** | Track E | 通用 `EventSpec` 抽象 + 各幕普通/共享事件 + 最后 3 张 Quest 牌（[Special.lean](../Sts2Model/Content/Cards/Special.lean) 推至 **`717/717` = 100%**） | 先锁定 `EventSpec` 接口 | `12–18` | `EventModel.cs`, `Events/*.cs`, `Cards/{ByrdonisEgg,LanternKey,SpoilsMap}.cs` |
 
 ---

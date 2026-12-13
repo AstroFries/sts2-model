@@ -742,6 +742,36 @@ def illusionBehavior : HookBehavior :=
           else []
       | _ => [] }
 
+/-- `WuppysLoyaltyPower.cs:10–66`: while alive, redirect powered attacks targeting Wuppy's owner
+    to Wuppy before block; stay in combat un-hittable on death and keep this power. -/
+def wuppysLoyaltyBehavior (cs : CombatState) : HookBehavior :=
+  { modifyPreBlockDamageTarget := fun ctx target cur _ props _ =>
+      if !props.isPoweredAttack then cur
+      else match ctx.ownerId.bind cs.findCreature with
+        | none => cur
+        | some wuppy =>
+            if wuppy.isDead then cur
+            else match wuppy.petOwnerId.bind cs.findPlayer with
+              | some owner => if target.id == owner.creatureId then some wuppy.id else cur
+              | none => cur
+  , shouldAllowHitting := fun ctx c =>
+      if ctx.ownerId == some c.id then c.isAlive else true
+  , shouldCreatureBeRemovedFromCombatAfterDeath := fun ctx c =>
+      ctx.ownerId != some c.id
+  , shouldPowerBeRemovedOnDeath := fun _ _ => false }
+
+/-- `GodByrdPower.cs:21–37`: at the owner's next turn start, deal `Amount` unpowered damage to
+    all hittable enemies and remove self. -/
+def godByrdPowerBehavior : HookBehavior :=
+  { afterPlayerTurnStart := fun ctx _ player =>
+      match ctx.ref with
+      | .power owner instId _ =>
+          if ctx.ownerId == some player.creatureId && ctx.amountOnTurnStart != 0 then
+            pure [ .damageEnemies owner (Dec.ofInt ctx.amount) DamageProps.nonCardUnpowered
+                 , .removePower owner instId ]
+          else pure []
+      | _ => pure [] }
+
 def combatPowerEntries : List (String × (CombatState → HookBehavior)) :=
   [ ("VIGOR_POWER", fun _ => vigorBehavior)
   , ("GIGANTIFICATION_POWER", gigantificationBehavior)
@@ -822,6 +852,8 @@ def combatPowerEntries : List (String × (CombatState → HookBehavior)) :=
   , ("PLOW_POWER", fun _ => plowBehavior)
   , ("INFESTED_POWER", fun _ => infestedBehavior)
   , ("ILLUSION_POWER", fun _ => illusionBehavior)
+  , ("WUPPYS_LOYALTY_POWER", wuppysLoyaltyBehavior)
+  , ("GOD_BYRD_POWER", fun _ => godByrdPowerBehavior)
   ]
 
 end Sts2Model.Content
