@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-11（全量 `316/316` 遗物与单人古神 `101/101`）、Wave 5A–5G（`717/717` 卡牌、`114` 怪物与全部 `62/62` = 100% 原版普通/共享事件）与 Wave 6A–6D（全量 `304/304` = 100% 原版能力，经 `allCatalogPowers_perm` / `powerEntries_nodup` / `allCatalogPowers_modeled` 纯内核核证；`lake test` 累计 `752/752` 单元/见证 + `2,461/2,461` 黄金向量）均已全面收官**，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+**Wave 7 已完成：8/8 位古神支持标准单人原生选项抽签**，详见 Track C。此前 Wave 4B-11 已覆盖 `316/316` 遗物与单人古神 `101/101`，Wave 5A–5G 已覆盖 `717/717` 卡牌、`114` 怪物与 `62/62` 普通/共享事件，Wave 6A–6D 已覆盖 `304/304` 能力。`lake test` 累计 `763` 项单元/见证与 `2,461` 条黄金向量，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -76,7 +76,9 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 
 ### Track C — 更多古神与事件（全 6 名角色局外模板已 6/6 完成 100%）
 - 6 个角色的**战斗内生成池**（[CombatPools.lean](../Sts2Model/Content/CombatPools.lean)）与**局外角色模板 / 解锁 / 遗物袋 / 商店报价池**（[Ironclad.lean](../Sts2Model/Content/Characters/Ironclad.lean)、[Silent.lean](../Sts2Model/Content/Characters/Silent.lean)、[Defect.lean](../Sts2Model/Content/Characters/Defect.lean)、[Necrobinder.lean](../Sts2Model/Content/Characters/Necrobinder.lean)、[Regent.lean](../Sts2Model/Content/Characters/Regent.lean)、[Fool.lean](../Sts2Model/Content/Characters/Fool.lean)，经 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 内核核证）已全部 100% 就绪。
-- **Wave 4A**：[八位古神](../Sts2Model/Content/Encounters/Ancients.lean)均可经 `Expedition.enterResolvedAncient` 校验标准单人已解析选项。新增 13 件可领取遗物：Neow（Booming Conch、Golden Pearl、Nutritious Oyster、Silken Tress、Silver Crucible），Darv（Runic Pyramid、二幕限定 Ectoplasm），Orobas（Radiant Pearl），Tezcatara（Very Hot Cocoa），Tanx（Sai、Spiked Gauntlets、Tri-Boomerang），Vakuu（Fiddle）。加上 Pael、Nonupeipe 共 19 件。尚未覆盖所有拾取效果或事件选项 RNG；不支持的选择显式报错。新增行为见 [13 项回归](../Sts2Tests/AncientWave4ATests.lean)。
+- **Wave 4A**：[八位古神](../Sts2Model/Content/Encounters/Ancients.lean)均可经 `Expedition.enterResolvedAncient` 校验标准单人已解析选项。新增 13 件可领取遗物：Neow（Booming Conch、Golden Pearl、Nutritious Oyster、Silken Tress、Silver Crucible），Darv（Runic Pyramid、二幕限定 Ectoplasm），Orobas（Radiant Pearl），Tezcatara（Very Hot Cocoa），Tanx（Sai、Spiked Gauntlets、Tri-Boomerang），Vakuu（Fiddle）。加上 Pael、Nonupeipe 共 19 件。当时尚未覆盖所有拾取效果或事件选项 RNG；不支持的选择显式报错。新增行为见 [13 项回归](../Sts2Tests/AncientWave4ATests.lean)。
+
+- **Wave 7**：`Expedition.enterNativeAncient rooms` 直接接收幕房间表，按独立事件种子抽取显示槽并接入 Wave 4 的领取流程。已有选项的回放继续使用 `enterResolvedAncient`。见 [11 项固定种子回归](../Sts2Tests/AncientWave7Tests.lean)。自定义局的 16 个修改器不在本波范围内。
 
 ### Track D — 最后 3 张任务牌（`717 / 717` = 100% 已完成）
 
@@ -112,7 +114,7 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 lake build
 lake build sts2test
 
-# 2. 运行 752 项单元/见证测试 + 5 域 2,461 条黄金回归向量
+# 2. 运行 763 项单元/见证测试 + 5 域 2,461 条黄金回归向量
 lake test
 
 # 3. 核验零 sorry / axiom / native_decide（不应有实际代码命中）

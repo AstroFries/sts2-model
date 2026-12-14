@@ -22,15 +22,20 @@ private def combatRunStd (id : String) (rarity : RelicRarity) (initialCounter : 
 private def generatedCurses :=
   ["CLUMSY", "DEBT", "DECAY", "DOUBT", "GUILTY", "INJURY", "NORMALITY", "REGRET", "SHAME", "WRITHE"]
 
-/-- Neow.cs:51–110, in source order before UnstableShuffle. Exclude the granting
-    relic and multiplayer-only Massive Scroll, not the unchosen display slots. -/
-private def soloBonePool :=
-  ["CURSED_PEARL", "DOWSING_ROD", "HEFTY_TABLET", "LARGE_CAPSULE", "LEAFY_POULTICE",
-   "NEOWS_SACRIFICE", "PRECARIOUS_SHEARS", "SILKEN_TRESS", "SILVER_CRUCIBLE",
-   "ARCANE_SCROLL", "BOOMING_CONCH", "FISHING_ROD", "GOLDEN_PEARL", "KALEIDOSCOPE",
+/-- Neow.cs:68–110, in source order. Massive Scroll is multiplayer-only. -/
+def soloNeowPositives : List String :=
+  ["ARCANE_SCROLL", "BOOMING_CONCH", "FISHING_ROD", "GOLDEN_PEARL", "KALEIDOSCOPE",
    "LEAD_PAPERWEIGHT", "LOST_COFFER", "NEOWS_TORMENT", "NEW_LEAF", "PHIAL_HOLSTER",
-   "PRECISE_SCISSORS", "SCROLL_BOXES", "WINGED_BOOTS", "LAVA_ROCK", "NEOWS_TALISMAN",
-   "NUTRITIOUS_OYSTER", "POMANDER", "SMALL_CAPSULE", "STONE_HUMIDIFIER"]
+   "PRECISE_SCISSORS", "SCROLL_BOXES", "WINGED_BOOTS"]
+
+def soloNeowCurses : List String :=
+  ["CURSED_PEARL", "DOWSING_ROD", "HEFTY_TABLET", "LARGE_CAPSULE", "LEAFY_POULTICE",
+   "NEOWS_BONES", "NEOWS_SACRIFICE", "PRECARIOUS_SHEARS", "SILKEN_TRESS", "SILVER_CRUCIBLE"]
+
+/-- Neow.cs:51–66 enumerates all six alternatives for Bones, not just the coin winners. -/
+private def soloBonePool :=
+  soloNeowCurses.erase "NEOWS_BONES" ++ soloNeowPositives ++
+    ["LAVA_ROCK", "NEOWS_TALISMAN", "NUTRITIOUS_OYSTER", "POMANDER", "SMALL_CAPSULE", "STONE_HUMIDIFIER"]
 
 /-- Resolved event rewards and ancient choices. Counters are initialized once, on pickup. -/
 def eventAncientRunEntries : List (String × RunRelicBehavior) :=

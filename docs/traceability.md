@@ -720,6 +720,12 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `RunManager.cs:808–817`、`ModelDb.cs:192`、`Darv.cs:151–202`：共享古神仅在首幕后，选项受当前幕限制。`Orobas.cs:86–120,214–235`、`TouchOfOrobas.cs:119–122`、`ArchaicTooth.cs:29–50,148–151` 对应第三槽是否锁定。`Tezcatara.cs:55–108,202–210`、`Tanx.cs:30–45,138–146`、`Vakuu.cs:41–95,245–248` 对应原版池位与牌组条件。见 [Ancients](../Sts2Model/Content/Encounters/Ancients.lean) 的 `ancientSpecsForAct_exact` 和 `ancientPickups_registered`。
 - `TriBoomerang.cs:23–28`：领取时传入永久牌选择。`NutritiousOyster.AfterObtained`、`BoomingConch.ModifyHandDraw/AfterSideTurnStart`、`Ectoplasm.ModifyGoldGained/ModifyMaxEnergy`、`SpikedGauntlets.ModifyMaxEnergy/TryModifyEnergyCostInCombat` 对应生命上限、精英首回合、战斗内外金币禁令与能力牌费用。[13 项回归](../Sts2Tests/AncientWave4ATests.lean)覆盖 6 位新增古神的 13 件可领取遗物与错误路径。
 
+### Wave 7：标准单人古神原生选项抽签
+
+- `EventModel.cs:241`、`AncientEventModel.cs:281–315`：[`enterNativeAncient`](../Sts2Model/Content/Encounters/Ancients.lean) 以 `runSeed + xxh64String id` 建立独立流。`Pael.cs:172–193` 的第二池按整池加倍再追加 Growth；`Tezcatara.cs:57–109,202–210`、`Vakuu.cs:43–98,245–248` 按三池原序各抽一项。
+- `Neow.cs:68–110,219–293` 先抽诅咒再掷互斥硬币，洗牌取前二；`Tanx.cs:138–146`、`Nonupeipe.cs:144–154` 按可附魔数扩池后洗牌取前三。[Determinism.lean](../Sts2Proofs/Determinism.lean) 的 `nextItem_mem`、`takeRandom_distinct_eligible` 分别证明抽取归属和洗牌截取的数量、唯一性与归属。
+- `Darv.cs:151–203`、`DustyTome.cs:51–56` 每个合格单元素组消耗一次抽取，洗牌后才决定是否展示书；`Orobas.cs:214–237` 先抽其他解锁角色，再比较 `0.3333333f`，仅显示 Sea Glass 时传递角色。见 [11 项固定种子回归](../Sts2Tests/AncientWave7Tests.lean)。
+
 ### Wave 4B-1：已解析的事件与古神遗物
 
 - `BathRobes.cs:46`、`BigMushroom.cs:24,36`、`ChosenCheese.cs:16`、`FakeMango.cs:19`、`RoyalPoison.cs:18`：首次首领前治疗、拾取加生命与首手减抽、战后加生命、无动力穿甲自伤。
