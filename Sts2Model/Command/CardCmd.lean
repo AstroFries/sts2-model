@@ -278,7 +278,6 @@ private def unsupportedReplacementHook (cs : CombatState) (owner : CreatureId)
     let entry := power.modelId.entry
     let triggers : Bool := match entry with
       | "HEX_POWER" | "RINGING_POWER" => c.id == owner
-      | "TANGLED_POWER" => c.id == owner && card.cardType == .attack
       | "SOULBOUND_POWER" => card.modelId == ModelId.mkCard "SOUL" && power.applierId.all (· == owner)
       | _ => false
     if triggers then some entry else none

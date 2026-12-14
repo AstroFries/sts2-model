@@ -128,6 +128,7 @@ import Sts2Model.Content.Events.SharedA
 import Sts2Model.Content.Events.SharedB
 import Sts2Model.Content.Powers.Wave6Core
 import Sts2Model.Content.Powers.Wave6Combat
+import Sts2Model.Content.Powers.Wave6CardFlow
 
 namespace Sts2Model
 
