@@ -9,7 +9,7 @@
 - **纯净可信证明内核**：`Sts2Model/`、`Sts2Proofs/`、`Sts2Tests/` 与 `Sts2Sim/` 代码主体无 `sorry`、自定义 `axiom` 或 `native_decide`。
 - **一等续体 `EffectM` + 统一 717 `CardDef`**：支持选牌暂停、嵌套自动出牌与确定性回放。`instantiateCard` 覆盖全部 **717 张卡牌**，**`717/717`（100% 全覆盖）**均具备基础与升级双变体可执行 `onPlay` 并经 [Cards/Verify.lean](Sts2Model/Content/Cards/Verify.lean) 纯内核定理 `allCardDefs_allModeled` 核证；严格区分未知卡牌（`.error`）与继承空实现的 `inheritsEmptyOnPlay`。`lake exe sts2sim --audit-card-programs` 逐张核对。
 - **统一私有状态 `InternalData` & O(1) `Registry`**：能力、遗物与卡牌的动态私有状态统一由按键严格排序的 [InternalData](Sts2Model/Model/InternalData.lean) 管理；[Content/Registry.lean](Sts2Model/Content/Registry.lean) 以 `Std.HashMap` 汇编 `vanillaEffectEnv` 与 `vanillaBehaviorRegistry`，新增内容无需修改核心引擎。
-- **纯 Lean `lake test` 回归矩阵**：一键执行 **763 项**单元/见证测试与 [Sts2Tests/Data/](Sts2Tests/Data) 中按 5 域归档的 **19 族 2,461 条**黄金回归向量。
+- **纯 Lean `lake test` 回归矩阵**：一键执行 **772 项**单元/见证测试与 [Sts2Tests/Data/](Sts2Tests/Data) 中按 5 域归档的 **19 族 2,461 条**黄金回归向量。
 - **现版本源码行为索引**：[model_behavior_inventory.json](docs/model_behavior_inventory.json) 记录卡牌（717）、遗物（316）、能力（304）、药水（68）与怪物（122）共 **1,527** 个具体模型的源码位置、基类与覆盖成员；配合轻量化 Roslyn 工具 [tools/Sts2VersionAudit/](tools/Sts2VersionAudit/Sts2VersionAudit.csproj) 的 `--diff` 用于版本追赶定位，不计为可执行覆盖。
 - **通用局外流程与原版内容隔离**：[Sts2Model/Run/](Sts2Model/Run/Expedition.lean) 提供 7 个角色/幕无关的通用引擎模块，[Content/Characters/](Sts2Model/Content/Characters/Verify.lean) 与 [Content/Encounters/](Sts2Model/Content/Encounters/Ancients.lean) 分别承载全 6 名可玩角色的可复用 `CharacterTemplate` / `CharacterPoolData` 与 `AncientSpec` / Act 1–3 遭遇构造。
 - **第三幕 Glory**：[27 只怪物](Sts2Model/Content/Monsters/Verify.lean)（含两只跨幕构装体）与 [18 个遭遇](Sts2Model/Content/Encounters/Glory.lean) 均已覆盖。`gloryActSpec` 支持幕抽签、首领发现顺序和双首领；`Expedition.startGloryEncounter` 启动已选定的单人战斗。
@@ -33,14 +33,24 @@
 | [Sts2Model/Catalog/](Sts2Model/Catalog) | 静态目录 `Relics` (316) / `Powers` (304) / `TemporaryPowers` (22) 与纯内核唯一性证明 (`Verify.lean`) |
 | [Sts2Model/Content/](Sts2Model/Content) | 按卡池拆分的 **717/717 (100%)** `CardDef`（`allCardDefs_allModeled` 纯内核核证）、Powers（**`304/304`（100%）**：`282` 项注册于 `powerEntries` + `22` 项 [Temporary.lean](Sts2Model/Content/Powers/Temporary.lean)，经纯内核 `allCatalogPowers_perm`、`powerEntries_nodup` 与 `allCatalogPowers_modeled` 核证）、Relics（197 个战斗钩子条目、316 个局外条目，全量 **`316/316`（100%）** 经纯内核 `allCatalogRelics_modeled` 核证；`6/6` 角色初始遗物、`48/48` 职业遗物、共享池 `118/118` 与单人古神 `101/101` 全覆盖）、Potions（**68/68** + 1 钩子）、Monsters（`114` 只）、Characters（**6/6** 全角色）、Events（**`62/62`（100%）** 全部原版普通与共享事件：`Overgrowth 13/13`、`Underdocks 12/12`、`Hive 10/10`、`Glory 9/9`、`Shared 19/19`，均经纯内核定理与 `vanillaEventEntries_nodup` 核证）、Encounters（四幕池共 80 个遭遇与 8 位古神）、`CombatPools` 与 `HashMap` `Registry.lean` |
 | [Sts2Proofs/](Sts2Proofs) | 10 个独立形式化证明模块（伤害管线、Hook 安全、牌堆守恒、能力系统、回合机与 AI 停机、多人确定性、角色机制、地图/赔率、并发时间线、房间不变量） |
-| [Sts2Tests/](Sts2Tests) | `lake test` 独立测试套：5 域入口、763 项单元/见证测试与 `Data/*.tsv`（2,461 条黄金回归向量） |
-| [Sts2Sim/](Sts2Sim) | 极简 CLI (`lake exe sts2sim`)：`--audit-card-programs`、`--export-sample-trace`、`--inspect`、`--audit-run-history`、`--audit-act-map` |
+| [Sts2Tests/](Sts2Tests) | `lake test` 独立测试套：5 域入口、772 项单元/见证测试与 `Data/*.tsv`（2,461 条黄金回归向量） |
+| [Sts2Sim/](Sts2Sim) | 极简 CLI (`lake exe sts2sim`)：`--seeded-start`、`--audit-card-programs`、`--export-sample-trace`、`--inspect`、`--audit-run-history`、`--audit-act-map` |
 | [tools/](tools) | 轻量化 Roslyn 版本差异审计器 [Sts2VersionAudit](tools/Sts2VersionAudit) 与游戏内全量录制 Mod [Sts2StateRecorderMod](tools/Sts2StateRecorderMod) |
 | [scripts/](scripts) | `decompile_reference.py`（参考源码导出）与原版存档/历史只读审计测试 (`test_run_history_audit.py`、`test_act_map_audit.py`) |
 | [contrib/](contrib/README.md) | [实机单步出牌差分](contrib/README.md#wave-8单步出牌差分)与归档外围工具、下游参考示例（`timeline_viewer`、`silent_rl`、`observed_combat`、`examples`） |
 | [docs/](docs/architecture.md) | [架构与扩展指南](docs/architecture.md)、[交接与续做路线图](docs/handoff.md)、[多 Agent 协作指南](docs/collaboration.md)、[行为覆盖现状](docs/card_extraction_status.md)、[Mod 指南](docs/modder_guide.md)、[源码与定理溯源](docs/traceability.md) |
 
 ---
+
+## 从种子查看开局
+
+```bash
+lake exe sts2sim --seeded-start 05MF1ERX5VEU FOOL
+```
+
+输入非空 ASCII 种子和角色 `IRONCLAD`、`SILENT`、`DEFECT`、`NECROBINDER`、`REGENT` 或 `FOOL`。输出 JSON 包含规范化种子、初始牌组与遗物、共享和个人遗物袋、三幕事件与遭遇队列、古神、首领及 `UpFront` 计数。`seed_u64` 用十进制字符串保留全部精度。
+
+仅模拟标准单人 A0、全解锁、所有幕与首领均已发现的开局。不同账户进度可能改变结果。房间队列不是地图或行走路线。
 
 ## 审计原版文件
 
@@ -77,7 +87,7 @@ uv run python scripts/decompile_reference.py gui
 lake build
 lake build sts2test
 
-# 一键运行全量纯 Lean 回归测试（763 项单元/见证 + 5 域 2,461 条黄金向量）
+# 一键运行全量纯 Lean 回归测试（772 项单元/见证 + 5 域 2,461 条黄金向量）
 lake test
 
 # 验证零 sorry / axiom / native_decide

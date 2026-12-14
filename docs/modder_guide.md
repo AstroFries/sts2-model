@@ -8,6 +8,8 @@
 
 ## 1. 工程结构与设计原则
 
+比较标准单人 A0 开局时，`Sts2Model.Content.prepareSeededRun "05MF1ERX5VEU" "FOOL"` 返回 `Except String SeededRun`。该入口假定全解锁、全部幕和首领已发现。已有首幕地图 `map` 时，用 `run.toExpedition map` 接入 `enterNativeAncient run.first.rooms`，不要再次初始化遗物袋。
+
 ```text
 sts2_ideal/
 ├── Sts2Model/
@@ -23,7 +25,7 @@ sts2_ideal/
 │   ├── Catalog/      # 静态目录 Relics (316) / Powers (304) / TemporaryPowers (22) 与 Verify.lean
 │   └── Content/      # Cards/ (717 CardDef)、Powers/、Relics/、Potions/、Monsters/、Characters/、Encounters/、Registry
 ├── Sts2Proofs/       # 10 个独立形式化证明模块（全项目零 sorry / zero axiom / zero native_decide）
-├── Sts2Tests/        # 独立测试套 (`lake test`)：763 项单元/见证测试 + 2,461 条黄金回归向量 (`Data/*.tsv`)
+├── Sts2Tests/        # 独立测试套 (`lake test`)：772 项单元/见证测试 + 2,461 条黄金回归向量 (`Data/*.tsv`)
 ├── Sts2Sim/          # 极简可执行 CLI (`lake exe sts2sim`)
 ├── scripts/          # `decompile_reference.py` 与原生存档只读审计测试 (`test_*_audit.py`)
 ├── tools/            # `Sts2VersionAudit/` (Roslyn 版本行为索引/diff) 与 `Sts2StateRecorderMod/`
@@ -46,7 +48,7 @@ sts2_ideal/
 lake build
 lake build sts2test
 
-# 2. 一键运行全量 763 项单元/见证测试 + 2,461 条黄金回归向量
+# 2. 一键运行全量 772 项单元/见证测试 + 2,461 条黄金回归向量
 lake test
 
 # 3. 审计全量 717 卡牌行为覆盖及导出/验证 Trace

@@ -6,13 +6,15 @@
 
 ## 1. 四库分离与严格单向分层
 
+`Content.Encounters.SeededRun` 组合角色模板与幕目录，独立使用 `act_selection` 选择首幕，按遗物袋、共享古神、三幕房间的顺序推进 `UpFront`。`SeededRun.toExpedition` 接收实际地图后才创建导航状态；通用 `Run` 层不依赖原版目录。
+
 [lakefile.toml](../lakefile.toml) 将仓库划分为四个职责隔离的 Lake 构建目标：
 
 | Lake 目标 | 类型 | 职责与依赖边界 |
 |---|---|---|
 | `Sts2Model` | `lean_lib` | 核心规则引擎 + 局外状态机 + 原版静态/行为内容库（零 `Sts2Proofs` / `Sts2Tests` / `Sts2Sim` / `contrib/` 导入） |
 | `Sts2Proofs` | `lean_lib` | 10 个独立形式化证明模块（单向依赖 `Sts2Model`，不参与运行时体积） |
-| `Sts2Tests` / `sts2test` | `lean_lib` / `testDriver` | `lake test` 一键执行 763 项 Lean 单元/见证测试 + 5 域 2,461 条黄金回归向量（`Sts2Tests/Data/*.tsv`） |
+| `Sts2Tests` / `sts2test` | `lean_lib` / `testDriver` | `lake test` 一键执行 772 项 Lean 单元/见证测试 + 5 域 2,461 条黄金回归向量（`Sts2Tests/Data/*.tsv`） |
 | `Sts2Sim` / `sts2sim` | `lean_lib` / `lean_exe` | 极简 CLI：卡牌程序覆盖审计、样例 Trace 导出与 `--inspect --verify`、只读原生 `.run`/`.save` 审计 |
 
 严格无环依赖顺序如下：
@@ -30,7 +32,7 @@ flowchart TD
     Run["Run (Map · Odds · Rewards · Merchant · Acquisition · Rooms · CrystalSphere · Expedition)"]
     Content["Content (Cards/* · Powers/* · Relics/* · Potions/* · Monsters/* · Characters/* · Events/* · Encounters/* · CombatPools · Registry)"]
     Proofs["Sts2Proofs (10 个独立证明模块)"]
-    Tests["Sts2Tests (5 域 763 单元/见证 + 2,461 黄金向量)"]
+    Tests["Sts2Tests (5 域 772 单元/见证 + 2,461 黄金向量)"]
     CLI["Sts2Sim (sts2sim 极简 CLI)"]
 
     Core --> Model --> Hook --> Command --> Mechanics --> Combat

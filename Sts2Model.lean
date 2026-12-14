@@ -130,6 +130,7 @@ import Sts2Model.Content.Powers.Wave6Core
 import Sts2Model.Content.Powers.Wave6Combat
 import Sts2Model.Content.Powers.Wave6CardFlow
 import Sts2Model.Content.Powers.Wave6Pools
+import Sts2Model.Content.Encounters.SeededRun
 
 namespace Sts2Model
 

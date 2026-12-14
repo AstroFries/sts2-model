@@ -6,10 +6,37 @@
 
 ---
 
+## Wave 9
+
+**当前仅按本表派单。** 先读 [交接范围与远期 TODO](./handoff.md#当前接力wave-9)，检查 [Open / Draft PR](https://github.com/EricTianC/sts2-model/pulls)。每卡一分支、一 PR；依赖未合入时从依赖分支派生，注明基线 SHA、目标分支和合入次序。已有负责人时先接力，不平行重写。
+
+| 验收组（全解锁、全发现、无自定义修饰符） | 单人 | 多人 |
+|---|---|---|
+| Standard A10 | 六角色可选，累积 A1–10，不挂恐惧模型 | 2、3、4 人；区分共享状态、玩家槽位与各自选择 |
+| Dread A10 | 同等进阶，另有恐惧模型、领域及跨幕诅咒 | 同样覆盖 2、3、4 人，核对每人效果与团队共享领域 |
+
+`NDreadScreen.cs:584,632` 单人和多人均传 10；`RunState.cs:351–356` 只在 Dread 增加 `DreadRunModel`。`NMultiplayerHostSubmenu.cs:287–324` 原版房间上限 4。每卡只断言该阶段可观察的差异；四组都要覆盖，复用参数化见证，不要求六角色全排列。9A 的 A0 样本继续回归，不扩展成其他难度的兼容框架。
+
+| 卡号 / 依赖 | 负责人独占范围（路径相对 `Sts2Model/`） | 本卡完成条件与原版入口 |
+|---|---|---|
+| **9B-1 开局** ← [9A](https://github.com/EricTianC/sts2-model/pull/33) | `Content/Encounters/SeededRun.lean`、角色开局袋、开局 CLI | `RunManager.cs:576–595,808–831`、`AscensionManager.cs:57–92`：有序席位、共享袋一次、个人袋逐人、槽位 RNG、药槽与初始诅咒、多人房间数、仅末幕不同双首领。交付生成房间后、进入首幕前的状态。 |
+| **9B-2 原始地图** ← 9A，可与 9B-1 并行 | `Run/Map.lean`、通用地图生成模块、`Sts2Proofs/MapTopology.lean` | `StandardActMap.cs:91–105,115–239`：以 `act_{幕序号}_map`（起始为 1）独立抽样，先消耗幕点型配额所需随机数，再生路径；核对起终点、分叉、交叉约束、多人长度和第二首领边。中间图不冒充最终地图。 |
+| **9B-3 定型与修图** ← 9B-2 | 地图生成模块、幕点型配额数据 | `StandardActMap.cs:105–112,252–495`、`MapPathPruning.cs`、`MapPostProcessing.cs`：按原序分配点型、剪枝修复、居中、拉开与拉直；按四个幕池比对最终坐标、类型、边和 RNG。 |
+| **9B-4 导航** ← 9B-1、9B-3 | `Content/Encounters/SeededRun.lean`、`Run/Acquisition.lean`、地图 CLI | `RunManager.cs:864–901`：接入原版地图钩子，列举合法下一步、拒绝非法边；进图不重抽房间或遗物袋。验证两种首幕、跨幕索引与末幕双首领可达。 |
+| **9C-1 入幕与进房** ← 9B-4 | `Run/Expedition.lean`、`Mechanics/Dread.lean`、`Content/Encounters/Ancients.lean` | 对照 `DreadRunModel.cs:17–81`、`RunManager.cs` 与古神源码，接通领域选择/移除、跨幕加咒、古神、未知点和事件；按玩家记录选项、房间游标与随机流。 |
+| **9C-2 队伍战斗** ← 9C-1 | `Combat/`、`Multiplayer/` 与遭遇接入处 | `MultiplayerScalingModel.cs`、`ActionQueueSet.cs`、`PlayerChoiceSynchronizer.cs`：核对人数缩放、行动顺序、选牌等待/恢复、目标与倒地；单人不走多人替身。 |
+| **9C-3 结算与终局** ← 9C-2 | `Run/Expedition.lean`、`Run/Rewards.lean`、`Run/Merchant.lean` 与 CLI | 逐人结算战斗奖励、共享资源、商店与休息，衔接下一幕和连续双首领；四组均以固定种子和显式选择重放至胜/败，比较账目、队伍状态和最终 RNG。 |
+
+**接力约定**：上表是所有权范围，不是整目录改写授权。核心变更遵守 §1，先列依据；各卡独占对应测试，汇聚文件由集成者追加。9B-1 和 9B-2 只交换幕 ID、幕索引、人数、种子及第二首领信息，不共享可变随机流。若一张卡需拆分，先更新依赖和负责人。
+
+**PR 或中断交接必填**：卡号、分支/提交、已完成和未接通的阶段、下一步入口、实际运行的检查及失败项。附可复现的规范化种子、按槽位排列的角色、模式、阶段与关键 RNG 计数；区分 C# 算例、实机快照和 Lean 自检，未核验的组合明确标记。原始录制、反编译树和临时日志不提交。
+
+---
+
 ## 1. Git 协作流程与热点文件防冲突规约
 
 1. **一任务卡 = 一独立分支 = 一小粒度 PR**：
-   - 基于最新 `main` 切分专题分支（命名如 `feat/underdocks-wave3a`、`feat/hive-wave3b`、`feat/ancients-wave4a`）。
+   - 默认基于最新 `main` 切分专题分支（如 `feat/seeded-party-wave9b1`）；依赖未合入的例外见上表。中断前推送分支并在 Draft PR 留下交接信息。
    - **单次 PR 严格限定单个 Wave**（建议每次新增 8–12 个怪物、或单个幕遭遇/抽签装配、或 10–20 件事件/古神遗物），禁止跨多幕、跨引擎大杂烩式超大 PR。
 2. **核心引擎与内容分离提交**：
    - `Sts2Model/{Core,Model,Hook,Command,Mechanics,Multiplayer,Combat,Replay,Run}/` **默认禁止在内容 PR 中改动**。
@@ -76,7 +103,7 @@
 
 ---
 
-## 4. 防冲突并行文件所有权矩阵（File Ownership Matrix）
+## 4. 历史内容波次的文件所有权矩阵
 
 各团队/Agent 可按以下文件所有权边界安全并行推进：
 
@@ -92,9 +119,9 @@
 
 ---
 
-## 5. 可认领任务卡路线图（Ready-to-Claim Waves）
+## 5. 历史任务卡（Wave 3–7，勿重复认领）
 
-按以下拆分认领，每个编号对应 1 个独立分支与 PR。串行轮换时先检查主仓库的 Open / Draft PR，有未完工作先接力；否则按最新已合并 PR 的交接和 [路线图](./handoff.md) 续做。中断时推送专题分支，在 Draft PR 留下基线、已完成范围、实际验证结果、未解问题与下一步。并行时遵守上方文件所有权矩阵。
+本表保留原任务边界与验收依据。当前任务见 [Wave 9](#wave-9)。
 
 | 任务卡编号 | 所属轨道 | 交付范围与目标 | 前置依赖 | 测试上限 | C# 参考依据（`reference/sts2/`） |
 |---|---|---|---|---:|---|
@@ -145,7 +172,8 @@
 
 ## 任务目标（Single Wave Only）
 - 波次编号与分支：`Wave <XX>` / `feat/<branch-name>`
-- 具体交付：<例如：补齐 Hive 前 10 只怪物及配套能力定义>
+- 具体交付：<复制 Wave 9 对应卡的完成条件，注明依赖 PR 和基线 SHA>
+- 验收输入：<种子、模式、有序角色列表、阶段、预期证据来源>
 
 ## 真相来源（C# Reference Only）
 - 仅依据本地 `reference/sts2/` 下对应 C# 文件实现语义：
