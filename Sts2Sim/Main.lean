@@ -130,12 +130,51 @@ private def seededStart (seed : String) (profile : SeededProfile) (characters : 
       IO.eprintln message
       return 2
 
+private def mapKind : MapPointType → String
+  | .unassigned => "unassigned" | .unknown => "unknown" | .shop => "shop"
+  | .treasure => "treasure" | .restSite => "rest_site" | .monster => "monster"
+  | .elite => "elite" | .boss => "boss" | .ancient => "ancient"
+
+open Lean in
+private def seededMapJson (seed act : String) (args : List String) : Except String Json := do
+  let some (index + 1) := act.toNat? | throw "expected act number 1, 2 or 3"
+  let (profile, rest) := match args with
+    | "--a10" :: tail => (SeededProfile.standardA10, tail)
+    | "--dread" :: tail => (.dreadA10, tail)
+    | _ => (.soloA0, args)
+  let characters := rest.takeWhile (· != "--path")
+  let run ← prepareSeededRun seed profile characters
+  let generated ← run.generateMap index
+  let mut nav := generated.nav
+  match rest.drop characters.length with
+  | [] => pure ()
+  | [_] => throw "expected a path after --path"
+  | _ :: steps =>
+    for step in steps do
+      let [x,y] := step.splitOn "," | throw s!"expected col,row, got {step}"
+      let some col := x.toNat? | throw s!"invalid map column: {x}"
+      let some row := y.toNat? | throw s!"invalid map row: {y}"
+      nav ← nav.previewStep vanillaRunRelicRegistry ⟨col,row⟩
+  let next ← nav.travelable vanillaRunRelicRegistry
+  let coord := fun (c : Sts2Model.Run.MapCoord) => Json.mkObj [("col", toJson c.col), ("row", toJson c.row)]
+  let point := fun (p : Sts2Model.Run.MapPoint) => Json.mkObj
+    [("coord", coord p.coord), ("type", toJson (mapKind p.pointType)), ("children", toJson (p.children.map coord))]
+  return Json.mkObj [
+    ("seed", toJson run.stringSeed), ("ascension", toJson profile.ascension),
+    ("dread", toJson (profile == .dreadA10)), ("characters", toJson (run.party.map (·.player.characterId.entry))),
+    ("act_number", toJson (index + 1)), ("act", toJson generated.act.id),
+    ("boss", toJson generated.act.rooms.boss), ("second_boss", toJson generated.act.rooms.secondBoss),
+    ("upfront_counter", toJson nav.runState.rngSet.upfront.counter), ("map_counter", toJson generated.mapRng.counter),
+    ("points", toJson (nav.actMap.points.map point)), ("visited", toJson (nav.visited.map coord)),
+    ("current", toJson (nav.visited.getLast?.map coord)), ("next", toJson (next.map coord))]
+
 private def usage : String :=
   String.intercalate "\n"
     [ "Usage: sts2sim <command>"
     , "  --audit-card-programs"
     , "  --seeded-start <seed> <character>  (solo A0, all unlocked and discovered)"
     , "  --seeded-start <seed> (--a10|--dread) <character>...  (1–4 in slot order, all unlocked and discovered)"
+    , "  --seeded-map <seed> <act 1–3> [--a10|--dread] <character>... [--path col,row ...]"
     , "  --export-sample-trace <out.json>"
     , "  --inspect <trace.json> [--verify] [--seek N] [--viewer P] [--approximate]"
     , "  --audit-run-history <history.run>"
@@ -148,6 +187,10 @@ def main (args : List String) : IO UInt32 := do
   | "--seeded-start" :: seed :: "--a10" :: characters => seededStart seed .standardA10 characters
   | "--seeded-start" :: seed :: "--dread" :: characters => seededStart seed .dreadA10 characters
   | ["--seeded-start", seed, character] => seededStart seed .soloA0 [character]
+  | "--seeded-map" :: seed :: act :: rest =>
+      match seededMapJson seed act rest with
+      | .ok json => IO.println json.pretty; return 0
+      | .error msg => IO.eprintln msg; return 2
   | ["--export-sample-trace", outPath] =>
       IO.FS.writeFile outPath (serializeTraceJson Sts2Sim.SampleTrace.sampleTraceBundle true)
       IO.println s!"Exported sample trace bundle (schemaVersion={traceSchemaVersion}) to {outPath}"

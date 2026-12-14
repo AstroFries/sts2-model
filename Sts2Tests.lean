@@ -69,3 +69,4 @@ import Sts2Tests.AncientWave7Tests
 import Sts2Tests.SeededRunTests
 import Sts2Tests.RawMapTests
 import Sts2Tests.MapFinalizationTests
+import Sts2Tests.SeededNavigationTests

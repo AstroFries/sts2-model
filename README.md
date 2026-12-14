@@ -34,7 +34,7 @@
 | [Sts2Model/Content/](Sts2Model/Content) | 按卡池拆分的 **717/717 (100%)** `CardDef`（`allCardDefs_allModeled` 纯内核核证）、Powers（**`304/304`（100%）**：`282` 项注册于 `powerEntries` + `22` 项 [Temporary.lean](Sts2Model/Content/Powers/Temporary.lean)，经纯内核 `allCatalogPowers_perm`、`powerEntries_nodup` 与 `allCatalogPowers_modeled` 核证）、Relics（197 个战斗钩子条目、316 个局外条目，全量 **`316/316`（100%）** 经纯内核 `allCatalogRelics_modeled` 核证；`6/6` 角色初始遗物、`48/48` 职业遗物、共享池 `118/118` 与单人古神 `101/101` 全覆盖）、Potions（**68/68** + 1 钩子）、Monsters（`114` 只）、Characters（**6/6** 全角色）、Events（**`62/62`（100%）** 全部原版普通与共享事件：`Overgrowth 13/13`、`Underdocks 12/12`、`Hive 10/10`、`Glory 9/9`、`Shared 19/19`，均经纯内核定理与 `vanillaEventEntries_nodup` 核证）、Encounters（四幕池共 80 个遭遇与 8 位古神）、`CombatPools` 与 `HashMap` `Registry.lean` |
 | [Sts2Proofs/](Sts2Proofs) | 10 个独立形式化证明模块（伤害管线、Hook 安全、牌堆守恒、能力系统、回合机与 AI 停机、多人确定性、角色机制、地图/赔率、并发时间线、房间不变量） |
 | [Sts2Tests/](Sts2Tests) | `lake test` 独立测试套：5 域入口、780 项单元/见证测试与 `Data/*.tsv`（2,461 条黄金回归向量） |
-| [Sts2Sim/](Sts2Sim) | 极简 CLI (`lake exe sts2sim`)：`--seeded-start`、`--audit-card-programs`、`--export-sample-trace`、`--inspect`、`--audit-run-history`、`--audit-act-map` |
+| [Sts2Sim/](Sts2Sim) | 极简 CLI (`lake exe sts2sim`)：`--seeded-start`、`--seeded-map`、`--audit-card-programs`、`--export-sample-trace`、`--inspect`、`--audit-run-history`、`--audit-act-map` |
 | [tools/](tools) | 轻量化 Roslyn 版本差异审计器 [Sts2VersionAudit](tools/Sts2VersionAudit) 与游戏内全量录制 Mod [Sts2StateRecorderMod](tools/Sts2StateRecorderMod) |
 | [scripts/](scripts) | `decompile_reference.py`（参考源码导出）与原版存档/历史只读审计测试 (`test_run_history_audit.py`、`test_act_map_audit.py`) |
 | [contrib/](contrib/README.md) | [实机单步出牌差分](contrib/README.md#wave-8单步出牌差分)与归档外围工具、下游参考示例（`timeline_viewer`、`silent_rl`、`observed_combat`、`examples`） |
@@ -55,6 +55,15 @@ lake exe sts2sim --seeded-start 05MF1ERX5VEU FOOL
 `--a10`（标准）和 `--dread`（恐惧，固定 A10）接受 1–4 个角色，`players` 按输入槽位排列。不带模式参数保留单人 A0 的顶层角色字段。固定全部解锁、所有幕和首领均已发现；不同账户进度可能改变结果。
 
 输出停在三幕房间生成后、首幕入幕前。两种 A10 此时尚未触发恐惧领域；队列不等于地图或行走路线。后续见 [Wave 9 协作计划](docs/collaboration.md#wave-9)。
+
+## 预览地图与路线
+
+```bash
+lake exe sts2sim --seeded-map 05MF1ERX5VEU 1 --a10 FOOL --path 3,0 0,1
+lake exe sts2sim --seeded-map FJCF0ZF4J1M1 3 --dread SILENT FOOL IRONCLAD
+```
+
+种子后指定第 1、2 或 3 幕。省略 `--path` 时，`current` 为空，`next` 只列出起点。路径按“列,行”从起点依次填写。第一个示例走到第一行后可选 `1,2` 和 `0,2`。JSON 还包含所有节点与有序子边、首领、地图与开局随机流计数。非法步骤返回退出码 2。路线预览不触发进房或结算。
 
 ## 审计原版文件
 
