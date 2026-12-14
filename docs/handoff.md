@@ -92,6 +92,7 @@
 - **Wave 5G 已收官（Shared Pool Part 2 最终 `8` 事件 → `19/19` Shared = 100%，全量 `62/62` = 100% 原版普通与共享事件全面收官）**：补齐 `FAKE_MERCHANT_MONSTER`（`allMonsterDefs_length = 114`，含 `ENRAGE_MOVE` 3 回合冷却）与 [Events/SharedB.lean](../Sts2Model/Content/Events/SharedB.lean) 最终 8 个共享事件（`CRYSTAL_SPHERE`、`FAKE_MERCHANT`、`RANWID_THE_ELDER`、`RELIC_TRADER`、`SLIPPERY_BRIDGE`、`STONE_OF_ALL_TIME`、`THE_FUTURE_OF_POTIONS`、`WELCOME_TO_WONGOS`）；[Encounters/Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 经 `allSharedEvents_modeled` 纯内核核证全部 19 个共享事件完备，[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 经 `vanillaEventEntries_length = 62` 与 `vanillaEventEntries_nodup` 核证全量 62 事件互异完备；并由 [EventSharedWave5GTests.lean](../Sts2Tests/EventSharedWave5GTests.lean) 11 项端到端回归覆盖（累计 **697/697** 单元/见证 + **2,461/2,461** 黄金向量）。
 
 ### Track E — 形式化证明补充与游戏版本追赶
+- **Wave 8（单步差分工具）**：见 [运行与结果说明](../contrib/README.md#wave-8单步出牌差分)。以本地标准单人 `full_recorder.v1` 的普通出牌为单位，独立执行动作并报告字段差异。大规模采样、整局连续回放与自动游戏不在本波范围。工具不计入 `lake test` 的覆盖统计。
 - **证明补充**：为新增引擎原语、状态转换不变量或队列/回放约束在 `Sts2Proofs/` 补齐定理，并用 `#print axioms` 核验仅依赖标准公理。
 - **游戏版本更新**：当 STS2 发布新补丁时，先用 [scripts/decompile_reference.py](../scripts/decompile_reference.py) 重建新 `reference/sts2/`，再用 `tools/Sts2VersionAudit` 执行 `--inventory` 与 `--diff` 精准定位变动类与钩子签名。
 
