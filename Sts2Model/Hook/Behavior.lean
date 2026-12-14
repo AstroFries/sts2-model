@@ -156,7 +156,7 @@ inductive CardPileHookStep where
   | moveZeroCostDrawToHand (player : PlayerId) (count : Nat)
   | generateDistinctFromList (player : PlayerId) (entries : List String) (count : Nat)
       (pile : PileType := .hand) (position : CardPilePosition := .bottom)
-      (freeThisTurn : Bool := false)
+      (freeThisTurn : Bool := false) (withReplacement : Bool := false)
   | pullAndUpgradeRandomDiscardAttacks (player : PlayerId) (count : Nat)
   | transformRandomHandCards (player : PlayerId) (fromEntry toEntry : String) (count : Nat)
   deriving Repr, DecidableEq
@@ -210,6 +210,7 @@ inductive BeforeHandDrawEffect where
   /-- Fixed choice screen. The chosen card applies a power without entering a pile. -/
   | choosePower (offers : List (String × PowerInstance × Nat))
   | generate (model : String) (count : Nat) (pile : PileType := .hand) (position : CardPilePosition := .bottom)
+      (noCreator : Bool := false)
   | generateBatch (models : List (String × Nat)) (pile : PileType := .hand)
       (position : CardPilePosition := .bottom) (requireOngoing : Bool := false)
   | generateRandomFromList (entries : List String) (count : Nat) (upgradedCount : Nat := 0)

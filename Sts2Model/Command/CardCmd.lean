@@ -525,12 +525,22 @@ def executeCardPileHookSteps (cs : CombatState) (reg : BehaviorRegistry) (steps 
                     { p with combatState := p.combatState.map fun st =>
                         { st with piles := (moveExistingCardToHand st.piles card.instanceId).1 } }) withRng
         | _, _ => s
-    | .generateDistinctFromList pid entries count pile pos freeThisTurn =>
+    | .generateDistinctFromList pid entries count pile pos freeThisTurn withReplacement =>
         if !s.isInProgress || s.isEnding || isCombatEnding s reg modSubscribers || entries.isEmpty || count == 0 then s
         else match s.combatCardGenerationRng with
         | none => s
         | some genRng => Id.run do
-            let (picked, nextRng) := Rng.takeRandom entries count genRng
+            let (picked, nextRng) :=
+              if withReplacement then
+                Id.run do
+                  let mut rng := genRng
+                  let mut acc : Array String := #[]
+                  for _ in [:count] do
+                    let (item?, r1) := rng.nextItem entries
+                    rng := r1
+                    if let some e := item? then acc := acc.push e
+                  return (acc.toList, rng)
+              else Rng.takeRandom entries count genRng
             let mut allocated := { s with combatCardGenerationRng := some nextRng }
             let mut cards : Array CardInstance := #[]
             for entry in picked do

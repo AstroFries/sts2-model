@@ -219,11 +219,11 @@ def afterEnergyReset (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId
 
 def applyOneBeforeHandDrawEffect (state : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (mods : List (ModId × ModelId)) : BeforeHandDrawEffect → Except String CombatState
-  | .generate model count pile pos => pure <| count.fold (fun _ _ s =>
+  | .generate model count pile pos noCreator => pure <| count.fold (fun _ _ s =>
       if !s.isInProgress then s
       else match makeCardFromReg reg model pid s.nextInstanceId with
         | none => s
-        | some card => finishGeneratedCard (fun _ => reg) s.allocInstanceId.2 card (some pid) pile pos) state
+        | some card => finishGeneratedCard (fun _ => reg) s.allocInstanceId.2 card (if noCreator then none else some pid) pile pos) state
   | .generateBatch models pile pos requireOngoing => do
       if state.isInProgress && !(requireOngoing && isCombatEnding state reg mods) then
         let mut s := state

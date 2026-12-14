@@ -55,7 +55,23 @@ def vulnerableBehavior (cs : CombatState) : HookBehavior :=
               | some p => p.creatureId != t.id &&
                   p.relics.any fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_PHROG"
               | none   => false
-            if hasPaperPhrog then Dec.ofScaled 175 2 else baseMul
+            let afterPhrog := if hasPaperPhrog then Dec.ofScaled 175 2 else baseMul
+            let crueltyOwner : Option (CreatureId × Int) :=
+              match dealer with
+              | none => none
+              | some d =>
+                  match d.getPower (ModelId.mkPower "CRUELTY_POWER") with
+                  | some p => some (d.id, p.amount)
+                  | none =>
+                      match (d.petOwnerId.bind cs.findPlayer).bind (fun p => cs.findCreature p.creatureId) with
+                      | some ownerC => (ownerC.getPower (ModelId.mkPower "CRUELTY_POWER")).map fun p => (ownerC.id, p.amount)
+                      | none => none
+            let afterCruelty := match crueltyOwner with
+              | some (cid, amt) => if t.id != cid then afterPhrog.add (Dec.ofScaled amt 2) else afterPhrog
+              | none => afterPhrog
+            if t.hasPower (ModelId.mkPower "DEBILITATE_POWER") then
+              afterCruelty.add (afterCruelty.sub Dec.one)
+            else afterCruelty
           else Dec.one
       | _, _ => Dec.one
     afterSideTurnEnd := fun ctx _ side _ =>
@@ -82,7 +98,10 @@ def weakBehavior (cs : CombatState) : HookBehavior :=
             let hasPaperKrane :=
               ((target.bind (·.playerId)).bind cs.findPlayer).any fun p =>
                 p.relics.any fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_KRANE"
-            if hasPaperKrane then Dec.ofScaled 60 2 else Dec.ofScaled 75 2
+            let baseMul := if hasPaperKrane then Dec.ofScaled 60 2 else Dec.ofScaled 75 2
+            if d.hasPower (ModelId.mkPower "DEBILITATE_POWER") then
+              baseMul.sub (Dec.one.sub baseMul)
+            else baseMul
           else Dec.one
       | _, _ => Dec.one
     afterSideTurnEnd := fun ctx _ side _ =>

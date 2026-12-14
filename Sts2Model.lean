@@ -126,6 +126,7 @@ import Sts2Model.Content.Events.Hive
 import Sts2Model.Content.Events.Glory
 import Sts2Model.Content.Events.SharedA
 import Sts2Model.Content.Events.SharedB
+import Sts2Model.Content.Powers.Wave6Core
 
 namespace Sts2Model
 
