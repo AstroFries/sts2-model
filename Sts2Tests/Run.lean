@@ -35,6 +35,7 @@ import Sts2Tests.EventSharedWave5GTests
 import Sts2Tests.AncientWave7Tests
 import Sts2Tests.SeededRunTests
 import Sts2Tests.RawMapTests
+import Sts2Tests.MapFinalizationTests
 
 namespace Sts2Tests.RunDomain
 
@@ -78,7 +79,8 @@ def unitTests : List (String × Bool) :=
     Sts2Tests.EventSharedWave5GTests.allEventSharedWave5GTests ++
     Sts2Tests.AncientWave7Tests.allAncientWave7Tests ++
     Sts2Tests.SeededRunTests.allSeededRunTests ++
-    Sts2Tests.RawMapTests.allRawMapTests
+    Sts2Tests.RawMapTests.allRawMapTests ++
+    Sts2Tests.MapFinalizationTests.allMapFinalizationTests
 
 def corpus : Sts2Tests.Corpus.CorpusSpec := Sts2Tests.Corpus.runCorpus
 

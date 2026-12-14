@@ -9,6 +9,7 @@
 -/
 import Sts2Model.Run.Expedition
 import Sts2Model.Run.MapGeneration
+import Sts2Model.Run.MapFinalization
 
 namespace Sts2Proofs
 
@@ -333,5 +334,36 @@ theorem rawStep_local (ps : List MapPoint) (src dst : MapCoord) (draw : List Nat
 theorem nextCoord_succeeds (ps : List MapPoint) (src : MapCoord) (r : Rng) :
     ∃ dst next, StandardMap.nextCoord ps src r = .ok (dst, next) := by
   exact rawStep_exists ps src _ (Rng.unstableShuffle_perm _ r)
+
+/-- Removing a pruned node removes every incident edge, leaving the other
+    children in their original order. -/
+theorem prunePoint_incidence (m : ActMap) (c : MapCoord) (p : MapPoint)
+    (mem : p ∈ (StandardMap.removePoint m c).points) :
+    p.coord ≠ c ∧ c ∉ p.children ∧ ∃ old ∈ m.points, old.coord = p.coord ∧
+      old.pointType = p.pointType ∧ p.children = old.children.filter (· != c) := by
+  simp only [StandardMap.removePoint, List.mem_filterMap] at mem
+  obtain ⟨old,h,eq⟩ := mem
+  split at eq
+  · contradiction
+  next ne =>
+    cases eq
+    exact ⟨by simpa using ne, by simp, old,h,rfl,rfl,rfl⟩
+
+/-- Moving a point horizontally cannot alter the sequence of room types,
+    floor numbers, or destination rows of any outgoing edges. -/
+theorem relocate_preserves_layers (m : ActMap) (f : MapCoord → Nat) :
+    let project := fun p : MapPoint => (p.coord.row, p.pointType, p.children.map MapCoord.row)
+    (StandardMap.relocate m f).points.map project = m.points.map project := by
+  simp only [StandardMap.relocate, List.map_map]
+  apply List.map_congr_left
+  intro p _
+  simp only [Function.comp_apply]
+  have stable (c : MapCoord) :
+      (if c.row == 0 || c.row ≥ m.mapLength then c else { c with col := f c }).row = c.row := by
+    split <;> rfl
+  simp only [stable, List.map_map]
+  congr 2
+  apply List.map_congr_left
+  exact fun c _ => stable c
 
 end Sts2Proofs
