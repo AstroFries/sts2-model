@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """
-Local HTTP Server for the STS2 Timeline-Style History Viewer & Lean-4 Compression Explorer.
-Uses only Python standard library (`http.server`) and caches compiled slim bundles under
-`.agent_works/timeline_viewer_cache/` so mainline files remain untouched.
+Local STS2 timeline viewer. Slim projections are cached separately from on-demand
+Lean differential replay, which always reads the selected combat from the source.
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
-import os
-import sys
 import urllib.parse
+import zlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,15 +19,27 @@ from typing import Any
 
 VIEWER_DIR = Path(__file__).resolve().parent
 ROOT_DIR = VIEWER_DIR.parents[1]
-sys.path.insert(0, str(ROOT_DIR))
 
-from tools.Sts2TimelineViewer.lean_compressor import LeanCatalog, build_slim_doc, compress_recording
+if __package__:
+    from . import differential
+    from .lean_compressor import LeanCatalog, build_slim_doc, compress_recording
+    from .recording import ARCHIVE_SUFFIXES, DELTA_SUFFIX, XZ_SUFFIX, recording_lines, recording_range
+else:
+    import differential
+    from lean_compressor import LeanCatalog, build_slim_doc, compress_recording
+    from recording import ARCHIVE_SUFFIXES, DELTA_SUFFIX, XZ_SUFFIX, recording_lines, recording_range
 
 CACHE_DIR = ROOT_DIR / ".agent_works" / "timeline_viewer_cache"
 DEFAULT_RECORDING_DIRS = [
     ROOT_DIR / "reference" / "state_recordings",
     Path.home() / ".local/share/Steam/steamapps/common/Slay the Spire 2/state_recordings",
 ]
+
+
+def _revision(path: Path) -> str:
+    stat = path.stat()
+    identity = f"{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}"
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 class ViewerState:
@@ -47,7 +58,10 @@ class ViewerState:
         for d in self.recording_dirs:
             if not d.exists():
                 continue
-            for p in sorted(d.glob("*.ndjson"), key=lambda x: x.name, reverse=True):
+            recordings = (p for p in d.iterdir() if p.name.endswith(ARCHIVE_SUFFIXES) and p.is_file())
+            # Archived originals may live one level below the recorder's output directory.
+            recordings = list(recordings) + list(d.glob("*/*" + XZ_SUFFIX))
+            for p in sorted(recordings, key=lambda x: x.name, reverse=True):
                 rp = p.resolve()
                 if rp in seen_paths:
                     continue
@@ -56,17 +70,16 @@ class ViewerState:
                 # Quick first-line peek for characters & timestamp
                 chars: list[str] = []
                 try:
-                    with p.open("r", encoding="utf-8") as f:
-                        first = f.readline().strip()
-                        if first:
-                            d0 = json.loads(first)
-                            rs = (d0.get("state_snapshot") or {}).get("run_state") or {}
-                            for pl in rs.get("players") or []:
-                                cid = pl.get("character_id")
-                                if cid:
-                                    chars.append(cid.replace("CHARACTER.", ""))
-                except Exception:
-                    pass
+                    first = next(recording_lines(p), None)
+                    if first:
+                        d0 = json.loads(first)
+                        rs = (d0.get("state_snapshot") or {}).get("run_state") or {}
+                        for pl in rs.get("players") or []:
+                            cid = pl.get("character_id")
+                            if cid:
+                                chars.append(cid.replace("CHARACTER.", ""))
+                except Exception as exc:
+                    chars.append(f"Read error: {exc}")
                 items.append({
                     "id": p.name,
                     "path": str(p),
@@ -79,53 +92,49 @@ class ViewerState:
         return items
 
     def find_recording_path(self, file_id: str) -> Path | None:
+        if Path(file_id).name != file_id or not file_id.endswith(ARCHIVE_SUFFIXES):
+            return None
         for d in self.recording_dirs:
-            candidate = d / file_id
-            if candidate.exists():
-                return candidate
+            for candidate in (d / file_id, *d.glob("*/" + file_id)):
+                if candidate.is_file():
+                    return candidate
         return None
 
     def get_compiled_recording(self, file_id: str) -> dict[str, Any]:
-        if file_id in self.memory_cache:
-            data = self.memory_cache[file_id]
-            self._ensure_slim_artifacts(file_id, data)
-            return data
-
         path = self.find_recording_path(file_id)
         if path is None:
             raise FileNotFoundError(f"Recording not found: {file_id}")
 
-        cache_file = CACHE_DIR / f"{path.name}.cache.json"
-        comp_mtime = (VIEWER_DIR / "lean_compressor.py").stat().st_mtime
-        if (
-            cache_file.exists()
-            and cache_file.stat().st_mtime >= path.stat().st_mtime
-            and cache_file.stat().st_mtime >= comp_mtime
-        ):
-            data = json.loads(cache_file.read_text(encoding="utf-8"))
-            self._ensure_slim_artifacts(path.name, data)
-            self.memory_cache[file_id] = data
-            return data
+        revision = _revision(path)
+        cached = self.memory_cache.get(file_id)
+        if cached and cached["revision"] == revision:
+            return cached
 
-        data = compress_recording(path, self.catalog)
-        try:
+        cache_file = CACHE_DIR / f"{path.name}.cache.json"
+        codec_mtime = max((VIEWER_DIR / name).stat().st_mtime_ns for name in ("recording.py", "lean_compressor.py"))
+        data = None
+        if cache_file.exists() and cache_file.stat().st_mtime_ns >= max(path.stat().st_mtime_ns, codec_mtime):
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+        if not data or data.get("revision") != revision:
+            data = compress_recording(path, self.catalog)
+            if _revision(path) != revision:
+                raise ValueError("录制文件在读取时已更改，请刷新。")
+            data["revision"] = revision
             cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            self._ensure_slim_artifacts(path.name, data)
-        except Exception:
-            pass
-        # Keep up to 3 large recordings in memory
-        if len(self.memory_cache) >= 3:
-            oldest = next(iter(self.memory_cache))
-            self.memory_cache.pop(oldest, None)
+        if len(self.memory_cache) >= 3 and file_id not in self.memory_cache:
+            self.memory_cache.pop(next(iter(self.memory_cache)))
         self.memory_cache[file_id] = data
         return data
 
     def _ensure_slim_artifacts(self, file_name: str, data: dict[str, Any]) -> tuple[Path, Path]:
-        base_name = file_name.replace(".full.ndjson", "").replace(".ndjson", "")
+        # Compressed and plain sessions with the same stem may have different contents.
+        base_name = file_name.removesuffix(".gz").removesuffix(".xz").removesuffix(".ndjson")
         slim_path = CACHE_DIR / f"{base_name}.slim.json"
         gz_path = CACHE_DIR / f"{base_name}.slim.json.gz"
-        if not slim_path.exists() or not gz_path.exists():
-            slim_doc = build_slim_doc(data["source_file"], data["run_snapshots"], data["steps"])
+        cache_file = CACHE_DIR / f"{file_name}.cache.json"
+        if (not slim_path.exists() or not gz_path.exists() or not cache_file.exists()
+                or slim_path.stat().st_mtime_ns < cache_file.stat().st_mtime_ns):
+            slim_doc = build_slim_doc(data["source_file"], data["run_snapshots"], data["steps"], data["version_metadata"])
             slim_bytes = json.dumps(slim_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             slim_path.write_bytes(slim_bytes)
             gz_path.write_bytes(gzip.compress(slim_bytes))
@@ -163,52 +172,70 @@ def create_handler(state: ViewerState):
                 })
                 return
 
-            if route == "/api/recording":
-                file_id = (query.get("id") or [""])[0]
-                if not file_id:
-                    self._send_json({"error": "Missing id parameter"}, HTTPStatus.BAD_REQUEST)
+            file_id = query.get("id", [""])[0]
+            revision = query.get("revision", [None])[0]
+            if route in ("/api/analyze", "/api/witness", "/api/raw"):
+                path = state.find_recording_path(file_id)
+                if path is None:
+                    self._send_json({"error": "未找到录制文件。"}, HTTPStatus.NOT_FOUND)
+                    return
+                param = "seq" if route == "/api/raw" else "combat"
+                try:
+                    index = int(query.get(param, [""])[0])
+                    if index < 1:
+                        raise ValueError
+                except ValueError:
+                    self._send_json({"error": f"{param} 必须为正整数。"}, HTTPStatus.BAD_REQUEST)
                     return
                 try:
+                    initial = _revision(path)
+                    if revision and revision != initial:
+                        self._stale()
+                        return
+                    if route == "/api/raw":
+                        raw = next(recording_range(path, index, index), None)
+                    elif route == "/api/analyze":
+                        raw = json.dumps(differential.analyze(path, index), ensure_ascii=False).encode()
+                    else:
+                        raw = json.dumps(differential.witness(path, index), ensure_ascii=False, indent=2).encode()
+                    if _revision(path) != initial:
+                        self._stale()
+                    elif raw is None:
+                        self._send_json({"error": f"未找到事件 #{index}。"}, HTTPStatus.NOT_FOUND)
+                    else:
+                        download = f"combat-{index}.witness.json" if route == "/api/witness" else None
+                        self._send_json_bytes(raw, download=download)
+                except (ValueError, EOFError, zlib.error) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.UNPROCESSABLE_ENTITY)
+                except (OSError, RuntimeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+                return
+
+            if route == "/api/recording":
+                try:
                     bundle = state.get_compiled_recording(file_id)
-                    # Return metadata, metrics, combats index, run_snapshots, and lightweight step headers
-                    light_steps = [
-                        {
-                            "idx": idx,
-                            "seq": s["seq"],
-                            "combat_index": s["combat_index"],
-                            "combat_step_idx": s["combat_step_idx"],
-                            "active_action_id": s["active_action_id"],
-                            "active_action_class": s["active_action_class"],
-                            "event_kind": s["event_kind"],
-                            "category": s["category"],
-                            "label": s["label"],
-                            "card_entry": s.get("card_entry"),
-                            "is_tier2_modeled": s.get("is_tier2_modeled"),
-                            "compression_mode": s["compression_mode"],
-                            "lean_rule": s["lean_rule"],
-                            "stored_state_bytes": s["stored_state_bytes"],
-                            "fnv1a_hex": s["fnv1a_hex"],
-                            "round_number": (s["combat_state_full"] or {}).get("round_number"),
-                            "current_side": (s["combat_state_full"] or {}).get("current_side"),
-                        }
-                        for idx, s in enumerate(bundle["steps"])
-                    ]
+                    # The browser only needs an event index; snapshots stay on the server.
+                    fields = ("seq", "combat_index", "combat_step_idx", "category", "label",
+                              "has_on_play", "compression_mode", "stored_state_bytes", "fnv1a_hex")
                     self._send_json({
                         "source_file": bundle["source_file"],
+                        "revision": bundle["revision"],
+                        "version_metadata": bundle["version_metadata"],
                         "metrics": bundle["metrics"],
                         "combats": bundle["combats"],
-                        "run_snapshots": bundle["run_snapshots"],
-                        "steps": light_steps,
+                        "steps": [{key: s[key] for key in fields} for s in bundle["steps"]],
                     })
                 except Exception as ex:
                     self._send_json({"error": str(ex)}, HTTPStatus.INTERNAL_SERVER_ERROR)
                 return
 
             if route == "/api/step":
-                file_id = (query.get("id") or [""])[0]
                 idx_str = (query.get("idx") or ["0"])[0]
                 try:
                     bundle = state.get_compiled_recording(file_id)
+                    if revision and revision != bundle["revision"]:
+                        self._stale()
+                        return
                     idx = max(0, min(int(idx_str), len(bundle["steps"]) - 1))
                     step = bundle["steps"][idx]
                     prev_step = bundle["steps"][idx - 1] if idx > 0 else None
@@ -232,7 +259,6 @@ def create_handler(state: ViewerState):
                 return
 
             if route in ("/api/slim", "/api/slim_gz"):
-                file_id = (query.get("id") or [""])[0]
                 try:
                     bundle = state.get_compiled_recording(file_id)
                     slim_path, gz_path = state._ensure_slim_artifacts(bundle["source_file"], bundle)
@@ -258,10 +284,19 @@ def create_handler(state: ViewerState):
 
             self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
 
+        def _stale(self) -> None:
+            self._send_json({"error": "录制文件已更改，请刷新后重新分析。"}, HTTPStatus.CONFLICT)
+
         def _send_json(self, obj: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
-            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self._send_json_bytes(json.dumps(obj, ensure_ascii=False).encode(), status)
+
+        def _send_json_bytes(self, raw: bytes, status: HTTPStatus = HTTPStatus.OK,
+                             download: str | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            if download:
+                self.send_header("Content-Disposition", f'attachment; filename="{download}"')
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -273,7 +308,7 @@ def create_handler(state: ViewerState):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="STS2 Timeline History Viewer & Lean-4 Compression Explorer")
+    parser = argparse.ArgumentParser(description="STS2 Timeline Viewer & Lean Differential Replay")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     parser.add_argument("--dir", action="append", default=[], help="Additional recording directory")

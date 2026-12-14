@@ -7,7 +7,7 @@
 
 | 目录 | 来源 | 说明 |
 |---|---|---|
-| `timeline_viewer/` | 原 `tools/Sts2TimelineViewer/` | 基于 Web 的全量录制时间线检视器与 3 层无损压缩器 |
+| [`timeline_viewer/`](timeline_viewer/) | 原 `tools/Sts2TimelineViewer/` | 已接入当前主线。实录随机检视、Lean 战斗差分、见证提取与无损残差归档 |
 | `silent_rl/` | 原 `SilentRL.lean`、`SilentTraining.lean`、`check_silent_rl.py`、`silent_rl.md` | 固定课程单人猎手 JSONL 下游示例环境 |
 | `observed_combat/` | [单步出牌差分](observed_combat/diff_card_plays.py)与 [Lean 执行器](observed_combat/CardStep.lean)使用当前接口；旧观测查看器与 Survivor 实验仍归档 | 对比实机与 Lean 的出牌结果 |
 | `examples/` | 原 `ModTemplates.lean`、`ReplayAnalyzerExample.lean` | Mod 开发者模板与局后迟打易伤/反事实求解下游参考 |
