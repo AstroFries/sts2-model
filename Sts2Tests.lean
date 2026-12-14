@@ -65,3 +65,4 @@ import Sts2Tests.PowerWave6ATests
 import Sts2Tests.PowerWave6BTests
 import Sts2Tests.PowerWave6CTests
 import Sts2Tests.PowerWave6DTests
+import Sts2Tests.AncientWave7Tests

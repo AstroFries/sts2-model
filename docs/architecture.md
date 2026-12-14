@@ -12,7 +12,7 @@
 |---|---|---|
 | `Sts2Model` | `lean_lib` | 核心规则引擎 + 局外状态机 + 原版静态/行为内容库（零 `Sts2Proofs` / `Sts2Tests` / `Sts2Sim` / `contrib/` 导入） |
 | `Sts2Proofs` | `lean_lib` | 10 个独立形式化证明模块（单向依赖 `Sts2Model`，不参与运行时体积） |
-| `Sts2Tests` / `sts2test` | `lean_lib` / `testDriver` | `lake test` 一键执行 752 项 Lean 单元/见证测试 + 5 域 2,461 条黄金回归向量（`Sts2Tests/Data/*.tsv`） |
+| `Sts2Tests` / `sts2test` | `lean_lib` / `testDriver` | `lake test` 一键执行 763 项 Lean 单元/见证测试 + 5 域 2,461 条黄金回归向量（`Sts2Tests/Data/*.tsv`） |
 | `Sts2Sim` / `sts2sim` | `lean_lib` / `lean_exe` | 极简 CLI：卡牌程序覆盖审计、样例 Trace 导出与 `--inspect --verify`、只读原生 `.run`/`.save` 审计 |
 
 严格无环依赖顺序如下：
@@ -30,7 +30,7 @@ flowchart TD
     Run["Run (Map · Odds · Rewards · Merchant · Acquisition · Rooms · CrystalSphere · Expedition)"]
     Content["Content (Cards/* · Powers/* · Relics/* · Potions/* · Monsters/* · Characters/* · Events/* · Encounters/* · CombatPools · Registry)"]
     Proofs["Sts2Proofs (10 个独立证明模块)"]
-    Tests["Sts2Tests (5 域 752 单元/见证 + 2,461 黄金向量)"]
+    Tests["Sts2Tests (5 域 763 单元/见证 + 2,461 黄金向量)"]
     CLI["Sts2Sim (sts2sim 极简 CLI)"]
 
     Core --> Model --> Hook --> Command --> Mechanics --> Combat
@@ -79,7 +79,7 @@ flowchart TD
    - [第三幕怪物](../Sts2Model/Content/Monsters/Act3.lean) 区分死亡替换与原位复活：Axebot 重新分配实例和生命值，Test Subject 则保留实例、打断原意图并在敌方行动时复活。`allGloryMonsters_modeled` 以统一目录核对第三幕名单，跨幕构装体不重复注册。
    - [第三幕遭遇](../Sts2Model/Content/Encounters/Glory.lean) 用 `gloryActSpec` 驱动 `generateActRooms`。`gloryEncounterRoster_exact` 核对所有可能成员（含召唤物），并不要求它们全部开场。幕抽签用 UpFront，卷轴开场用遭遇独立流，逐只生命值用 Niche，三个流互不替代。
    - [SharedPools.lean](../Sts2Model/Content/Characters/SharedPools.lean) 与 [Verify.lean](../Sts2Model/Content/Characters/Verify.lean) 提供通用 `CharacterTemplate` / `CharacterPoolData` 范式，已全量覆盖 6 名角色（Ironclad / Silent / Defect / Necrobinder / Regent / Fool）；[Ancients.lean](../Sts2Model/Content/Encounters/Ancients.lean)、[Acts.lean](../Sts2Model/Content/Encounters/Acts.lean) 与 [Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 分别承载 `AncientSpec`、幕遭遇构造与 Act 1 Overgrowth 全量 22/22 遭遇及 `overgrowthActSpec` 抽签。
-   - `ActRoomSet.ancient` 是抽中的 ID。`ancientSpecsForAct` 将其映射到八位古神的标准单人规则（Darv 跨二、三幕）。`Expedition.enterResolvedAncient` 验证外部给出的三个显示槽，不重复采样。`AncientSpec.entryHp` 可在治疗前重置生命；`chooseAncientRelic` 将可选的永久牌 ID 交给通用拾取流程。`ancient_reset_missing_hp` 和 `ancient_entry_hp_bounds` 核证取整与生命边界。
+   - `generateActRooms` 用 `UpFront` 选定 `ActRoomSet.ancient`。`Expedition.enterNativeAncient` 用独立的 `ActRoomSet.eventRng` 抽出三个显示槽，随后与回放入口 `enterResolvedAncient` 共用当前幕校验、治疗和领取流程。Darv 跨二、三幕，Dusty Tome 展示时另消耗玩家 `Rewards`。`nextItem_mem` 与 `takeRandom_distinct_eligible` 核证候选归属与洗牌截取不重复，`ancient_reset_missing_hp` 和 `ancient_entry_hp_bounds` 核证治疗边界。
    - 遗物拾取可暂停在 `.relicCardChoice`（单张可跳过）、`.relicBundleChoice`（整包必选）或 `.relicCardGrid`（按选择顺序逐张加入），选完恢复原阶段。三者使用玩家 `Rewards` 流，但不是 `CardReward`。`EffectEnv` 提供解锁角色及局外卡池，不沿用战斗生成排除表。随机变换另用 `Transformations`，定牌变换不消耗随机数。
    - `execEnemyTurnResumable` 将下一玩家回合的选牌请求交回 `Expedition` 和 `Timeline`。续体保留未执行的监听者和阶段，回答后不重复抽牌、耗能或生成候选。
 

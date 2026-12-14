@@ -23,7 +23,7 @@ sts2_ideal/
 │   ├── Catalog/      # 静态目录 Relics (316) / Powers (304) / TemporaryPowers (22) 与 Verify.lean
 │   └── Content/      # Cards/ (717 CardDef)、Powers/、Relics/、Potions/、Monsters/、Characters/、Encounters/、Registry
 ├── Sts2Proofs/       # 10 个独立形式化证明模块（全项目零 sorry / zero axiom / zero native_decide）
-├── Sts2Tests/        # 独立测试套 (`lake test`)：340 项单元/见证测试 + 2,460 条黄金回归向量 (`Data/*.tsv`)
+├── Sts2Tests/        # 独立测试套 (`lake test`)：763 项单元/见证测试 + 2,461 条黄金回归向量 (`Data/*.tsv`)
 ├── Sts2Sim/          # 极简可执行 CLI (`lake exe sts2sim`)
 ├── scripts/          # `decompile_reference.py` 与原生存档只读审计测试 (`test_*_audit.py`)
 ├── tools/            # `Sts2VersionAudit/` (Roslyn 版本行为索引/diff) 与 `Sts2StateRecorderMod/`
@@ -46,7 +46,7 @@ sts2_ideal/
 lake build
 lake build sts2test
 
-# 2. 一键运行全量 340 项单元/见证测试 + 2,460 条黄金回归向量
+# 2. 一键运行全量 763 项单元/见证测试 + 2,461 条黄金回归向量
 lake test
 
 # 3. 审计全量 717 卡牌行为覆盖及导出/验证 Trace
@@ -229,7 +229,9 @@ Confused 只在拥有者实际抽到牌时随机修改该牌的本场费用。Sn
 
 `Expedition.startShrinkerBeetleWeak` 消耗 Niche 流抽取甲虫生命。甲虫首招施加无限 Shrink，再交替 Chomp 和 Stomp；Beetle Juice 对敌人施加 4 层。Shrink 只影响持有者的动力攻击，有限层数在持有者一侧回合结束时减少；真实死亡的非玩家施加者会移除其 Shrink。回放需要有效的层数和施加者 ID，不猜来源。
 
-从 `generateActRooms` 取得 `ancient` 后，在幕起点调用 `s.enterResolvedAncient id offers`。这是标准单人入口，不代抽选项，也不支持 Blitz、修改器或多人。`offers` 依显示顺序传三个 `ModelId.mkRelic`；只有 Orobas 在没有可升级的初始遗物和初始卡时，第三槽传 `orobasLockedOption`。Neow 前两槽为正面选项，最后一槽为诅咒选项，治疗从零生命起算。Darv 仅二幕可提供 Ectoplasm 和 Sozu，Dusty Tome 只能在最后一槽。
+标准单人局在幕起点调用 `s.enterNativeAncient rooms`，其中 `rooms` 是 `generateActRooms` 返回的 `ActRoomSet`。八位古神均直接使用表中已选的 `ancient`，按本局种子抽出三个显示槽，不再消耗 `UpFront`。Sea Glass 的角色自动抽取；Dusty Tome 展示时仍须提供玩家 `Rewards` 流。缺少古神、幕不匹配、重复进入、Blitz、修改器或多人都会报错。
+
+若已知显示结果，调用 `s.enterResolvedAncient id offers`，不重新抽签。`offers` 依显示顺序传三个 `ModelId.mkRelic`；只有 Orobas 在没有可升级的初始遗物和初始卡时，第三槽传 `orobasLockedOption`。Neow 前两槽为正面选项，最后一槽为诅咒选项，治疗从零生命起算。Darv 仅二幕可提供 Ectoplasm 和 Sozu，Dusty Tome 只能在最后一槽。
 
 用 `s.step vanillaEffectEnv (.chooseAncientRelic slot)` 领取，槽位从 0 开始。`AncientSpec.supportedPickups` 列出可领取项，拒绝未实现效果。Tanx 的 Tri-Boomerang 若有超过三张可附魔攻击牌，必须提交三张不同的永久牌实例，例如 `.chooseAncientRelic 2 (some [8, 1, 4])`；恰好三张时省略选择。成功后 `.leaveRoom`。
 

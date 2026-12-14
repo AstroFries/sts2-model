@@ -131,6 +131,27 @@ theorem nextItem_nonempty {α : Type} (x : α) (xs : List α) (r : Rng) :
   rw [List.getElem?_eq_getElem hlt]
   exact ⟨rfl, rfl⟩
 
+/-- A weighted slot can repeat candidates in its pool, but cannot introduce a new one. -/
+theorem nextItem_mem {α : Type} {pool : List α} {r : Rng} {a : α}
+    (h : (r.nextItem pool).1 = some a) : a ∈ pool := by
+  cases pool with
+  | nil => simp [Rng.nextItem] at h
+  | cons x xs =>
+    simp only [Rng.nextItem] at h
+    exact List.mem_of_getElem? h
+
+/-- Shuffled displays (Neow's positives, Tanx, Nonupeipe) take exactly the
+    requested number of distinct eligible options when there are enough. -/
+theorem takeRandom_distinct_eligible {α : Type} (pool : List α) (n : Nat) (r : Rng)
+    (unique : pool.Nodup) (enough : n ≤ pool.length) :
+    let shown := (Rng.takeRandom pool n r).1
+    shown.length = n ∧ shown.Nodup ∧ shown ⊆ pool := by
+  have perm := Rng.unstableShuffle_perm pool r
+  change ((Rng.unstableShuffle pool r).1.take n).length = n ∧
+    ((Rng.unstableShuffle pool r).1.take n).Nodup ∧ (Rng.unstableShuffle pool r).1.take n ⊆ pool
+  exact ⟨by rw [List.length_take, perm.length_eq, Nat.min_eq_left enough],
+    (perm.nodup_iff.mpr unique).take, fun _ hm => perm.mem_iff.mp (List.mem_of_mem_take hm)⟩
+
 theorem rollSpawnHp_consumes_one (cs : CombatState) (spec rolled : SpawnMonsterSpec)
     (factor : Dec) (rng next : Rng)
     (h : Sts2Model.Command.rollSpawnHp cs spec factor rng = .ok (rolled, next)) :
