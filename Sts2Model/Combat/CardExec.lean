@@ -111,7 +111,11 @@ def runMonsterRoomEntry (env : EffectEnv) (cs : CombatState) : CombatState :=
   let prepared := cs.enemies.foldl (fun state enemy =>
     let mid := (enemy.monster.map (·.modelId)).getD enemy.modelId
     match env.monsterBlueprint mid with
-    | some bp => (runEffectM env state none enemy.id none none 0 [] bp.afterAddedToRoom).1
+    | some bp =>
+      let ctx := env.toEffectCtx none enemy.id none none none none 0
+      match EffectM.runSync ctx { combat := state } bp.afterAddedToRoom with
+      | .ok result => result.combat
+      | .error msg => { state with deathEffectError := some msg }
     | none => state) { cs with isInProgress := false }
   { prepared with isInProgress := cs.isInProgress }
 
@@ -1288,7 +1292,8 @@ private def setupTurns (env : EffectEnv) (cs : CombatState) (players : List Play
 
 /-- End the round and run enemy AI, retaining the next turn's choice continuation. -/
 def execEnemyTurnResumable (env : EffectEnv) (cs : CombatState) (stepIdx : Nat := 0)
-    (choiceStream : ChoiceStream := []) (sync : PlayerChoiceSynchronizer := {}) :
+    (choiceStream : ChoiceStream := []) (sync : PlayerChoiceSynchronizer := {})
+    (deferPlayerSetup : Bool := false) :
     Except String HeadlessCardResult := do
   let result := fun combat history attributions stream outcome =>
     ({ combat, accepted := true, history, attributions, stream, sync, outcome } : HeadlessCardResult)
@@ -1315,6 +1320,7 @@ def execEnemyTurnResumable (env : EffectEnv) (cs : CombatState) (stepIdx : Nat :
       let activePids := if extraPids.isEmpty then csSide.players.map (·.playerId) else extraPids
       let csExtraMarked := csSide.players.foldl (fun acc p =>
         if activePids.contains p.playerId then acc else setReadyToEndTurn acc p.playerId false) csSide
+      if deferPlayerSetup then return result csExtraMarked postHist postAttrs postStream .ongoing
       let next ← setupTurns env csExtraMarked activePids 5 stepIdx postStream sync false true
       return { next with history := postHist ++ next.history, attributions := postAttrs ++ next.attributions }
     else if csSide.currentSide != .enemy then
@@ -1422,6 +1428,7 @@ def execEnemyTurnResumable (env : EffectEnv) (cs : CombatState) (stepIdx : Nat :
               return result csEnemyEnd mHist mAttrs stream' outcome
             else
               let csNextRound ← prepareEnemyIntents env (endEnemyTurn csEnemyEnd (env.behaviorReg csEnemyEnd) [])
+              if deferPlayerSetup then return result csNextRound mHist mAttrs stream' .ongoing
               let next ← setupTurns env csNextRound (csNextRound.players.map (·.playerId)) 5 stepIdx stream' sync false true
               return { next with history := mHist ++ next.history, attributions := mAttrs ++ next.attributions }
 
@@ -1440,11 +1447,10 @@ def setupPlayerTurnResumable (env : EffectEnv) (cs : CombatState) (pid : PlayerI
     (finishOpeningLifecycle : Bool := false) : Except String HeadlessCardResult :=
   setupTurns env cs [pid] baseDraw stepIdx choiceStream sync deferAutomatic finishOpeningLifecycle
 
-/-- Resumable combat entry, including turn setup for each player and auto-pre-play. -/
-def beginCombatResumable (env : EffectEnv) (cs : CombatState) (rs : RunState)
-    (afterCreatureAdded : CombatState → CombatState := id)
-    (choiceStream : ChoiceStream := []) (sync : PlayerChoiceSynchronizer := {}) :
-    Except String HeadlessCardResult := do
+/-- Stop before per-player setup so independent queues can reach their
+    first pause in seat order (CombatManager.cs:793–805). -/
+def prepareCombatOpening (env : EffectEnv) (cs : CombatState) (rs : RunState)
+    (afterCreatureAdded : CombatState → CombatState) : Except String CombatState := do
   let roomType :=
     if rs.currentRoom == .monster || rs.currentRoom == .elite || rs.currentRoom == .boss then rs.currentRoom
     else cs.roomType
@@ -1455,7 +1461,15 @@ def beginCombatResumable (env : EffectEnv) (cs : CombatState) (rs : RunState)
     combatCardSelectionRng := some (cs.combatCardSelectionRng.getD rs.rngSet.combatCardSelection)
     combatCardGenerationRng := some (cs.combatCardGenerationRng.getD rs.rngSet.combatCardGeneration) }
   let opening := runCombatOpeningHooks cs rs env.behaviorReg afterCreatureAdded
-  let start ← prepareEnemyIntents env (prepareSideTurn opening (env.behaviorReg opening) .player)
+  if let some msg := opening.deathEffectError then throw msg
+  prepareEnemyIntents env (prepareSideTurn opening (env.behaviorReg opening) .player)
+
+/-- Resumable combat entry, including turn setup for each player and auto-pre-play. -/
+def beginCombatResumable (env : EffectEnv) (cs : CombatState) (rs : RunState)
+    (afterCreatureAdded : CombatState → CombatState := id)
+    (choiceStream : ChoiceStream := []) (sync : PlayerChoiceSynchronizer := {}) :
+    Except String HeadlessCardResult := do
+  let start ← prepareCombatOpening env cs rs afterCreatureAdded
   setupTurns env start (start.players.map (·.playerId)) 5 0 choiceStream sync false true
 
 end Sts2Model.Combat

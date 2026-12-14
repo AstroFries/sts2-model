@@ -255,6 +255,7 @@ private def isFixedSingle (p : PowerInstance) : Bool :=
   p.stackType == .single &&
     p.modelId != ModelId.mkPower "SHRINK_POWER" &&
     p.modelId != ModelId.mkPower "REATTACH_POWER" &&
+    p.modelId != ModelId.mkPower "YOU_ARE_MINE_POWER" &&
     p.modelId != ModelId.mkPower "HEX_POWER"
 
 private def decrementPowerWithoutHooks (cs : CombatState) (targetId : CreatureId) (instId : PowerInstanceId) : CombatState :=
@@ -401,6 +402,20 @@ private def installPower (cs : CombatState) (reg : BehaviorRegistry) (owner : Cr
     (dispatchPowerAmountData withLifecycle reg power modified owner (power.applierId.bind cs.findCreature)
       cardSource subs true, some power)
 
+/-- PowerCmd.Apply:132–135. ModifyAmount never repeats this adjustment. -/
+def initialPowerAmount (cs : CombatState) (target : Creature) (mid : ModelId) (amt : Dec) : Dec :=
+  let n := cs.players.length
+  if n ≤ 1 || target.side != .enemy || mid.category != ModelCategory.power.slug then amt
+  else match mid.entry with
+    | "ARTIFACT_POWER" => amt.add (Dec.ofNat (n - 1))
+    | "PLATING_POWER" => amt.mul (Dec.ofNat (2 * (n - 1) + 1))
+    | "SLIPPERY_POWER" => amt.mul (Dec.ofNat n)
+    | "SKITTISH_POWER" => amt.mul (Dec.ofScaled (100 + 50 * Int.ofNat (n - 1)) 2)
+    | "REATTACH_POWER" | "FLUTTER_POWER" | "PLOW_POWER" | "REGEN_POWER"
+    | "CURL_UP_POWER" | "RAMPART_POWER" | "SHRIEK_POWER" | "HARDENED_SHELL_POWER" =>
+      amt.mul (CombatState.enemyScale n cs.actIndex cs.roomType)
+    | _ => amt
+
 private def applyPowerCore (cs : CombatState) (reg : BehaviorRegistry)
     (template : PowerInstance) (targetId : CreatureId) (amount : Dec)
     (applierId : Option CreatureId) (modSubscribers : List (ModId × ModelId))
@@ -431,23 +446,7 @@ private def applyPowerCore (cs : CombatState) (reg : BehaviorRegistry)
                 | none => (amount, [])
               let (amt2, recvMods) :=
                 modifyPowerAmountReceived cs0 reg template target amt1 applier modSubscribers
-              let scaled :=
-                if template.modelId == ModelId.mkPower "SLIPPERY_POWER" && target.side == .enemy then
-                  match cs0.players with
-                  | _ :: _ :: tail => Dec.mul amt2 (Dec.ofNat (tail.length + 2))
-                  | _ => amt2
-                else if template.modelId == ModelId.mkPower "SKITTISH_POWER" && target.side == .enemy &&
-                    cs0.players.length > 1 then
-                  Dec.mul amt2 (Dec.ofScaled (100 + 50 * Int.ofNat (cs0.players.length - 1)) 2)
-                else if (template.modelId == ModelId.mkPower "PLOW_POWER" ||
-                    template.modelId == ModelId.mkPower "REGEN_POWER") && target.side == .enemy &&
-                    cs0.players.length > 1 then
-                  Dec.mul amt2 (Dec.ofNat cs0.players.length)
-                else if (template.modelId == ModelId.mkPower "REATTACH_POWER" ||
-                    template.modelId == ModelId.mkPower "FLUTTER_POWER") &&
-                    target.side == .enemy && cs0.players.length > 1 then
-                  Dec.mul (Dec.mul amt2 (Dec.ofNat cs0.players.length)) (Dec.ofScaled 12 1)
-                else amt2
+              let scaled := initialPowerAmount cs0 target template.modelId amt2
               -- `Temporary*Power.BeforeApplied` sees the already-modified amount,
               -- and its linked stat is applied before the temporary power is installed.
               let followed := runLinkedStat (linked template) cs0 scaled

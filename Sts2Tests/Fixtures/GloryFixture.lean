@@ -15,7 +15,7 @@ def combat (enemies : List Creature) (asc : Nat := 0) (seed : UInt64 := 0)
   let model := ModelId.mkCharacter "IRONCLAD"
   let ids := if multiplayer then [1, 2] else [1]
   runMonsterRoomEntry vanillaEffectEnv
-    { ascensionLevel := asc, isDread := dread, enemies, monsterAiRng := some (Rng.ofSeed seed)
+    { actIndex := 2, ascensionLevel := asc, isDread := dread, enemies, monsterAiRng := some (Rng.ofSeed seed)
     , nicheRng := some (Rng.ofSeed 13), shuffleRng := some (Rng.ofSeed 27)
     , allies := ids.map fun pid =>
         { id := 100 + pid, modelId := model, side := .player, playerId := some pid

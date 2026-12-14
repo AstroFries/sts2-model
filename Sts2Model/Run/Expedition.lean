@@ -128,6 +128,7 @@ inductive ExpeditionCombatInput where
   | discardPotion (slot : Nat)
   | answerCardChoice (player : PlayerId) (choice : Nat) (result : ChoiceResult)
   | endTurn
+  | undoEndTurn
   | endTurnWithChoices (choices : ChoiceStream)
   deriving Repr, DecidableEq, Inhabited
 
@@ -229,6 +230,8 @@ structure Expedition extends ExpeditionProgress where
   nextInstanceId : Nat := 1000
   playerSlot : Nat := 0
   companions : List Player := []
+  partyControlled : Bool := false
+  eventEnemies : Option (List Creature) := none
   deriving Repr, BEq
 
 namespace Expedition
@@ -817,6 +820,47 @@ private def fillBeforeCombat (env : EffectEnv) (s : Expedition) (p : Player) : E
     slots := slots.set i (some ⟨candidate.modelId⟩)
   return { p with potions := slots, nonCombatGenerationRng := some rng }
 
+/-- Clone one seat in run order. Deck IDs and Shuffle are shared across seats. -/
+def prepareCombatPlayer (env : EffectEnv) (s : Expedition) (nextId : Nat) :
+    Except String (Creature × Player × Nat × Rng × List ModelId) := do
+  let p ← s.singlePlayer
+  let (piles, afterDeckId) := cloneDeckForCombat p nextId
+  let rs := s.nav.runState
+  let (draw, shuffle) := Rng.unstableShuffle piles.draw rs.rngSet.shuffle
+  let pCombat : PlayerCombatState :=
+    { baseMaxEnergy := p.baseMaxEnergy, piles := { draw := draw }
+      orbQueue := { capacity := min OrbQueue.maxCapacity p.baseOrbSlots }
+      arrows := List.replicate p.baseArrowSlots {} }
+  let pc : Creature :=
+    { id := p.creatureId, modelId := p.characterId, side := .player
+      playerId := some p.playerId, currentHp := s.currentHp, maxHp := s.maxHp }
+  let ncg := (s.nav.rngsFor p.playerId).nonCombatGeneration
+  -- Marked encounters are fixed before opening hooks and before summons.
+  let active := s.nav.markedCombats.filterMap fun (pid, mid, coords) =>
+    if pid == p.playerId && coords.contains s.nav.currentCoord &&
+       p.relics.any (fun r => r.modelId == mid && !r.isMelted) then some mid else none
+  let relics := p.relics.map fun r =>
+    match (env.runRelic r.modelId).pickup with
+    | .markCombatRooms _ => { r with counter := if active.contains r.modelId then 1 else 0 }
+    | _ => r
+  let p := { p with relics }
+  let entering ← fillBeforeCombat env s { p with gold := rs.gold, nonCombatGenerationRng := ncg, combatState := some pCombat }
+  return (pc, entering, afterDeckId, shuffle, active)
+
+def combatStateFor (rs : RunState) (allies enemies : List Creature) (players : List Player)
+    (nextId : Nat) (shuffle : Rng) (isBlitz : Bool) : CombatState :=
+    { allies, enemies, players
+      modifiers := rs.modifiers, badges := rs.badges, runModels := rs.runModels
+      dominion := rs.dominion, ascensionLevel := rs.ascensionLevel, isDread := rs.isDread, isBlitz
+      totalFloors := rs.totalFloors, nextInstanceId := nextId
+      rng := rs.rngSet.combatTargets, shuffleRng := some shuffle, monsterAiRng := some rs.rngSet.monsterAi
+      combatEnergyCostsRng := some rs.rngSet.combatEnergyCosts
+      combatCardSelectionRng := some rs.rngSet.combatCardSelection
+      combatOrbsRng := some rs.rngSet.combatOrbs
+      combatCardGenerationRng := some rs.rngSet.combatCardGeneration
+      combatPotionGenerationRng := some rs.rngSet.combatPotionGeneration
+      nicheRng := some rs.rngSet.niche }
+
 private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEncounter) : Except String Expedition := do
   unless isCombatRoom s.nav.runState.currentRoom do throw "not a combat room"
   unless !e.resumeParent || !s.parentRooms.isEmpty do throw "encounter has no parent room to resume"
@@ -841,39 +885,9 @@ private def startEncounter (env : EffectEnv) (s : Expedition) (e : ExpeditionEnc
         throw s!"missing or invalid monster move state: {mid.entry}"
     seen := c.id :: seen
     for pow in c.powers do nextId := max nextId (pow.instanceId + 1)
-  let (piles, afterDeckId) := cloneDeckForCombat p nextId
   let rs := s.nav.runState
-  let (draw, shuffle) := Rng.unstableShuffle piles.draw rs.rngSet.shuffle
-  let pCombat : PlayerCombatState :=
-    { baseMaxEnergy := p.baseMaxEnergy, piles := { draw := draw }
-      orbQueue := { capacity := min OrbQueue.maxCapacity p.baseOrbSlots }
-      arrows := List.replicate p.baseArrowSlots {} }
-  let pc : Creature :=
-    { id := p.creatureId, modelId := p.characterId, side := .player
-      playerId := some p.playerId, currentHp := s.currentHp, maxHp := s.maxHp }
-  let ncg := (s.nav.rngsFor p.playerId).nonCombatGeneration
-  -- Marked encounters are fixed before opening hooks and before summons.
-  let active := s.nav.markedCombats.filterMap fun (pid, mid, coords) =>
-    if pid == p.playerId && coords.contains s.nav.currentCoord &&
-       p.relics.any (fun r => r.modelId == mid && !r.isMelted) then some mid else none
-  let relics := p.relics.map fun r =>
-    match (env.runRelic r.modelId).pickup with
-    | .markCombatRooms _ => { r with counter := if active.contains r.modelId then 1 else 0 }
-    | _ => r
-  let p := { p with relics }
-  let entering ← fillBeforeCombat env s { p with gold := rs.gold, nonCombatGenerationRng := ncg, combatState := some pCombat }
-  let cs : CombatState :=
-    { allies := [pc], enemies := e.enemies, players := [entering]
-      modifiers := rs.modifiers, badges := rs.badges, runModels := rs.runModels
-      dominion := rs.dominion, ascensionLevel := rs.ascensionLevel, isDread := rs.isDread, isBlitz := s.isBlitz
-      totalFloors := rs.totalFloors, nextInstanceId := afterDeckId
-      rng := rs.rngSet.combatTargets, shuffleRng := some shuffle, monsterAiRng := some rs.rngSet.monsterAi
-      combatEnergyCostsRng := some rs.rngSet.combatEnergyCosts
-      combatCardSelectionRng := some rs.rngSet.combatCardSelection
-      combatOrbsRng := some rs.rngSet.combatOrbs
-      combatCardGenerationRng := some rs.rngSet.combatCardGeneration
-      combatPotionGenerationRng := some rs.rngSet.combatPotionGeneration
-      nicheRng := some rs.rngSet.niche }
+  let (pc, entering, afterDeckId, shuffle, active) ← prepareCombatPlayer env s nextId
+  let cs := combatStateFor rs [pc] e.enemies [entering] afterDeckId shuffle s.isBlitz
   let res ← beginCombatResumable env cs rs (runMonsterRoomEntry env) [] s.choiceSync
   let s' :=
     { s with
@@ -963,24 +977,24 @@ private def acceptCardResult (env : EffectEnv) (s : Expedition) (r : HeadlessCar
   if let some error := r.error then throw error
   acceptCombat env { s with choiceSync := r.sync, pendingCard := r.pending } r.combat r.outcome
 
-private def withoutOpaqueEffects (env : EffectEnv) : EffectEnv :=
+def withoutOpaqueEffects (env : EffectEnv) : EffectEnv :=
   { env with cardEffect := fun card => (env.cardEffect card).filter (!·.isOpaque) }
 
-private def combatInput (env : EffectEnv) (s : Expedition) (input : ExpeditionCombatInput) : Except String Expedition := do
-  let some cs := s.combat | throw "missing expedition combat"
-  let p ← s.singlePlayer
+def executeCombatInput (env : EffectEnv) (cs : CombatState) (p : Player)
+    (pendingCard : Option PendingCardChoice) (sync : PlayerChoiceSynchronizer)
+    (input : ExpeditionCombatInput) : Except String HeadlessCardResult := do
   let some live := cs.findPlayer p.playerId | throw "missing combat player"
   let some pcs := live.combatState | throw "missing player combat state"
   unless cs.isInProgress && cs.currentSide == .player &&
-      (pcs.phase == .play || (s.pendingCard.isSome && pcs.phase == .start)) do
+      (pcs.phase == .play || (pendingCard.isSome && pcs.phase == .start)) do
     throw "not the player play phase"
   if let .answerCardChoice pid id result := input then
-    let some pending := s.pendingCard | throw "no pending card choice"
+    let some pending := pendingCard | throw "no pending card choice"
     unless pending.accepts cs pid id result do throw "invalid or unreserved expedition card choice"
-    let sync := s.choiceSync.recordChoice pid id result
+    let sync := sync.recordChoice pid id result
     let resumed ← resumeCardPlay (withoutOpaqueEffects env) cs pending 0 [(pid, id, result)] sync
-    return ← acceptCardResult env s resumed
-  unless s.pendingCard.isNone do throw "a card choice is pending"
+    return resumed
+  unless pendingCard.isNone do throw "a card choice is pending"
   match input with
   | .playCard id target =>
       let some card := pcs.piles.hand.find? (·.instanceId == id) | throw "card instance is not in hand"
@@ -989,31 +1003,37 @@ private def combatInput (env : EffectEnv) (s : Expedition) (input : ExpeditionCo
       let some spec := env.cardEffect card | throw s!"unmodeled card: {card.modelId.entry}"
       if spec.isOpaque then throw s!"unmodeled card operation: {card.modelId.entry}"
       let r := execPlayCardHeadless (withoutOpaqueEffects env) cs p.playerId id
-        (if targetType == .self then some p.creatureId else target) 0 [] s.choiceSync
+        (if targetType == .self then some p.creatureId else target) 0 [] sync
       if !r.accepted && r.error.isNone then throw s!"card cannot be played: {card.modelId.entry}"
-      acceptCardResult env s r
+      pure r
   | .usePotion slot target =>
       let some pot := live.potions[slot]?.join | throw "empty potion slot"
       let some prog := env.potionEffect pot.modelId | throw s!"unmodeled potion: {pot.modelId.entry}"
       if prog.isOpaque then throw s!"unmodeled potion operation: {pot.modelId.entry}"
-      let r := execUsePotionResumable (withoutOpaqueEffects env) cs p.playerId slot target 0 [] s.choiceSync
+      let r := execUsePotionResumable (withoutOpaqueEffects env) cs p.playerId slot target 0 [] sync
       if !r.accepted && r.error.isNone then throw s!"potion cannot be used: {pot.modelId.entry}"
-      acceptCardResult env s r
+      pure r
   | .discardPotion slot =>
       let (next, ok) := discardCombatPotion cs env.behaviorReg p.playerId slot
       unless ok do throw "empty potion slot"
       let (checked, outcome) := checkWinCondition (checkAllPlayersDead next) (env.behaviorReg next)
-      acceptCombat env s checked outcome
+      return { combat := checked, outcome, sync, accepted := true }
   | .answerCardChoice .. => throw "no pending card choice"
+  | .undoEndTurn => throw "no pending end turn"
   | .endTurn | .endTurnWithChoices _ =>
       if rippleBasinTurnNeedsHistory cs then throw "missing combat history for turn-end Ripple Basin"
       for enemy in cs.enemies do
         let mid := (enemy.monster.map (·.modelId)).getD enemy.modelId
         if enemy.isAlive && (env.monsterBlueprint mid).isNone then throw s!"unmodeled enemy: {mid.entry}"
       let choices := match input with | .endTurnWithChoices xs => xs | _ => []
-      let result ← execEnemyTurnResumable env cs 0 choices s.choiceSync
+      let result ← execEnemyTurnResumable env cs 0 choices sync
       unless result.stream.isEmpty do throw "unused enemy turn choices"
-      acceptCardResult env s result
+      pure result
+
+private def combatInput (env : EffectEnv) (s : Expedition) (input : ExpeditionCombatInput) : Except String Expedition := do
+  let some cs := s.combat | throw "missing expedition combat"
+  let p ← s.singlePlayer
+  acceptCardResult env s (← executeCombatInput env cs p s.pendingCard s.choiceSync input)
 
 private def rewardAt (s : Expedition) (i : Nat) : Except String ExpeditionReward := do
   let some r := s.rewards[i]? | throw "reward index out of range"
@@ -2096,10 +2116,15 @@ private def launchEventCombat (env : EffectEnv) (s : Expedition) (spec : EventSp
   unless spec.isShared do throw s!"cannot enter combat in non-shared event: {spec.id}"
   let p ← s.singlePlayer
   let members := launch.members.map fun m => EncounterMember.mk m.entry m.minHp m.maxHp
-  let (rawEnemies, niche') ← prepareEncounterEnemies env members s.nav.runState.rngSet.niche 200
-    launch.openingMove launch.slotName
+  let rs := s.nav.runState
+  let act ← if h : rs.currentActIndex < 3 then pure (⟨rs.currentActIndex, h⟩ : Fin 3) else throw "invalid combat act"
+  let (rawEnemies, niche') ← match s.eventEnemies with
+    | some enemies => pure (enemies, rs.rngSet.niche)
+    | none =>
+      prepareEncounterEnemies env members rs.rngSet.niche 200 launch.openingMove launch.slotName
+        (CombatState.enemyScale (1 + s.companions.length) act .monster)
   let enemies := List.zipWith (fun (e : Creature) (m : EventCombatMember) =>
-    if m.startingHpReduction > 0 then { e with currentHp := max 1 (e.currentHp - m.startingHpReduction) }
+    if s.eventEnemies.isNone && m.startingHpReduction > 0 then { e with currentHp := max 1 (e.currentHp - m.startingHpReduction) }
     else e) rawEnemies launch.members
   let mut nextId := freshDeckId p.deck s.nextInstanceId
   let mut specialRewards : List ExpeditionReward := []
@@ -2118,6 +2143,11 @@ private def launchEventCombat (env : EffectEnv) (s : Expedition) (spec : EventSp
       nextInstanceId := nextId
       parentRooms
       resumeEvent := resumeEv }
+  if s.partyControlled then
+    return { preCombat with
+      encounter := some launch.encounterId, eventEnemies := some enemies,
+      extraRewards := specialRewards, extraRewardSpecs := launch.extraRunRewards,
+      shouldGiveRewards := launch.shouldGiveRewards, fixedGoldReward := launch.fixedGoldReward }
   let started ← startEncounter env preCombat
     { id := launch.encounterId, enemies, extraRewards := specialRewards
     , extraRewardSpecs := launch.extraRunRewards

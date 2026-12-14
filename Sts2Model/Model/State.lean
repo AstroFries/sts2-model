@@ -120,9 +120,24 @@ structure CombatState where
   nicheRng                  : Option Rng := none
   totalFloors               : Nat := 0
   roomType                  : RoomType := .monster
+  actIndex                  : Fin 3 := 0
+  encounterSize             : Nat := 0
+  encounterIsWeak           : Bool := false
   deriving Repr, DecidableEq, Inhabited
 
 namespace CombatState
+
+/-- MultiplayerScalingModel.cs:29–48. The act index is zero-based. -/
+def multiplayerFactor (act : Fin 3) (room : RoomType) : Dec :=
+  Dec.ofScaled (if act == 0 then 11 else if act == 2 && room == .boss then 13 else 12) 1
+
+def enemyScale (count : Nat) (act : Fin 3) (room : RoomType) : Dec :=
+  if count ≤ 1 then Dec.one else (Dec.ofNat count).mul (multiplayerFactor act room)
+
+def blockScale (cs : CombatState) (target : Creature) (props : ValueProp) : Dec :=
+  if target.side != .enemy || !props.isPoweredCardOrMonsterMoveBlock then Dec.one
+  else if cs.players.length ≤ 2 then Dec.ofNat cs.players.length
+  else enemyScale cs.players.length cs.actIndex cs.roomType
 
 def recordReturnedGold (cs : CombatState) (pid : PlayerId) (amount : Nat) : CombatState :=
   { cs with returnedGold := cs.returnedGold ++ [(pid, amount)] }

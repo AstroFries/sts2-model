@@ -8,3 +8,4 @@ import Sts2Proofs.Mechanics
 import Sts2Proofs.MapTopology
 import Sts2Proofs.ReplayTimeline
 import Sts2Proofs.RoomInvariants
+import Sts2Proofs.PartyCombat

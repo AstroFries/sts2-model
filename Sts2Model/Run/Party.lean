@@ -24,6 +24,10 @@ structure PartyRun where
   eventSelection : Rng
   previousRoom : Option RoomType := none
   encounter : Option String := none
+  eventEnemies : Option (List Creature) := none
+  nextActionId : Nat := 0
+  nextHookId : Nat := 0
+  choiceSync : Multiplayer.PlayerChoiceSynchronizer := {}
   deriving Repr, BEq
 
 namespace PartyRun
@@ -36,7 +40,7 @@ def atSeat (run : PartyRun) (slot : Nat) : Except String Expedition := do
     runState := { rs with players := [p], gold := p.gold }
     rarityOdds := seat.rarityOdds, potionOdds := seat.potionOdds }
   return { toExpeditionProgress := seat.progress, nav, actCount := 3
-           playerSlot := slot, companions := rs.players.eraseIdx slot, nextInstanceId := run.nextInstanceId }
+           partyControlled := true, playerSlot := slot, companions := rs.players.eraseIdx slot, nextInstanceId := run.nextInstanceId }
 
 /-- Commit one player's effects to the party. Shared RNG and relic bag changes
     are visible to the next slot. Never copy another player's HP or deck. -/
@@ -155,7 +159,7 @@ def enter (run : PartyRun) (env : EffectEnv) (coord : MapCoord)
       | some id => entered.step env (.enterEvent id)
       | none => pure entered
     cur ← cur.updateSeat slot result
-  return { cur with rooms := cur.rooms.markVisited room, encounter, previousRoom := some room }
+  return { cur with rooms := cur.rooms.markVisited room, encounter, eventEnemies := none, previousRoom := some room }
 
 private def eventChoice (env : EffectEnv) (s : Expedition) (slot : Nat) :
     Except String (String × String × Bool) := do
@@ -180,7 +184,13 @@ def sharedEvent (run : PartyRun) (env : EffectEnv)
   let mut cur := { run with eventSelection := next }
   for ((_,selected),slot) in votes.zipIdx do
     let s ← cur.atSeat slot
-    cur ← cur.updateSeat slot (← s.step env (.chooseEventOption winner selected))
+    let next ← { s with eventEnemies := cur.eventEnemies, nav.runState.currentRoom := .event }.step env
+      (.chooseEventOption winner selected)
+    cur ← cur.updateSeat slot next
+    if let some enemies := next.eventEnemies then
+      let some id := next.encounter | throw "event did not supply a combat ID"
+      if cur.encounter.any (· != id.entry) then throw "event combat mismatch"
+      cur := { cur with encounter := some id.entry, eventEnemies := some enemies }
   return cur
 
 /-- Only actions that resolve an existing offer may be submitted by a seat.

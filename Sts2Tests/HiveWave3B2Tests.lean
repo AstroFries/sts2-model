@@ -479,10 +479,10 @@ private def hiveWave3B2MultiplayerScalingTest : Bool :=
   let p1 := mkPlayer 1 101 "IRONCLAD" 3 1 [] (mkDrawFiller 10 1 400)
   let p2 := mkPlayer 2 102 "SILENT" 3 1 [] (mkDrawFiller 10 2 450)
   let csMp := runMonsterRoomEntry vanillaEffectEnv
-    (mkState [p1, p2] [mkAlly 101 1 120 120, mkAlly 102 2 120 120 0 [] "SILENT"]
+    { (mkState [p1, p2] [mkAlly 101 1 120 120, mkAlly 102 2 120 120 0 [] "SILENT"]
       [ mkEnemy 200 "DECIMILLIPEDE_SEGMENT_FRONT" 46 46
       , mkEnemy 201 "THIEVING_HOPPER" 79 79 "FLUTTER_MOVE"
-      , mkEnemy 202 "KNOWLEDGE_DEMON" 379 379 "CURSE_OF_KNOWLEDGE_MOVE" ])
+      , mkEnemy 202 "KNOWLEDGE_DEMON" 379 379 "CURSE_OF_KNOWLEDGE_MOVE" ]) with actIndex := 1 }
   let reattachMp := ((csMp.findCreature 200).getD default).getPowerAmount (ModelId.mkPower "REATTACH_POWER")
   -- Enemy turn with independent player choices: p1 picks Disintegration (0), p2 picks MindRot (1)
   let t1 := enemyTurn! csMp [(2, 0, .index 1), (1, 0, .index 0)]

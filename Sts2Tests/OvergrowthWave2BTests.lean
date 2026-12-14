@@ -367,17 +367,24 @@ private def vantomDreadScalingTest : Bool :=
     checkCase 9 true == (11, 3)
 
 private def ceremonialBeastMultiplayerPlowTest : Bool :=
-  let p1 := mkPlayer 1 101
-  let p2 := mkPlayer 2 102
-  let a1 := mkAlly 101 1
-  let a2 := mkAlly 102 2
-  let cs0 := mkState [p1, p2] [a1, a2] [mkEnemy 200 "CEREMONIAL_BEAST" 252 252] 0
-  let t0 := enemyTurn! cs0
-  let plow0 := ((t0.findCreature 200).getD default).getPowerAmount (ModelId.mkPower "PLOW_POWER")
-  let cs9 := mkState [p1, p2] [a1, a2] [mkEnemy 200 "CEREMONIAL_BEAST" 262 262] 9
-  let t9 := enemyTurn! cs9
-  let plow9 := ((t9.findCreature 200).getD default).getPowerAmount (ModelId.mkPower "PLOW_POWER")
-  plow0 == 300 && plow9 == 320
+  -- Creature.cs:385–391 and PowerModel.cs:510–512 both use 2 × 1.1 here.
+  -- PlowPower.cs:28–33 checks remaining HP inclusively after unblocked damage.
+  let checkCase (asc hp threshold : Nat) : Bool := Id.run do
+    let cs := mkState [mkPlayer 1 101, mkPlayer 2 102] [mkAlly 101 1, mkAlly 102 2]
+      [mkEnemy 200 "CEREMONIAL_BEAST" hp hp] asc
+    let .ok (stamp,_,_,_,.ongoing) := execEnemyTurnHeadless vanillaEffectEnv { cs with roomType := .boss }
+      | return false
+    let power := ModelId.mkPower "PLOW_POWER"
+    let some beast := stamp.findCreature 200 | return false
+    let hit (s : CombatState) (n : Nat) :=
+      (damageSingleTarget s (vanillaBehaviorRegistry s) 200 (Dec.ofNat n) DamageProps.card (some 101) none).1
+    let above := hit stamp (hp - threshold - 1)
+    let some before := above.findCreature 200 | return false
+    let some after := (hit above 1).findCreature 200 | return false
+    return beast.getPowerAmount power == Int.ofNat threshold &&
+      before.currentHp == threshold + 1 && !before.isStunned && before.hasPower power &&
+      after.currentHp == threshold && after.isStunned && !after.hasPower power
+  checkCase 0 554 330 && checkCase 9 576 352
 
 private def fogmogBranchDistributionTest : Bool :=
   let results := (List.range 40).map fun i =>

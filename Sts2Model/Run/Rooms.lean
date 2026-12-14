@@ -220,7 +220,7 @@ structure EncounterMember where
     `Creature.SetUniqueMonsterHpValue` samples the full range if all values are taken. -/
 def prepareEncounterEnemies (env : EffectEnv) (members : List EncounterMember) (rng : Rng)
     (firstId : CreatureId) (openingMove : Nat → Option String := fun _ => none)
-    (slotName : Nat → String := fun _ => "") :
+    (slotName : Nat → String := fun _ => "") (scale : Dec := Dec.one) :
     Except String (List Creature × Rng) := do
   let mut stream := rng
   let mut rev := []
@@ -234,6 +234,7 @@ def prepareEncounterEnemies (env : EffectEnv) (members : List EncounterMember) (
     let candidates := if available.isEmpty then range else available
     let (idx, next) := stream.nextInt candidates.length
     let some hp := candidates[idx]? | throw "empty enemy HP range"
+    let hp := ((Dec.ofNat hp).mul scale).toNat
     rev := { id := firstId + i, modelId, currentHp := hp, maxHp := hp, side := .enemy
              monster := some
                { modelId
@@ -287,13 +288,13 @@ structure EncounterSpawnEntry where
 
 /-- Prepare combat enemy creatures from resolved `EncounterSpawnEntry` items. -/
 def prepareSpawnEntries (env : EffectEnv) (entries : List EncounterSpawnEntry) (rng : Rng)
-    (firstId : CreatureId) : Except String (List Creature × Rng) :=
+    (firstId : CreatureId) (scale : Dec := Dec.one) : Except String (List Creature × Rng) :=
   prepareEncounterEnemies env
     (entries.map fun e => ⟨e.entry, e.minHp, e.maxHp⟩)
     rng
     firstId
     (fun i => (entries[i]?).bind (·.openingMove))
-    (fun i => (entries[i]?).map (·.slotName) |>.getD "")
+    (fun i => (entries[i]?).map (·.slotName) |>.getD "") scale
 
 /-- Weighted random grab bag matching `MegaCrit.Sts2.Core.Helpers/GrabBag.cs`. -/
 structure GrabBag (α : Type) where
