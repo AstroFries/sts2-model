@@ -74,11 +74,11 @@ def HistoryCount.eval (cs : CombatState) (pid : Option PlayerId) (query : Histor
   | .generated model => pid.elim 0 (fun owner => cs.countGeneratedCards owner model)
   | .draws =>
       cs.history.countP fun
-        | .cardDrawn _ owner _ _ => pid == some owner
+        | .cardDrawn _ owner _ _ _ => pid == some owner
         | _ => false
   | .extraDrawsThisTurn =>
       cs.history.countP fun
-        | .cardDrawn turn owner _ opening => !opening && pid == some owner && cs.matchesTurnStamp turn
+        | .cardDrawn turn owner _ opening _ => !opening && pid == some owner && cs.matchesTurnStamp turn
         | _ => false
   | .finishedPlays =>
       cs.history.countP fun
@@ -267,6 +267,7 @@ inductive CardChoiceAction where
   | upgradeHand
   | pickFromHand (filter : CardChoiceFilter)
   | transformFromPile (origin : PileType) (entry : String) (upgrade : ReplacementUpgrade)
+  | transformHandRandom
   | storeInPower (powerId : ModelId) (amount : Int)
   | chooseOfferedCard (offered : List CardInstance) (canSkip : Bool) (freeThisTurn : Bool)
   deriving Repr, DecidableEq
@@ -277,6 +278,7 @@ def CardChoiceAction.cancelsOtherPlays : CardChoiceAction → Bool
       .pickFromHand _ | .storeInPower .. => true
   | .moveFromPile origin _ _ _ => origin == .hand
   | .transformFromPile origin _ _ => origin == .hand
+  | .transformHandRandom => true
   | .exhaustFromPile _ | .choosePower .. | .chooseOfferedCard .. => false
 
 def CardChoiceAction.candidates (reg : BehaviorRegistry) (upgradeSpec : CardUpgradeLookup)
@@ -296,6 +298,7 @@ def CardChoiceAction.candidates (reg : BehaviorRegistry) (upgradeSpec : CardUpgr
       | .upgradeHand => (.hand, .upgradable)
       | .pickFromHand filter => (.hand, filter)
       | .transformFromPile origin _ _ => (origin, .all)
+      | .transformHandRandom => (.hand, .all)
       | .storeInPower .. => (.hand, .all)
       | .choosePower .. | .chooseOfferedCard .. => (.hand, .all)
     let cards := ((cs.findPlayer pid).bind (·.combatState)).elim [] (·.piles.getPile pile)
@@ -474,6 +477,9 @@ def execSingleHitWithAttribution (behaviorReg : CombatState → BehaviorRegistry
           else damageSingleTarget cs reg tid amount props dealerCid cardSource hookType [] cardPlay
             (onDraw := some (fun s pid n => (drawCards s (behaviorReg s) pid n false []).1))
             (onGenerate := some (fun s pid entry pile pos n => addGeneratedCardsFull behaviorReg s pid entry pile pos n))
+        let csAfter := if inCommittedBatch then csAfter else
+          drainPowerReactions csAfter (behaviorReg csAfter) []
+            (some fun s pid n => (drawCards s (behaviorReg s) pid n false []).1)
         let (hist, attr) := describeDamageHit cs csAfter reg stepIdx dealerCid target amount props
           cardSource hookType results cardPlay
         (csAfter, results, hist, [attr])
@@ -585,6 +591,7 @@ def applyCardChoice (cs : CombatState) (behaviorReg : CombatState → BehaviorRe
           history.push (.cardGenerated state.roundNumber state.currentSide pid id (some pid))
         return (next, history)) (cs, #[])
       return (next, history.toList)
+  | .transformHandRandom => .error "transformHandRandom requires CardExec environment"
   | .discardHand =>
       let (next, hist, _) := execDiscard cs behaviorReg (selectedHandCards cs pid ids)
       .ok (next, hist)
@@ -657,8 +664,10 @@ def applyCardChoice (cs : CombatState) (behaviorReg : CombatState → BehaviorRe
                     , stackType := .counter
                     , instanceType := .instanced
                     , storedCard := some cleaned }
-                  let (next, applied) :=
+                  let (nextRaw, applied) :=
                     Sts2Model.Command.applyPower cs reg tmpl player.creatureId (Dec.ofInt amount) (some player.creatureId) []
+                  let next := drainPowerReactions nextRaw (behaviorReg nextRaw) []
+                    (some fun s p n => (drawCards s (behaviorReg s) p n false []).1)
                   let hist := applied.elim [] fun _ =>
                     [CombatHistoryEntryEx.powerReceived cs.roundNumber cs.currentSide powerId
                       player.creatureId (some player.creatureId) amount]
@@ -669,7 +678,9 @@ def applyCardChoice (cs : CombatState) (behaviorReg : CombatState → BehaviorRe
         | throw "invalid power choice"
       let some player := cs.findPlayer pid | throw "missing power choice player"
       let owner := player.creatureId
-      let (next, applied) := applyPower cs reg power owner (Dec.ofNat amount) (some owner) [] (some card)
+      let (nextRaw, applied) := applyPower cs reg power owner (Dec.ofNat amount) (some owner) [] (some card)
+      let next := drainPowerReactions nextRaw (behaviorReg nextRaw) []
+        (some fun s p n => (drawCards s (behaviorReg s) p n false []).1)
       let history := if applied.isSome then
           [CombatHistoryEntryEx.powerReceived cs.roundNumber cs.currentSide power.modelId owner (some owner) (Int.ofNat amount)]
         else []
@@ -1012,12 +1023,14 @@ private def resolveDamageOp (behaviorReg : CombatState → BehaviorRegistry) (cs
                   (next, rr.reverseAux rs, hh.reverseAux hs, aa.reverseAux ats))
                 (started, [], accHist, accAttrs)
               let batch := revBatch.reverse
-              let settled :=
+              let settledRaw :=
                 if committed then
                   (finishDamage (s, batch) (behaviorReg s) (some actorCid) cardSource []
                     (onDraw := some (fun st pid n => (drawCards st (behaviorReg st) pid n false []).1))
                     (onGenerate := some (fun st pid entry pile pos n => addGeneratedCardsFull behaviorReg st pid entry pile pos n))).1
                 else s
+              let settled := drainPowerReactions settledRaw (behaviorReg settledRaw) []
+                (some fun st pid n => (drawCards st (behaviorReg st) pid n false []).1)
               hitLoop k settled (if keepResults then batch :: accRes else accRes) hs ats
   let (csFinal, revRes, revHist, revAttrs) := hitLoop hits cs0 [] [] []
   let groups := revRes.reverse
@@ -1338,7 +1351,9 @@ def applyPower (tgt : EffectTarget) (template : PowerInstance) (amt : Dec) : Eff
     let (tids, cs0) := resolveEffectTargets st.combat ctx.actorCid ctx.chosenTarget tgt
     let applier := some (ctx.powerApplier.getD ctx.actorCid)
     let (csFinal, revHist) := tids.foldl (fun (s, hAcc) tid =>
-      let (s', appliedOpt) := Sts2Model.Command.applyPower s (ctx.behaviorReg s) template tid amt applier [] ctx.cardSource
+      let (sRaw, appliedOpt) := Sts2Model.Command.applyPower s (ctx.behaviorReg s) template tid amt applier [] ctx.cardSource
+      let s' := drainPowerReactions sRaw (ctx.behaviorReg sRaw) []
+        (some fun st pid n => (drawCards st (ctx.behaviorReg st) pid n false []).1)
       match appliedOpt with
       | some _ =>
           let h := CombatHistoryEntryEx.powerReceived s.roundNumber s.currentSide template.modelId
@@ -1481,7 +1496,9 @@ def applyPowerAndPatch (tgt : EffectTarget) (template : PowerInstance) (amt : De
     let (tids, cs0) := resolveEffectTargets st.combat ctx.actorCid ctx.chosenTarget tgt
     let applier := some (ctx.powerApplier.getD ctx.actorCid)
     let (csFinal, revHist) := tids.foldl (fun (s, hAcc) tid =>
-      let (s', appliedOpt) := Sts2Model.Command.applyPower s (ctx.behaviorReg s) template tid amt applier [] ctx.cardSource
+      let (sRaw, appliedOpt) := Sts2Model.Command.applyPower s (ctx.behaviorReg s) template tid amt applier [] ctx.cardSource
+      let s' := drainPowerReactions sRaw (ctx.behaviorReg sRaw) []
+        (some fun st pid n => (drawCards st (ctx.behaviorReg st) pid n false []).1)
       match appliedOpt with
       | some p =>
           let patched := s'.patchPowerData p.ownerId p.instanceId (patch p)
@@ -1503,8 +1520,10 @@ def applyTargetedInstancedPower (template : PowerInstance) (targetPlayerKey : St
       p.modelId == template.modelId && p.internalData.getNat? targetPlayerKey == some targetPid) with
   | some existing =>
       let reg := ctx.behaviorReg cs
-      let (next, newAmt) := Sts2Model.Command.modifyPowerAmount cs reg ctx.actorCid existing.instanceId
+      let (nextRaw, newAmt) := Sts2Model.Command.modifyPowerAmount cs reg ctx.actorCid existing.instanceId
         amt (some ctx.actorCid) []
+      let next := drainPowerReactions nextRaw (ctx.behaviorReg nextRaw) []
+        (some fun st pid n => (drawCards st (ctx.behaviorReg st) pid n false []).1)
       setCombat next
       if newAmt != 0 then
         emitHistory [CombatHistoryEntryEx.powerReceived cs.roundNumber cs.currentSide template.modelId
@@ -1534,17 +1553,63 @@ def endActorTurn (canBackOut : Bool := false) : EffectM Unit := do
 -- Card Draw, Choices, Auto-Play, & Pile Manipulation
 -- ============================================================================
 
-def draw (count : Nat) : EffectM (List CardInstance) := fun ctx st =>
-  match ctx.actorPid with
-  | none => .done [] st
-  | some pid =>
-      let (next, drawn) := drawCards st.combat (ctx.behaviorReg st.combat) pid count
-      let entries := drawn.map (drawEffectEntry next pid)
-      .done drawn { st with combat := next, history := st.history ++ entries }
-
 def awaitChoice (chooser : PlayerId) (action : CardChoiceAction)
     (minimum maximum : Nat) : EffectM (List CardInstanceId) := fun _ st =>
   .awaitChoice ⟨chooser, action, minimum, maximum⟩ st (fun ids _ st' => .done ids st')
+
+private def drawInteractiveLoop (pid : PlayerId) : Nat → List CardInstance → EffectM (List CardInstance)
+  | 0, acc => pure acc.reverse
+  | n + 1, acc => do
+      let ctx ← getCtx
+      let cs ← getCombat
+      let reg := ctx.behaviorReg cs
+      if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg then return acc.reverse
+      let some player := cs.findPlayer pid | return acc.reverse
+      let some pcs := player.combatState | return acc.reverse
+      if pcs.piles.hand.length ≥ PlayerPiles.maxCardsInHand then return acc.reverse
+      if pcs.piles.draw.isEmpty then
+        if pcs.piles.discard.isEmpty then return acc.reverse
+        let (shuffled, choices) := shufflePlayerDrawWithChoices cs reg pid
+        setCombat shuffled
+        for (spid, sCount) in choices do
+          let _ ← awaitChoice spid (.moveFromPile .draw .hand .all false) sCount sCount
+      let cs2 ← getCombat
+      let reg2 := ctx.behaviorReg cs2
+      if !cs2.isInProgress || cs2.isEnding || isCombatEnding cs2 reg2 then return acc.reverse
+      let some pcs2 := (cs2.findPlayer pid).bind (·.combatState) | return acc.reverse
+      if pcs2.piles.hand.length ≥ PlayerPiles.maxCardsInHand then return acc.reverse
+      match pcs2.piles.draw with
+      | [] => return acc.reverse
+      | topCard :: restDraw =>
+          let moved := cs2.updatePlayer pid fun p =>
+            { p with combatState := some { pcs2 with piles := { pcs2.piles with draw := restDraw, hand := pcs2.piles.hand ++ [topCard] } } }
+          let recorded := moved.recordHistory (.cardDrawn moved.turnStamp pid topCard.instanceId false topCard.cardType)
+          setCombat recorded
+          emitHistory [drawEffectEntry recorded pid topCard]
+          let (afterEarly, shouldAuto) := dispatchAfterCardDrawnEarly recorded (ctx.behaviorReg recorded) topCard false
+          setCombat afterEarly
+          if shouldAuto then
+            fun _ st => .autoPlay [topCard] .default false none false st (fun _ st' => .done () st')
+          let csPost ← getCombat
+          let afterDraw := dispatchAfterCardDrawnOne csPost (ctx.behaviorReg csPost) topCard false
+          setCombat afterDraw
+          drawInteractiveLoop pid n (topCard :: acc)
+
+def draw (count : Nat) : EffectM (List CardInstance) := do
+  let ctx ← getCtx
+  let some pid := ctx.actorPid | return []
+  let cs ← getCombat
+  let reg := ctx.behaviorReg cs
+  if !hasInteractiveDrawOrShuffleHook cs reg then
+    fun ctx st =>
+      let (next, drawn) := drawCards st.combat (ctx.behaviorReg st.combat) pid count
+      let entries := drawn.map (drawEffectEntry next pid)
+      .done drawn { st with combat := next, history := st.history ++ entries }
+  else
+    if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg then return []
+    let some player := cs.findPlayer pid | return []
+    if !(shouldDraw cs reg player false []).1 then return []
+    drawInteractiveLoop pid count []
 
 def discardFromHand (count : Nat) : EffectM Unit := do
   let some pid := (← getCtx).actorPid | return ()

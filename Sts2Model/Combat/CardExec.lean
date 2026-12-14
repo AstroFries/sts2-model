@@ -130,6 +130,9 @@ inductive CardTask where
       (inStartChoices : Bool) (pendingEffects : List BeforeHandDrawEffect) (pendingRefs : List ListenerRef)
   | turnChoice (request : TurnStartChoiceEffect)
   | turnStep (step : CardPileHookStep)
+  | drawTurnCards (pid : PlayerId) (remaining : Nat) (fromHandDraw : Bool)
+      (onDone : CombatState → List CardTask)
+  | afterDrawnCard (card : CardInstance) (fromHandDraw : Bool)
   | finishTurnSetup (finalize : CombatState → ChoiceStream →
       Except String (CombatState × List CombatHistoryEntryEx × List DamageAttribution × ChoiceStream × CombatOutcome))
 
@@ -344,6 +347,28 @@ private def applyChoiceTask (env : EffectEnv) (actionOwner pid : PlayerId) (acti
   | .discardOrExhaustCurseHand =>
       let (next, hist, sly) := discardOrExhaustCurseCards r.combat env.behaviorReg pid ids
       (prependAutoPlay sly .slyDiscard false none false rest, { r with combat := next, history := r.history ++ hist })
+  | .transformHandRandom =>
+      let res : Except String (CombatState × List CombatHistoryEntryEx) := do
+        let mut s := r.combat
+        let mut hist : Array CombatHistoryEntryEx := #[]
+        for cid in ids do
+          let some player := s.findPlayer pid | throw "missing transform player"
+          let some pcs := player.combatState | throw "missing transform player combat state"
+          let some card := pcs.piles.hand.find? (·.instanceId == cid) | continue
+          let pool ← env.transformationPool player card
+          if pool.isEmpty then throw s!"empty transformation pool for {card.modelId.entry}"
+          let some rng := s.combatCardGenerationRng | throw "missing combat card generation RNG"
+          let (idx, nextRng) := rng.nextInt pool.length
+          let withRng := { s with combatCardGenerationRng := some nextRng }
+          let some entry := pool[idx]? | throw "invalid transformation pool index"
+          let (next, repl) ← transformCombatCard env.behaviorReg withRng pid cid entry .none
+          s := next
+          if let some rid := repl then
+            hist := hist.push (.cardGenerated s.roundNumber s.currentSide pid rid (some pid))
+        return (s, hist.toList)
+      match res with
+      | .ok (next, hist) => (rest, { r with combat := next, history := r.history ++ hist })
+      | .error e => ([], { r with error := some e })
   | _ =>
       match applyCardChoice r.combat env.behaviorReg env.upgradeSpec pid action ids (some actionOwner) with
       | .ok (next, hist) => (rest, { r with combat := next, history := r.history ++ hist })
@@ -507,6 +532,10 @@ private def runTurnChoice (env : EffectEnv) (r : HeadlessCardResult) (fuel : Nat
       let some player := cs.findPlayer pid | throw "missing turn choice player"
       let entries := env.combatCardPool .character player (cs.players.length > 1) .all
       selectTurnGrid env r fuel pid entries count false (some keyword) rest
+  | .transformHandRandom pid count =>
+      let ids := CardChoiceAction.candidates reg env.upgradeSpec .transformHandRandom cs pid
+      if ids.isEmpty || count == 0 then return (rest, r)
+      selectTurnCards env r fuel pid .transformHandRandom ids count count (fun _ => rest)
 
 private def cardWorkLimit : Nat := 2048
 
@@ -742,6 +771,54 @@ private def runCardTasksCore (env : EffectEnv) (actionOwner : PlayerId) (stepIdx
       match runTurnChoice env r n request rest with
       | .error msg => { r with error := some msg }
       | .ok (work, next) => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n work next
+  | n + 1, .afterDrawnCard card fromHandDraw :: rest, r =>
+      let cs := r.combat
+      let next := dispatchAfterCardDrawnOne cs (env.behaviorReg cs) card fromHandDraw
+      runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n rest { r with combat := next }
+  | n + 1, .drawTurnCards pid remaining fromHandDraw onDone :: rest, r =>
+      let cs0 := r.combat
+      let reg0 := env.behaviorReg cs0
+      if remaining == 0 || !cs0.isInProgress || cs0.isEnding || isCombatEnding cs0 reg0 then
+        runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+      else match cs0.findPlayer pid with
+      | none => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+      | some player =>
+          if !(shouldDraw cs0 reg0 player fromHandDraw []).1 then
+            runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+          else match player.combatState with
+          | none => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+          | some pcs =>
+              if pcs.piles.hand.length ≥ PlayerPiles.maxCardsInHand then
+                runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+              else if pcs.piles.draw.isEmpty then
+                if pcs.piles.discard.isEmpty then
+                  runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+                else
+                  let (shuffled, choices) := shufflePlayerDrawWithChoices cs0 reg0 pid
+                  let nextR := { r with combat := shuffled }
+                  let cont : List CardTask := .drawTurnCards pid remaining fromHandDraw onDone :: rest
+                  match choices with
+                  | [] => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n cont nextR
+                  | (spid, sCount) :: _ =>
+                      let act := CardChoiceAction.moveFromPile .draw .hand .all false
+                      let ids := act.candidates (env.behaviorReg shuffled) env.upgradeSpec shuffled spid
+                      match selectTurnCards env nextR n spid act ids sCount sCount (fun _ => cont) with
+                      | .error msg => { nextR with error := some msg }
+                      | .ok (work, chosenR) =>
+                          runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n work chosenR
+              else match pcs.piles.draw with
+              | [] => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n (onDone cs0 ++ rest) r
+              | topCard :: restDraw =>
+                  let moved := cs0.updatePlayer pid fun p =>
+                    { p with combatState := some { pcs with piles := { pcs.piles with draw := restDraw, hand := pcs.piles.hand ++ [topCard] } } }
+                  let recorded := moved.recordHistory (.cardDrawn moved.turnStamp pid topCard.instanceId fromHandDraw topCard.cardType)
+                  let (afterEarly, shouldAuto) := dispatchAfterCardDrawnEarly recorded (env.behaviorReg recorded) topCard fromHandDraw
+                  let hist := r.history ++ [.cardDrawn recorded.roundNumber recorded.currentSide pid topCard.instanceId fromHandDraw]
+                  let nextR := { r with combat := afterEarly, history := hist }
+                  let tail := CardTask.afterDrawnCard topCard fromHandDraw ::
+                    .drawTurnCards pid (remaining - 1) fromHandDraw onDone :: rest
+                  let work := if shouldAuto then prependAutoPlay [topCard] .default false none false tail else tail
+                  runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n work nextR
   | n + 1, .continueTurnSetup pid baseDraw inStartChoices pendingEffects pendingRefs :: rest, r =>
       let cs0 := r.combat
       if !cs0.isInProgress then
@@ -778,6 +855,23 @@ private def runCardTasksCore (env : EffectEnv) (actionOwner : PlayerId) (stepIdx
               match selectTurnGrid env r n pid entries count canSkip none work with
               | .error msg => { r with error := some msg }
               | .ok (queue, next) => runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n queue next
+        | .chooseDrawToHandAndRemovePower targetPid count powerOwner powerId :: effTail =>
+            let cont := CardTask.turnStep (.run (.removePower powerOwner powerId)) ::
+              .continueTurnSetup pid baseDraw false effTail pendingRefs :: rest
+            if cs0.isEnding || isCombatEnding cs0 reg [] then
+              runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n cont r
+            else
+              let shuffled := shuffleIfDrawEmpty cs0 reg targetPid []
+              let nextR := { r with combat := shuffled }
+              let act := CardChoiceAction.moveFromPile .draw .hand .all false
+              let ids := act.candidates (env.behaviorReg shuffled) env.upgradeSpec shuffled targetPid
+              if ids.isEmpty || count == 0 then
+                runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n cont nextR
+              else
+                match selectTurnCards env nextR n targetPid act ids count count (fun _ => cont) with
+                | .error msg => { nextR with error := some msg }
+                | .ok (queue, chosenR) =>
+                    runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n queue chosenR
         | eff :: effTail =>
             match applyOneBeforeHandDrawEffect cs0 reg pid [] eff with
             | .error msg => { r with error := some msg }
@@ -801,10 +895,16 @@ private def runCardTasksCore (env : EffectEnv) (actionOwner : PlayerId) (stepIdx
                   runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n
                     (.continueTurnSetup pid baseDraw false [] refTail :: rest) r
             | [] =>
-                let drawn := drawPlayerTurnHand cs0 reg pid baseDraw []
-                runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n
-                  (.continueTurnSetup pid baseDraw true [] (snapshotCombatListeners drawn []) :: rest)
-                  { r with combat := drawn }
+                if hasInteractiveDrawOrShuffleHook cs0 reg [] then
+                  let (beforeDraw, drawCount) := preparePlayerTurnHandDraw cs0 reg pid baseDraw []
+                  let work := CardTask.drawTurnCards pid drawCount true
+                    (fun drawn => [.continueTurnSetup pid baseDraw true [] (snapshotCombatListeners drawn [])]) :: rest
+                  runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n work { r with combat := beforeDraw }
+                else
+                  let drawn := drawPlayerTurnHand cs0 reg pid baseDraw []
+                  runCardTasksCore env actionOwner stepIdx deferAutomatic vakuuAutoSelect n
+                    (.continueTurnSetup pid baseDraw true [] (snapshotCombatListeners drawn []) :: rest)
+                    { r with combat := drawn }
       else
         let reg := env.behaviorReg cs0
         match pendingRefs with

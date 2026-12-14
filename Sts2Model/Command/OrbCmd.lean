@@ -307,4 +307,38 @@ def channelOrb (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
                   let recorded := cs3.recordHistory (.orbChanneled cs3.roundNumber cs3.currentSide pid kind)
                   dispatchOrbChanneled recorded reg pid orb modSubscribers
 
+/-- Evoke the back (most recently channeled) orb. Ref: `OrbCmd.EvokeLast`. -/
+def evokeLastOrb (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (dequeue : Bool := true) (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+  if orbEffectsStopped cs reg modSubscribers then cs
+  else match cs.findPlayer pid |>.bind (·.combatState) with
+    | none => cs
+    | some pcs =>
+        match pcs.orbQueue.popLast with
+        | (_, none) => cs
+        | (q', some lastOrb) =>
+            let cs1 :=
+              if dequeue then
+                cs.updatePlayer pid fun p =>
+                  match p.combatState with
+                  | none => p
+                  | some st => { p with combatState := some { st with orbQueue := q' } }
+              else cs
+            evokeWithCallbacks cs1 reg pid lastOrb modSubscribers
+
+private def validRandomOrbs : List OrbKind :=
+  [.lightning, .frost, .dark, .plasma, .glass]
+
+/-- Channel a random orb using `combatOrbsRng` (matching `OrbModel.GetRandomOrb`). -/
+def channelRandomOrb (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+  if orbEffectsStopped cs reg modSubscribers then cs
+  else
+    let rng0 := cs.combatOrbsRng.getD cs.rng
+    let (idx, rng1) := rng0.nextInt validRandomOrbs.length
+    let withRng := if cs.combatOrbsRng.isSome then { cs with combatOrbsRng := some rng1 } else { cs with rng := rng1 }
+    match validRandomOrbs[idx]? with
+    | none => withRng
+    | some kind => channelOrb withRng reg pid kind modSubscribers
+
 end Sts2Model.Command

@@ -61,24 +61,63 @@ private def dispatchCardEnteredCombat (behaviorReg : CombatState → BehaviorReg
       ((reg ref.modelId).afterCardEnteredCombat (resolveListenerCtx current ref) current card isClone)
       subs
 
-private def dispatchCardGenerated (behaviorReg : CombatState → BehaviorRegistry) (cs : CombatState)
-    (card : CardInstance) (creator : Option PlayerId) (subs : List (ModId × ModelId)) : CombatState :=
-  runSnapshotHooks (snapshotCombatListeners cs subs) cs fun current ref =>
-    let reg := behaviorReg current
-    let effects := (reg ref.modelId).afterCardGenerated (resolveListenerCtx current ref) card (creator.bind current.findPlayer)
-    executeHookEffects current reg effects subs
-
 /-- Record an allocated combat card before trying to insert it, then snapshot the generation listeners.
     The caller checks `IsInProgress` once before starting the batch, as in `CardPileCmd.AddGeneratedCardsToCombat`. -/
+def finishGeneratedCardFuel : Nat → (CombatState → BehaviorRegistry) → CombatState →
+    CardInstance → Option PlayerId → PileType → CardPilePosition →
+    List (ModId × ModelId) → Bool → CombatState
+  | genFuel, behaviorReg, cs, card, creator, pile, pos, modSubscribers, isClone =>
+      let recorded := cs.recordHistory (.cardGenerated cs.roundNumber cs.currentSide card.modelId creator)
+      let inserted := (insertNewCombatCard recorded (behaviorReg recorded) card pile pos modSubscribers).elim recorded fun s =>
+        dispatchCardEnteredCombat behaviorReg s card modSubscribers isClone
+      if !inserted.isInProgress || inserted.isEnding || isCombatEnding inserted (behaviorReg inserted) modSubscribers then inserted
+      else runSnapshotHooks (snapshotCombatListeners inserted modSubscribers) inserted fun current ref =>
+        let reg := behaviorReg current
+        let ctx := resolveListenerCtx current ref
+        let creatorP := creator.bind current.findPlayer
+        let effects := (reg ref.modelId).afterCardGenerated ctx card creatorP
+        let afterEff := executeHookEffects current reg effects modSubscribers
+        match genFuel with
+        | 0 => afterEff
+        | k + 1 =>
+            let steps := (reg ref.modelId).afterCardGeneratedPile (resolveListenerCtx afterEff ref) afterEff card
+              (creator.bind afterEff.findPlayer)
+            steps.foldl (fun st step =>
+              match step with
+              | .generateGuarded oid pid flagKey recipient entry gPile gPos count stepCreator =>
+                  let flagged := st.patchPowerData oid pid [(flagKey, some (.bool true))]
+                  let added := count.fold (fun _ _ acc =>
+                    if !acc.isInProgress || acc.isEnding || isCombatEnding acc (behaviorReg acc) modSubscribers then acc
+                    else match makeCardFromReg (behaviorReg acc) entry recipient acc.nextInstanceId with
+                      | none => acc
+                      | some c => finishGeneratedCardFuel k behaviorReg acc.allocInstanceId.2 c stepCreator gPile gPos modSubscribers false) flagged
+                  added.patchPowerData oid pid [(flagKey, none)]) afterEff
+
 def finishGeneratedCard (behaviorReg : CombatState → BehaviorRegistry) (cs : CombatState)
     (card : CardInstance) (creator : Option PlayerId) (pile : PileType)
     (pos : CardPilePosition) (modSubscribers : List (ModId × ModelId) := [])
     (isClone : Bool := false) : CombatState :=
-  let recorded := cs.recordHistory (.cardGenerated cs.roundNumber cs.currentSide card.modelId creator)
-  let inserted := (insertNewCombatCard recorded (behaviorReg recorded) card pile pos modSubscribers).elim recorded fun s =>
-    dispatchCardEnteredCombat behaviorReg s card modSubscribers isClone
-  if !inserted.isInProgress || inserted.isEnding || isCombatEnding inserted (behaviorReg inserted) modSubscribers then inserted
-  else dispatchCardGenerated behaviorReg inserted card creator modSubscribers
+  finishGeneratedCardFuel 4 behaviorReg cs card creator pile pos modSubscribers isClone
+
+private def dispatchCardGenerated (behaviorReg : CombatState → BehaviorRegistry) (cs : CombatState)
+    (card : CardInstance) (creator : Option PlayerId) (subs : List (ModId × ModelId)) : CombatState :=
+  runSnapshotHooks (snapshotCombatListeners cs subs) cs fun current ref =>
+    let reg := behaviorReg current
+    let ctx := resolveListenerCtx current ref
+    let effects := (reg ref.modelId).afterCardGenerated ctx card (creator.bind current.findPlayer)
+    let afterEff := executeHookEffects current reg effects subs
+    let steps := (reg ref.modelId).afterCardGeneratedPile (resolveListenerCtx afterEff ref) afterEff card
+      (creator.bind afterEff.findPlayer)
+    steps.foldl (fun st step =>
+      match step with
+      | .generateGuarded oid pid flagKey recipient entry gPile gPos count stepCreator =>
+          let flagged := st.patchPowerData oid pid [(flagKey, some (.bool true))]
+          let added := count.fold (fun _ _ acc =>
+            if !acc.isInProgress || acc.isEnding || isCombatEnding acc (behaviorReg acc) subs then acc
+            else match makeCardFromReg (behaviorReg acc) entry recipient acc.nextInstanceId with
+              | none => acc
+              | some c => finishGeneratedCardFuel 3 behaviorReg acc.allocInstanceId.2 c stepCreator gPile gPos subs false) flagged
+          added.patchPowerData oid pid [(flagKey, none)]) afterEff
 
 /-- Add an existing combat instance to the bottom of the hand or, when full, discard. -/
 def moveExistingCardToHand (piles : PlayerPiles) (cid : CardInstanceId) : PlayerPiles × Option CardInstance :=
@@ -107,29 +146,48 @@ def applyPerfectFitShuffleOrder (cards : List CardInstance) : List CardInstance 
   let rest := cards.filter (fun c => !isPerfectFit c)
   perfect.reverse ++ rest
 
-/-- Unconditionally shuffle discard + draw into draw and dispatch `AfterShuffle`.
+/-- Unconditionally shuffle discard + draw into draw and dispatch `AfterShuffle`,
+    returning any interactive Draw→Hand selection requests (e.g. `StratagemPower`).
     Ref: `CardPileCmd.Shuffle`. -/
-def shufflePlayerDraw (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
-    (modSubscribers : List (ModId × ModelId) := []) : CombatState := Id.run do
-  let some player := cs.findPlayer pid | return cs
-  let some pcs := player.combatState | return cs
-  if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg modSubscribers then return cs
+def shufflePlayerDrawWithChoices (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (modSubscribers : List (ModId × ModelId) := []) : CombatState × List (PlayerId × Nat) := Id.run do
+  let some player := cs.findPlayer pid | return (cs, [])
+  let some pcs := player.combatState | return (cs, [])
+  if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg modSubscribers then return (cs, [])
   let stable := cs.shuffleRng.isSome
   let (rawPiles, rng) := shuffleDiscardIntoDraw pcs.piles (cs.shuffleRng.getD cs.rng) stable
   let piles := { rawPiles with draw := applyPerfectFitShuffleOrder rawPiles.draw }
   let next := cs.updatePlayer pid fun p => { p with combatState := some { pcs with piles } }
   let shuffled := if stable then { next with shuffleRng := some rng } else { next with rng }
-  return runSnapshotHooks (snapshotCombatListeners shuffled modSubscribers) shuffled fun s ref =>
-    let effects := (reg ref.modelId).afterShuffle (resolveListenerCtx s ref) player
-    effects.foldl (init := s) fun current effect =>
-      match effect with
-      | .run hook => executeHookEffects current reg [hook] modSubscribers
-      | .generateInDraw entry position =>
-          if !current.isInProgress then current
-          else match makeCardFromReg reg entry pid current.nextInstanceId with
-            | none => current
-            | some card => finishGeneratedCard (fun _ => reg) current.allocInstanceId.2 card
-                (some pid) .draw position modSubscribers
+  let mut state := shuffled
+  let mut choices : List (PlayerId × Nat) := []
+  for ref in snapshotCombatListeners shuffled modSubscribers do
+    if containsListener state ref then
+      let effects := (reg ref.modelId).afterShuffle (resolveListenerCtx state ref) player
+      for effect in effects do
+        match effect with
+        | .run hook => state := executeHookEffects state reg [hook] modSubscribers
+        | .generateInDraw entry position =>
+            if state.isInProgress then
+              if let some card := makeCardFromReg reg entry pid state.nextInstanceId then
+                state := finishGeneratedCard (fun _ => reg) state.allocInstanceId.2 card
+                  (some pid) .draw position modSubscribers
+        | .chooseDrawToHand targetPid count =>
+            if count > 0 then choices := choices ++ [(targetPid, count)]
+  return (state, choices)
+
+/-- Unconditionally shuffle discard + draw into draw and dispatch `AfterShuffle`.
+    Ref: `CardPileCmd.Shuffle`. -/
+def shufflePlayerDraw (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+  (shufflePlayerDrawWithChoices cs reg pid modSubscribers).1
+
+/-- True iff any live combat listener has an interactive draw/shuffle hook (`Hellraiser`, `Stratagem`). -/
+def hasInteractiveDrawOrShuffleHook (cs : CombatState) (reg : BehaviorRegistry)
+    (modSubscribers : List (ModId × ModelId) := []) : Bool :=
+  (snapshotCombatListeners cs modSubscribers).any fun ref =>
+    let b := reg ref.modelId
+    b.hasInteractiveDrawHook || b.hasInteractiveShuffleHook
 
 /-- Recycle an empty draw pile, then resolve its listeners before the caller
     attempts to draw or reserve the next card. This is not the opening shuffle. -/
@@ -310,45 +368,95 @@ def reserveDrawTopForAutoPlay (cs : CombatState) (reg : BehaviorRegistry) (pid :
     { p with combatState := some { pcs with piles := { pcs.piles with draw, play := pcs.piles.play ++ second } } },
     first ++ second)
 
+private def drawCardsLoop (reg : BehaviorRegistry) (pid : PlayerId)
+    (fromHandDraw : Bool) (modSubscribers : List (ModId × ModelId))
+    (turn : CombatTurnStamp)
+    (onNestedDraw : CombatState → PlayerId → Nat → CombatState) :
+    Nat → CombatState → List CardInstance → CombatState × List CardInstance
+  | 0, state, drawn => (state, drawn)
+  | n + 1, state, drawn =>
+      match state.findPlayer pid with
+      | none => (state, drawn)
+      | some pl =>
+          match pl.combatState with
+          | none => (state, drawn)
+          | some pcs =>
+              if pcs.piles.hand.length ≥ PlayerPiles.maxCardsInHand then
+                (state, drawn)
+              else
+                let (state', top) := takeDrawTopToHand state reg pid pcs modSubscribers
+                match top with
+                | none => (state', drawn)
+                | some topCard =>
+                    let recorded := state'.recordHistory (.cardDrawn turn pid topCard.instanceId fromHandDraw topCard.cardType)
+                    let notified := runSnapshotHooks (snapshotCombatListeners recorded modSubscribers) recorded fun s ref =>
+                      let ctx := resolveListenerCtx s ref
+                      let hook := reg ref.modelId
+                      let afterEff := executeHookEffects s reg (hook.afterCardDrawn ctx s topCard fromHandDraw) modSubscribers
+                      let steps := hook.afterCardDrawnPile (resolveListenerCtx afterEff ref) afterEff topCard fromHandDraw
+                      steps.foldl (fun acc step =>
+                        match step with
+                        | .draw dPid dCount => onNestedDraw acc dPid dCount
+                        | .run eff => executeHookEffects acc reg [eff] modSubscribers
+                        | _ => acc) afterEff
+                    if n > 0 && (!notified.isInProgress || notified.isEnding ||
+                        isCombatEnding notified reg modSubscribers) then (notified, topCard :: drawn)
+                    else
+                      drawCardsLoop reg pid fromHandDraw modSubscribers turn onNestedDraw n notified (topCard :: drawn)
+
+/-- Draw up to `count` cards respecting hand limit (`maxCardsInHand = 10`),
+    auto-shuffling discard into draw when draw is empty, checking `Hook.ShouldDraw`,
+    and supporting bounded nested draws from `afterCardDrawnPile` (`Pagestorm`, `Iteration`).
+    Purely structural recursion on `depth` and `count` for Lean kernel reducibility.
+    Ref: `CardPileCmd.Draw`. -/
+def drawCardsDepth : Nat → CombatState → BehaviorRegistry → PlayerId →
+    Nat → Bool → List (ModId × ModelId) → CombatState × List CardInstance
+  | 0, cs, _, _, _, _, _ => (cs, [])
+  | depth + 1, cs, reg, pid, count, fromHandDraw, modSubscribers =>
+      if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg modSubscribers then (cs, [])
+      else match cs.findPlayer pid with
+      | none => (cs, [])
+      | some player =>
+          if !(shouldDraw cs reg player fromHandDraw modSubscribers).1 then (cs, [])
+          else
+            let (next, drawn) := drawCardsLoop reg pid fromHandDraw modSubscribers cs.turnStamp
+              (fun acc dPid dCount => (drawCardsDepth depth acc reg dPid dCount false modSubscribers).1)
+              count cs []
+            (next, drawn.reverse)
+
 /-- Draw up to `count` cards respecting hand limit (`maxCardsInHand = 10`),
     auto-shuffling discard into draw when draw is empty, and checking `Hook.ShouldDraw`.
     Ref: `CardPileCmd.Draw`. -/
 def drawCards (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
     (count : Nat) (fromHandDraw : Bool := false)
     (modSubscribers : List (ModId × ModelId) := []) :
-    CombatState × List CardInstance := Id.run do
-  if !cs.isInProgress || cs.isEnding || isCombatEnding cs reg modSubscribers then return (cs, [])
-  let some player := cs.findPlayer pid | return (cs, [])
-  if !(shouldDraw cs reg player fromHandDraw modSubscribers).1 then return (cs, [])
-  let turn := cs.turnStamp
-  let rec loop (fuel : Nat) (state : CombatState) (drawn : List CardInstance) :
-      CombatState × List CardInstance :=
-    match fuel with
-    | 0 => (state, drawn)
-    | n + 1 =>
-        match state.findPlayer pid with
-        | none => (state, drawn)
-        | some player =>
-            match player.combatState with
-            | none => (state, drawn)
-            | some pcs =>
-                if pcs.piles.hand.length ≥ PlayerPiles.maxCardsInHand then
-                  (state, drawn)
-                else
-                  let (state', top) := takeDrawTopToHand state reg pid pcs modSubscribers
-                  match top with
-                  | none => (state', drawn)
-                  | some topCard =>
-                      let recorded := state'.recordHistory (.cardDrawn turn pid topCard.instanceId fromHandDraw)
-                      let notified := runSnapshotHooks (snapshotCombatListeners recorded modSubscribers) recorded fun s ref =>
-                        let effects := (reg ref.modelId).afterCardDrawn (resolveListenerCtx s ref) s topCard fromHandDraw
-                        executeHookEffects s reg effects modSubscribers
-                      if n > 0 && (!notified.isInProgress || notified.isEnding ||
-                          isCombatEnding notified reg modSubscribers) then (notified, topCard :: drawn)
-                      else
-                        loop n notified (topCard :: drawn)
-  let (next, drawn) := loop count cs []
-  return (next, drawn.reverse)
+    CombatState × List CardInstance :=
+  drawCardsDepth 8 cs reg pid count fromHandDraw modSubscribers
+
+/-- Run `Hook.AfterCardDrawnEarly` listeners on a freshly drawn card (`HellraiserPower`).
+    Returns `(updatedState, shouldAutoPlay)`. -/
+def dispatchAfterCardDrawnEarly (cs : CombatState) (reg : BehaviorRegistry) (card : CardInstance)
+    (fromHandDraw : Bool) (modSubscribers : List (ModId × ModelId) := []) : CombatState × Bool :=
+  (snapshotCombatListeners cs modSubscribers).foldl (fun (s, autoPlay) ref =>
+    if !containsListener s ref then (s, autoPlay)
+    else match (reg ref.modelId).afterCardDrawnEarlyAutoPlay (resolveListenerCtx s ref) s card fromHandDraw with
+      | none => (s, autoPlay)
+      | some (oid, pid, patches, trigger) =>
+          (s.patchPowerData oid pid patches, autoPlay || trigger)) (cs, false)
+
+/-- Run ordinary `Hook.AfterCardDrawn` + `afterCardDrawnPile` listeners for a single drawn card. -/
+def dispatchAfterCardDrawnOne (cs : CombatState) (reg : BehaviorRegistry) (card : CardInstance)
+    (fromHandDraw : Bool) (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+  runSnapshotHooks (snapshotCombatListeners cs modSubscribers) cs fun s ref =>
+    let ctx := resolveListenerCtx s ref
+    let hook := reg ref.modelId
+    let afterEff := executeHookEffects s reg (hook.afterCardDrawn ctx s card fromHandDraw) modSubscribers
+    let steps := hook.afterCardDrawnPile (resolveListenerCtx afterEff ref) afterEff card fromHandDraw
+    steps.foldl (fun acc step =>
+      match step with
+      | .draw dPid dCount => (drawCards acc reg dPid dCount false modSubscribers).1
+      | .run eff => executeHookEffects acc reg [eff] modSubscribers
+      | _ => acc) afterEff
 
 /-- Resolve the entire series before its first BeforeCardPlayed. Only modifiers
     that changed the count receive the consumption callback, in listener order. -/
@@ -417,12 +525,22 @@ def executeCardPileHookSteps (cs : CombatState) (reg : BehaviorRegistry) (steps 
                     { p with combatState := p.combatState.map fun st =>
                         { st with piles := (moveExistingCardToHand st.piles card.instanceId).1 } }) withRng
         | _, _ => s
-    | .generateDistinctFromList pid entries count pile pos freeThisTurn =>
+    | .generateDistinctFromList pid entries count pile pos freeThisTurn withReplacement =>
         if !s.isInProgress || s.isEnding || isCombatEnding s reg modSubscribers || entries.isEmpty || count == 0 then s
         else match s.combatCardGenerationRng with
         | none => s
         | some genRng => Id.run do
-            let (picked, nextRng) := Rng.takeRandom entries count genRng
+            let (picked, nextRng) :=
+              if withReplacement then
+                Id.run do
+                  let mut rng := genRng
+                  let mut acc : Array String := #[]
+                  for _ in [:count] do
+                    let (item?, r1) := rng.nextItem entries
+                    rng := r1
+                    if let some e := item? then acc := acc.push e
+                  return (acc.toList, rng)
+              else Rng.takeRandom entries count genRng
             let mut allocated := { s with combatCardGenerationRng := some nextRng }
             let mut cards : Array CardInstance := #[]
             for entry in picked do
@@ -430,7 +548,44 @@ def executeCardPileHookSteps (cs : CombatState) (reg : BehaviorRegistry) (steps 
                 cards := cards.push (if freeThisTurn then card.setToFreeThisTurn else card)
                 allocated := allocated.allocInstanceId.2
             return cards.foldl (fun current card =>
-              finishGeneratedCard (fun _ => reg) current card (some pid) pile pos modSubscribers) allocated) cs
+              finishGeneratedCard (fun _ => reg) current card (some pid) pile pos modSubscribers) allocated
+    | .pullAndUpgradeRandomDiscardAttacks pid count =>
+        if !s.isInProgress || s.isEnding || isCombatEnding s reg modSubscribers || count == 0 then s
+        else match s.combatCardSelectionRng, s.findPlayer pid with
+        | some rng0, some player =>
+            if !(s.findCreature player.creatureId).any Creature.isAlive then s
+            else match player.combatState with
+            | none => s
+            | some pcs =>
+                let attacks := pcs.piles.discard.filter (·.cardType == .attack)
+                let (shuffled, nextRng) := Rng.unstableShuffle attacks rng0
+                let chosen := shuffled.take count
+                let withRng := { s with combatCardSelectionRng := some nextRng }
+                chosen.foldl (fun acc card =>
+                  let moved := acc.updatePlayer pid fun p =>
+                    { p with combatState := p.combatState.map fun st =>
+                        { st with piles := (moveExistingCardToHand st.piles card.instanceId).1 } }
+                  modifyCardInPiles moved pid card.instanceId fun c => (tryUpgradeCard reg c).getD c) withRng
+        | _, _ => s
+    | .transformRandomHandCards pid fromEntry toEntry count =>
+        if !s.isInProgress || s.isEnding || isCombatEnding s reg modSubscribers || count == 0 then s
+        else match s.combatCardSelectionRng, s.findPlayer pid with
+        | some rng0, some player =>
+            if !(s.findCreature player.creatureId).any Creature.isAlive then s
+            else match player.combatState with
+            | none => s
+            | some pcs =>
+                let matching := pcs.piles.hand.filter (·.modelId == ModelId.mkCard fromEntry)
+                if matching.isEmpty then s
+                else
+                  let (shuffled, nextRng) := Rng.unstableShuffle (matching.mergeSort stableCombatCardOrder) rng0
+                  let chosen := shuffled.take count
+                  let withRng := { s with combatCardSelectionRng := some nextRng }
+                  chosen.foldl (fun acc card =>
+                    match transformCombatCard (fun _ => reg) acc pid card.instanceId toEntry .none with
+                    | .ok (next, _) => next
+                    | .error msg => { acc with deathEffectError := some msg }) withRng
+        | _, _ => s) cs
 
 /-- `CombatManager.CheckForEmptyHand`: dispatch `AfterHandEmptied` when `player`'s hand is empty. -/
 def checkForEmptyHand (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
@@ -577,7 +732,10 @@ def spendResources (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
           let cs1 := cs.updatePlayer pid (fun p => { p with combatState := some pcs' })
           let turn := cs1.turnStamp
           let cs2 := if eSpent > 0 then cs1.recordHistory (.energySpent turn pid eSpent) else cs1
-          let cs3 := if sSpent > 0 then cs2.recordHistory (.starsModified turn pid (-(sSpent : Int))) else cs2
+          let csAfterEnergy := runSnapshotHooks (snapshotCombatListeners cs2 modSubscribers) cs2 fun acc ref =>
+            let effects := (reg ref.modelId).afterEnergySpent (resolveListenerCtx acc ref) acc card eSpent
+            executeHookEffects acc reg effects modSubscribers
+          let cs3 := if sSpent > 0 then csAfterEnergy.recordHistory (.starsModified turn pid (-(sSpent : Int))) else csAfterEnergy
           let next := if sSpent == 0 then cs3
             else runSnapshotHooks (snapshotCombatListeners cs3 modSubscribers) cs3 fun acc ref =>
               match acc.findPlayer pid with
@@ -740,8 +898,9 @@ def runCardEnchantmentOnPlay (cs : CombatState) (reg : BehaviorRegistry) (card :
       { instanceId := 0, modelId := ModelId.mkPower "WEAK_POWER", ownerId := 0,
         powerType := .debuff, stackType := .counter }
     let next := targets.foldl (fun state tid =>
-      (applyPower state reg { weakTmpl with ownerId := tid } tid
-        (Dec.ofInt enchantment.amount) (some owner.creatureId) subs).1) cs
+      let applied := (applyPower state reg { weakTmpl with ownerId := tid } tid
+        (Dec.ofInt enchantment.amount) (some owner.creatureId) subs).1
+      drainPowerReactions applied reg subs (some fun s p n => (drawCards s reg p n false subs).1)) cs
     return (next, none)
   if enchantment.modelId == ModelId.mkEnchantment "CORRUPTED" then
     let some owner := cs.findPlayer card.ownerId | return (cs, none)

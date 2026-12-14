@@ -45,6 +45,8 @@ inductive ExpeditionOffer where
   /-- A resolved relic reward (e.g., from an Elite combat or relic source). -/
   | relic (modelId : ModelId)
   | waxRelic (modelId : ModelId)
+  /-- A card removal reward (e.g., `ForbiddenGrimoirePower`). -/
+  | cardRemoval
   deriving Repr, DecidableEq, Inhabited
 
 /-- CardReward.RerollOptions: the source cannot be inferred from the room,
@@ -170,6 +172,7 @@ inductive ExpeditionAction where
   | sacrificeCardReward (reward : Nat) (offer : Nat := 0) (selectedCardIds : Option (List CardInstanceId) := none)
   | claimPotion (reward : Nat) (offer : Nat := 0)
   | claimRelic (reward : Nat) (offer : Nat := 0) (selectedCardIds : Option (List CardInstanceId) := none)
+  | claimCardRemoval (reward : Nat) (card : CardInstanceId) (offer : Nat := 0)
   /-- Discard from a persistent slot outside combat (including while rewards are open). -/
   | discardPotion (slot : Nat)
   | skipReward (reward : Nat)
@@ -348,7 +351,7 @@ private def populateCardRewards (runRelics : RunRelicRegistry) (upgradeSpec : Ca
         let result ← modifyRunCards runRelics upgradeSpec { p with relics }
           (.reward noHookUpgrades true noModifyHooks) candidates stream
         return (.cards result.cards noHookUpgrades noModifyHooks, (result.relics, result.rewardsRng))
-    | .gold _ | .potion _ | .relic _ | .waxRelic _ | .rolledCards _ => pure offer
+    | .gold _ | .potion _ | .relic _ | .waxRelic _ | .rolledCards _ | .cardRemoval => pure offer
   let work : StateT (List RelicInstance × Option Rng) (Except String) (List ExpeditionReward) :=
     rewards.mapM fun r => match r with
       | .independent offer status => return .independent (← populate offer) status
@@ -736,8 +739,12 @@ private def acceptCombat (env : EffectEnv) (s : Expedition) (cs : CombatState)
     let (nav, personalBag, rewards, relics, next) ← if won then
         resolveCombatRewards env s p stream cs
       else pure (s.nav, s.personalRelicBag, [], p.relics, rngs.rewards)
-    let rewards := if won then rewards ++ (cs.returnedGoldFor p.playerId).map
-        (fun amount => ExpeditionReward.independent (.gold amount)) else rewards
+    let rewards := if won then
+        rewards ++
+        (cs.returnedGoldFor p.playerId).map (fun amount => ExpeditionReward.independent (.gold amount)) ++
+        (cs.extraGoldRewardsFor p.playerId).map (fun amount => ExpeditionReward.independent (.gold amount)) ++
+        List.replicate (cs.extraCardRemovalCountFor p.playerId) (ExpeditionReward.independent .cardRemoval)
+      else rewards
     let rs' := { rs with
       gold := after.gold
       players := [{ p with relics, nonCombatGenerationRng := none, combatState := none }]
@@ -2411,6 +2418,16 @@ def step (env : EffectEnv) (s : Expedition) (action : ExpeditionAction) : Except
       let p ← s.singlePlayer
       let settled := s.settle i r (.claimed j none)
       applyRelicPickupWithCustomRewards env settled p.playerId mid selected (isWax := wax)
+  | .rewards, .claimCardRemoval i cid j =>
+      let r ← s.rewardAt i
+      match ← r.select j with
+      | .cardRemoval =>
+          let p ← s.singlePlayer
+          let some card := p.deck.find? (·.instanceId == cid) | throw "card to remove is not in deck"
+          unless card.isRemovable do throw "card cannot be removed from deck"
+          let owner := { p with deck := p.deck.filter (·.instanceId != cid) }
+          pure { s.settle i r (.claimed j none) with nav.runState.players := [owner] }
+      | _ => throw "reward is not a card removal"
   | .map, .discardPotion slot | .room, .discardPotion slot | .ancient _, .discardPotion slot
   | .event _, .discardPotion slot
   | .rewards, .discardPotion slot | .nextAct, .discardPotion slot | .finalEvent, .discardPotion slot =>

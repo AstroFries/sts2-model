@@ -129,6 +129,14 @@ inductive HookEffect where
       (isHittable : Bool := false)
       (initialPower : Option (ModelId × Int × PowerType × PowerStackType) := none)
   | escapeCreature (target : CreatureId)
+  | evokeLastOrb (player : PlayerId) (count : Nat)
+  | channelRandomOrb (player : PlayerId) (count : Nat)
+  | applyPowerToRandomEnemy (dealer : CreatureId) (powerId : ModelId) (amount : Int)
+      (powerType : PowerType := .debuff)
+  | setPowerAmount (ownerId : CreatureId) (instId : PowerInstanceId) (newAmount : Int)
+  | addExtraGoldReward (player : PlayerId) (amount : Nat)
+  | addExtraCardRemovalReward (player : PlayerId) (count : Nat)
+  | killCreature (target : CreatureId) (force : Bool := false)
   deriving Repr, DecidableEq
 
 /-- One edit per combat card in an `AfterApplied` / `AfterRemoved` snapshot. -/
@@ -148,13 +156,16 @@ inductive CardPileHookStep where
   | moveZeroCostDrawToHand (player : PlayerId) (count : Nat)
   | generateDistinctFromList (player : PlayerId) (entries : List String) (count : Nat)
       (pile : PileType := .hand) (position : CardPilePosition := .bottom)
-      (freeThisTurn : Bool := false)
+      (freeThisTurn : Bool := false) (withReplacement : Bool := false)
+  | pullAndUpgradeRandomDiscardAttacks (player : PlayerId) (count : Nat)
+  | transformRandomHandCards (player : PlayerId) (fromEntry toEntry : String) (count : Nat)
   deriving Repr, DecidableEq
 
 /-- Effects at a completed shuffle, before a pending draw or autoplay reserves a card. -/
 inductive ShuffleHookEffect where
   | run (effect : HookEffect)
   | generateInDraw (entry : String) (position : CardPilePosition)
+  | chooseDrawToHand (player : PlayerId) (count : Nat)
   deriving Repr, DecidableEq
 
 /-- State changes that run after a damage result has been resolved. -/
@@ -172,6 +183,11 @@ inductive DamageReceivedEffect where
   | updatePowerData (ownerId : CreatureId) (instId : PowerInstanceId) (patches : List (String × Option InternalVal))
   | stunWithMove (stunMoveId : Option String) (followUp : Option String := none)
   | addGeneratedCards (pid : PlayerId) (entry : String) (pile : PileType) (pos : CardPilePosition) (count : Nat)
+  | dealDamage (dealerId : Option CreatureId) (targetId : CreatureId) (amount : Dec) (props : ValueProp)
+  | removeAndKill (ownerId : CreatureId) (powerId : PowerInstanceId)
+  | applyPowerById (targetId : CreatureId) (powerId : ModelId) (amount : Int)
+      (powerType : PowerType := .buff) (allowNegative : Bool := false)
+      (applier : Option CreatureId := none)
 
 inductive ArrowDislodgeEffect where
   | gainBlock (owner : CreatureId) (amount : Dec)
@@ -194,6 +210,7 @@ inductive BeforeHandDrawEffect where
   /-- Fixed choice screen. The chosen card applies a power without entering a pile. -/
   | choosePower (offers : List (String × PowerInstance × Nat))
   | generate (model : String) (count : Nat) (pile : PileType := .hand) (position : CardPilePosition := .bottom)
+      (noCreator : Bool := false)
   | generateBatch (models : List (String × Nat)) (pile : PileType := .hand)
       (position : CardPilePosition := .bottom) (requireOngoing : Bool := false)
   | generateRandomFromList (entries : List String) (count : Nat) (upgradedCount : Nat := 0)
@@ -207,11 +224,40 @@ inductive BeforeHandDrawEffect where
   | run (effect : HookEffect)
   | drawFreePower (player : PlayerId)
   | chooseDistinctFromListToHand (entries : List String) (count : Nat) (canSkip : Bool := false)
+  | generateRepeatedDistinctFromList (entries : List String) (count : Nat)
+      (keyword : Option CardKeyword := none)
+      (pile : PileType := .hand) (position : CardPilePosition := .bottom)
+  | chooseDrawToHandAndRemovePower (player : PlayerId) (count : Nat)
+      (powerOwner : CreatureId) (powerId : PowerInstanceId)
 
 inductive TurnStartChoiceEffect where
   | discardAndDrawAny (player : PlayerId)
   | exhaustHandThen (player : PlayerId) (count : Nat) (effect : HookEffect)
   | chooseDistinctCharacterCard (player : PlayerId) (count : Nat) (keyword : CardKeyword)
+  | transformHandRandom (player : PlayerId) (count : Nat)
+  deriving Repr, DecidableEq
+
+/-- Reactions emitted by `Hook.AfterBlockGained` (`BeaconOfHopePower`, `JuggernautPower`). -/
+inductive BlockGainedEffect where
+  | damageRandomEnemy (dealer : CreatureId) (amount : Dec) (props : ValueProp)
+  | giveTeammatesBlock (ownerId : CreatureId) (powerId : PowerInstanceId) (flagKey : String) (amount : Dec)
+  deriving Repr, DecidableEq
+
+/-- Pure power/card lifecycle operations executed directly in `PowerCmd` on `AfterApplied` / `AfterRemoved`. -/
+inductive PowerLifecycleEffect where
+  | afflictMatchingCards (player : PlayerId) (cardType : CardType) (affliction : AfflictionInstance)
+  | applyPowerToLivingTeammates (applier : CreatureId) (powerId : ModelId) (amount : Int)
+      (powerType : PowerType) (stackType : PowerStackType) (instanceType : PowerInstanceType)
+  | removeTeammatePowersByApplier (applier : CreatureId) (powerId : ModelId)
+  | ensureInterceptAndAddCovered (applier covered : CreatureId)
+  | removeCoveredAndPruneIntercept (applier covered : CreatureId)
+  deriving Repr, DecidableEq
+
+/-- Pile-reentrant generation reaction for `AfterCardGeneratedForCombat` (`SoulboundPower`). -/
+inductive CardGeneratedPileStep where
+  | generateGuarded (ownerId : CreatureId) (powerId : PowerInstanceId) (flagKey : String)
+      (recipient : PlayerId) (entry : String) (pile : PileType) (pos : CardPilePosition)
+      (count : Nat) (creator : Option PlayerId)
   deriving Repr, DecidableEq
 
 /-- Spawn specification for monsters added dynamically mid-combat (e.g., `INFESTED_POWER`). -/
@@ -250,6 +296,7 @@ inductive AfterDeathEffect where
   | updatePowerData (ownerId : CreatureId) (instId : PowerInstanceId) (patches : List (String × Option InternalVal))
   | setMonsterMove (ownerId : CreatureId) (moveId : String) (followUp : Option String := none)
   | returnStolenDeckCard (targetCid : CreatureId) (card : CardInstance)
+  | damageLivingPlayers (amount : Dec) (props : ValueProp)
   deriving Repr, DecidableEq
 
 inductive PreventDeathEffect where
@@ -325,8 +372,12 @@ structure HookBehavior where
   onPowerAppliedEnsurePower : Option (ModelId × Int × PowerType × PowerStackType × Bool) := none
   /-- `PowerModel.AfterApplied` card edits, run for a freshly installed instance. -/
   afterPowerApplied : ListenerCtx → CombatState → List CardUpgradeEffect := fun _ _ => []
+  /-- `PowerModel.AfterApplied` power/card lifecycle edits, run inside `PowerCmd`. -/
+  afterPowerAppliedEffects : ListenerCtx → CombatState → List PowerLifecycleEffect := fun _ _ => []
   /-- `PowerModel.AfterRemoved` card edits; the instance is already detached. -/
   afterPowerRemoved : ListenerCtx → CombatState → List CardUpgradeEffect := fun _ _ => []
+  /-- `PowerModel.AfterRemoved` power/card lifecycle edits; the instance is already detached. -/
+  afterPowerRemovedEffects : ListenerCtx → CombatState → List PowerLifecycleEffect := fun _ _ => []
   afterModifyBlockForPlay : ListenerCtx → CardPlay → List (String × Option InternalVal) := fun _ _ => []
   modifyAttackHitCount : ListenerCtx → Option CardInstance → Nat → Nat := fun _ _ count => count
   afterAttack : ListenerCtx → CombatState → AttackResolution → List AfterAttackEffect := fun _ _ _ => []
@@ -336,6 +387,9 @@ structure HookBehavior where
   modifyDamageMultiplicative :
     ListenerCtx → Option Creature → Dec → ValueProp → Option Creature → Option CardInstance → Dec :=
     fun _ _ _ _ _ _ => Dec.one
+  modifyDamageMultiplicativeForPlay :
+    ListenerCtx → Option Creature → Dec → ValueProp → Option Creature → Option CardInstance → Option CardPlay → Dec :=
+    fun _ _ _ _ _ _ _ => Dec.one
   modifyDamageMultiplicativeLate :
     ListenerCtx → Option Creature → Dec → ValueProp → Option Creature → Option CardInstance → Dec :=
     fun _ _ _ _ _ _ => Dec.one
@@ -387,6 +441,7 @@ structure HookBehavior where
   shouldGainStars : ListenerCtx → Player → Nat → Bool := fun _ _ _ => true
   afterStarsGainedDamage : ListenerCtx → Player → Nat → Option (CreatureId × Dec) := fun _ _ _ => none
   afterStarsSpent : ListenerCtx → Player → Nat → List HookEffect := fun _ _ _ => []
+  afterEnergySpent : ListenerCtx → CombatState → CardInstance → Nat → List HookEffect := fun _ _ _ _ => []
   modifyCardPlayCount : ListenerCtx → CombatState → CardInstance → TargetType → CardPlay → Int → Int :=
     fun _ _ _ _ _ count => count
   afterModifyingCardPlayCount : ListenerCtx → CardInstance → List HookEffect := fun _ _ => []
@@ -449,8 +504,20 @@ structure HookBehavior where
   afterAutoPostPlay : ListenerCtx → CombatState → Player → List AutoPhaseAction := fun _ _ _ => []
   afterCardEnteredCombat : ListenerCtx → CombatState → CardInstance → Bool → List HookEffect := fun _ _ _ _ => []
   afterCardGenerated : ListenerCtx → CardInstance → Option Player → List HookEffect := fun _ _ _ => []
+  afterCardGeneratedPile : ListenerCtx → CombatState → CardInstance → Option Player → List CardGeneratedPileStep :=
+    fun _ _ _ _ => []
   afterShuffle : ListenerCtx → Player → List ShuffleHookEffect := fun _ _ => []
   afterCardDrawn : ListenerCtx → CombatState → CardInstance → Bool → List HookEffect := fun _ _ _ _ => []
+  afterCardDrawnPile : ListenerCtx → CombatState → CardInstance → Bool → List CardPileHookStep :=
+    fun _ _ _ _ => []
+  /-- `Hook.AfterCardDrawnEarly` autoplay decision (`HellraiserPower`): returns
+      `(powerOwner, powerId, dataPatches, shouldAutoPlay)` when matching. -/
+  afterCardDrawnEarlyAutoPlay :
+    ListenerCtx → CombatState → CardInstance → Bool →
+      Option (CreatureId × PowerInstanceId × List (String × Option InternalVal) × Bool) :=
+    fun _ _ _ _ => none
+  hasInteractiveDrawHook : Bool := false
+  hasInteractiveShuffleHook : Bool := false
   afterHandEmptied : ListenerCtx → CombatState → Player → List CardPileHookStep := fun _ _ _ => []
   afterCardDiscarded : ListenerCtx → CombatState → CardInstance → List HookEffect := fun _ _ _ => []
   afterCardExhausted : ListenerCtx → CombatState → CardInstance → Bool → List HookEffect := fun _ _ _ _ => []
@@ -465,6 +532,14 @@ structure HookBehavior where
   afterPowerAmountChanged :
     ListenerCtx → PowerInstance → Dec → Creature → Option Creature → Option CardInstance →
       List (String × Option InternalVal) :=
+    fun _ _ _ _ _ _ => []
+  afterPowerAmountChangedReactions :
+    ListenerCtx → CombatState → PowerInstance → Dec → Creature → Option Creature →
+      List PowerAmountReaction :=
+    fun _ _ _ _ _ _ => []
+  afterBlockGained :
+    ListenerCtx → CombatState → Creature → Dec → ValueProp → Option CardInstance →
+      List BlockGainedEffect :=
     fun _ _ _ _ _ _ => []
   modifyPowerAmountGivenAdditive :
     ListenerCtx → PowerInstance → Option Creature → Dec → Creature → Dec :=

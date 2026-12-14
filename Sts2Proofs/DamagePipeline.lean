@@ -183,14 +183,15 @@ theorem weak_with_paper_krane_powered_and_unpowered (cs : CombatState) (ctx : Li
     (hDealer : dealerC.id = oid)
     (hTargetPid : targetC.playerId = some targetP.playerId)
     (hFindPlayer : cs.findPlayer targetP.playerId = some targetP)
-    (hKrane : targetP.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_KRANE") = true) :
+    (hKrane : targetP.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_KRANE") = true)
+    (hNoDebil : dealerC.hasPower (ModelId.mkPower "DEBILITATE_POWER") = false) :
     (props.isPoweredAttack = true →
       (weakBehavior cs).modifyDamageMultiplicative ctx (some targetC) dmg props (some dealerC) card = Dec.ofScaled 60 2) ∧
     (props.isPoweredAttack = false →
       (weakBehavior cs).modifyDamageMultiplicative ctx (some targetC) dmg props (some dealerC) card = Dec.one) := by
   constructor
   · intro hp
-    simp [weakBehavior, hOwner, hDealer, hp, hTargetPid, hFindPlayer, hKrane]
+    simp [weakBehavior, hOwner, hDealer, hp, hTargetPid, hFindPlayer, hKrane, hNoDebil]
   · intro hp
     simp [weakBehavior, hOwner, hDealer, hp]
 
@@ -489,7 +490,10 @@ theorem vulnerable_with_paper_phrog_powered_and_unpowered (cs : CombatState) (ct
     (hTarget : targetC.id = oid)
     (hDealerPid : dealerC.playerId = some dealerP.playerId)
     (hFindPlayer : cs.findPlayer dealerP.playerId = some dealerP)
-    (hPhrog : dealerP.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_PHROG") = true) :
+    (hPhrog : dealerP.relics.any (fun r => !r.isMelted && r.modelId == ModelId.mkRelic "PAPER_PHROG") = true)
+    (hNoCruelty : dealerC.getPower (ModelId.mkPower "CRUELTY_POWER") = none)
+    (hNoPet : dealerC.petOwnerId = none)
+    (hNoDebil : targetC.hasPower (ModelId.mkPower "DEBILITATE_POWER") = false) :
     (props.isPoweredAttack = true → dealerP.creatureId ≠ targetC.id →
       (vulnerableBehavior cs).modifyDamageMultiplicative ctx (some targetC) dmg props (some dealerC) card =
         Dec.ofScaled 175 2) ∧
@@ -502,11 +506,35 @@ theorem vulnerable_with_paper_phrog_powered_and_unpowered (cs : CombatState) (ct
   refine ⟨?_, ?_, ?_⟩
   · intro hp hNe
     have hNeOid : dealerP.creatureId ≠ oid := hTarget ▸ hNe
-    simp [vulnerableBehavior, hOwner, hTarget, hp, hDealerPid, hFindPlayer, hPhrog, hNeOid]
+    simp [vulnerableBehavior, hOwner, hTarget, hp, hDealerPid, hFindPlayer, hPhrog, hNeOid, hNoCruelty, hNoPet, hNoDebil]
   · intro hp hEq
-    simp [vulnerableBehavior, hOwner, hTarget, hp, hDealerPid, hFindPlayer, hEq]
+    simp [vulnerableBehavior, hOwner, hTarget, hp, hDealerPid, hFindPlayer, hEq, hNoCruelty, hNoPet, hNoDebil]
   · intro hp
     simp [vulnerableBehavior, hOwner, hTarget, hp]
+
+/-- `CrueltyPower` raises Vulnerable's powered multiplier by `Amount / 100` (excluding self-damage),
+    and `DebilitatePower` doubles both Vulnerable's excess above `1.0` and Weak's deficit below `1.0`
+    (`VulnerablePower.cs:46-56`, `WeakPower.cs:41-45`, `CrueltyPower.cs:510-521`, `DebilitatePower.cs:553-576`). -/
+theorem cruelty_and_debilitate_scale_vulnerable_and_weak (cs : CombatState) (ctxV ctxW : ListenerCtx)
+    (targetC dealerC : Creature) (crueltyPow : PowerInstance) (dmg : Dec) (props : ValueProp)
+    (card : Option CardInstance)
+    (hPow : props.isPoweredAttack = true)
+    (hOwnerV : ctxV.ownerId = some targetC.id)
+    (hOwnerW : ctxW.ownerId = some dealerC.id)
+    (hNe : targetC.id ≠ dealerC.id)
+    (hNoPhrog : dealerC.playerId = none)
+    (hCruelty : dealerC.getPower (ModelId.mkPower "CRUELTY_POWER") = some crueltyPow)
+    (hDebilTarget : targetC.hasPower (ModelId.mkPower "DEBILITATE_POWER") = true)
+    (hNoKrane : targetC.playerId = none)
+    (hDebilDealer : dealerC.hasPower (ModelId.mkPower "DEBILITATE_POWER") = true) :
+    let vBase := (Dec.ofScaled 15 1).add (Dec.ofScaled crueltyPow.amount 2)
+    (vulnerableBehavior cs).modifyDamageMultiplicative ctxV (some targetC) dmg props (some dealerC) card =
+      vBase.add (vBase.sub Dec.one) ∧
+    (weakBehavior cs).modifyDamageMultiplicative ctxW (some targetC) dmg props (some dealerC) card =
+      (Dec.ofScaled 75 2).sub (Dec.one.sub (Dec.ofScaled 75 2)) := by
+  constructor
+  · simp [vulnerableBehavior, hOwnerV, hPow, hNoPhrog, hCruelty, hNe, hDebilTarget]
+  · simp [weakBehavior, hOwnerW, hPow, hNoKrane, hDebilDealer]
 
 /-- Undying Sigil halves powered attack damage from another creature only when the
     attacker's current HP is at or below its Doom stacks. -/

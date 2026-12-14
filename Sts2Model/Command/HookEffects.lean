@@ -273,19 +273,22 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
   | .decrementPower oid instId =>
       if (acc.findCreature oid).any Creature.isAlive then decrementPowerById acc oid instId else acc
   | .triggerPoison oid instId => triggerPoison acc reg oid instId modSubscribers
-  | .modifyPowerAmount oid instId delta => modifyPowerCommand acc reg oid instId (Dec.ofInt delta) none modSubscribers
+  | .modifyPowerAmount oid instId delta =>
+      drainPowerReactions (modifyPowerCommand acc reg oid instId (Dec.ofInt delta) none modSubscribers) reg modSubscribers
   | .updatePowerData oid instId patches => acc.patchPowerData oid instId patches
   | .removePower oid instId => removePowerCommand acc reg oid (·.instanceId == instId) modSubscribers
   | .applyPowerById tid pid amt pType allowNeg applier skipNew stackType =>
       let tmpl : PowerInstance :=
         { instanceId := 0, modelId := pid, ownerId := tid, powerType := pType, stackType, allowNegative := allowNeg }
       let (next, applied) := applyPower acc reg tmpl tid (Dec.ofInt amt) applier modSubscribers
-      if skipNew && !(acc.findCreature tid).any (·.hasPower pid) then
-        applied.elim next fun power =>
-          next.updateCreature tid fun c =>
-            { c with powers := c.powers.map fun p =>
-                if p.instanceId == power.instanceId then { p with skipNextDurationTick := true } else p }
-      else next
+      let withSkip :=
+        if skipNew && !(acc.findCreature tid).any (·.hasPower pid) then
+          applied.elim next fun power =>
+            next.updateCreature tid fun c =>
+              { c with powers := c.powers.map fun p =>
+                  if p.instanceId == power.instanceId then { p with skipNextDurationTick := true } else p }
+        else next
+      drainPowerReactions withSkip reg modSubscribers
   | .dealDamage dealerId targetId amt props =>
       (damageSingleTarget acc reg targetId amt props dealerId source .all modSubscribers).1
   | .damageEnemies dealer amount props =>
@@ -405,6 +408,30 @@ private def executeHookEffectOne (acc : CombatState) (reg : BehaviorRegistry) (e
       summonCombatPet acc reg pid monsterId curHp maxHp isHittable initPower modSubscribers
   | .escapeCreature target =>
       escapeCreature acc reg target modSubscribers
+  | .evokeLastOrb pid count =>
+      count.fold (fun _ _ state => evokeLastOrb state reg pid true modSubscribers) acc
+  | .channelRandomOrb pid count =>
+      count.fold (fun _ _ state => channelRandomOrb state reg pid modSubscribers) acc
+  | .applyPowerToRandomEnemy dealer pid amt pType =>
+      let targets := acc.hittableEnemies
+      if targets.isEmpty then acc
+      else
+        let (idx, rng) := acc.rng.nextInt targets.length
+        match targets[idx]? with
+        | none => { acc with rng }
+        | some enemy =>
+            let tmpl : PowerInstance :=
+              { instanceId := 0, modelId := pid, ownerId := enemy.id, powerType := pType, stackType := .counter }
+            let applied := (applyPower { acc with rng } reg tmpl enemy.id (Dec.ofInt amt) (some dealer) modSubscribers).1
+            drainPowerReactions applied reg modSubscribers
+  | .setPowerAmount oid instId newAmt =>
+      setPowerAmountDirect acc oid instId newAmt
+  | .addExtraGoldReward pid amount =>
+      acc.recordExtraGoldReward pid amount
+  | .addExtraCardRemovalReward pid count =>
+      acc.recordExtraCardRemovalReward pid count
+  | .killCreature target force =>
+      (kill acc reg target force modSubscribers).1
 
 /-- Execute emitted hook commands in order. A card callback can attribute damage to its source. -/
 def executeHookEffects (cs : CombatState) (reg : BehaviorRegistry) (effects : List HookEffect)

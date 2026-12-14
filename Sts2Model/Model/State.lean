@@ -44,9 +44,20 @@ inductive CombatHistoryEntry where
   | arrowShot (turn : CombatTurnStamp) (playerId : PlayerId) (slot : Nat)
   | orbChanneled (round : Nat) (side : CombatSide) (playerId : PlayerId) (kind : OrbKind)
   | cardGenerated (round : Nat) (side : CombatSide) (model : ModelId) (creator : Option PlayerId)
-  | cardDrawn (turn : CombatTurnStamp) (playerId : PlayerId) (cardId : CardInstanceId) (fromHandDraw : Bool)
+  | cardDrawn (turn : CombatTurnStamp) (playerId : PlayerId) (cardId : CardInstanceId)
+      (fromHandDraw : Bool) (cardType : CardType := .none)
+  | blockGained (turn : CombatTurnStamp) (receiverId : CreatureId) (amount : Dec)
+      (props : ValueProp) (playOwner : Option PlayerId) (playId : Option Nat)
   | cardDiscarded (turn : CombatTurnStamp) (playerId : PlayerId) (cardId : CardInstanceId)
   | cardExhausted (turn : CombatTurnStamp) (owner : CreatureId) (cardId : CardInstanceId)
+  deriving Repr, DecidableEq
+
+/-- Deferred gameplay reaction emitted by `Hook.AfterPowerAmountChanged` (e.g. Shroud, Sleight of Flesh, Vicious)
+    so `PowerCmd` stays strictly below `CreatureCmd` and `CardCmd` in the acyclic command DAG. -/
+inductive PowerAmountReaction where
+  | gainBlock (targetId : CreatureId) (amount : Dec) (props : ValueProp)
+  | dealDamage (dealerId : Option CreatureId) (targetId : CreatureId) (amount : Dec) (props : ValueProp)
+  | drawCards (player : PlayerId) (count : Nat)
   deriving Repr, DecidableEq
 
 /-- Pending loss waiting to be processed at the next safe point.
@@ -94,7 +105,10 @@ structure CombatState where
   isBlitz : Bool := false
   deathEffectError : Option String := none
   returnedGold : List (PlayerId × Nat) := []
+  extraGoldRewards : List (PlayerId × Nat) := []
   extraCardRewards : List PlayerId := []
+  extraCardRemovalRewards : List PlayerId := []
+  pendingPowerReactions : List PowerAmountReaction := []
   /-- Independent run streams; legacy v1 traces may omit them. -/
   shuffleRng        : Option Rng := none
   monsterAiRng      : Option Rng := none
@@ -115,6 +129,18 @@ def recordReturnedGold (cs : CombatState) (pid : PlayerId) (amount : Nat) : Comb
 
 def returnedGoldFor (cs : CombatState) (pid : PlayerId) : List Nat :=
   cs.returnedGold.filterMap fun (owner, amount) => if owner == pid then some amount else none
+
+def recordExtraGoldReward (cs : CombatState) (pid : PlayerId) (amount : Nat) : CombatState :=
+  { cs with extraGoldRewards := cs.extraGoldRewards ++ [(pid, amount)] }
+
+def extraGoldRewardsFor (cs : CombatState) (pid : PlayerId) : List Nat :=
+  cs.extraGoldRewards.filterMap fun (owner, amount) => if owner == pid then some amount else none
+
+def recordExtraCardRemovalReward (cs : CombatState) (pid : PlayerId) (count : Nat) : CombatState :=
+  { cs with extraCardRemovalRewards := cs.extraCardRemovalRewards ++ List.replicate count pid }
+
+def extraCardRemovalCountFor (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.extraCardRemovalRewards.countP (· == pid)
 
 def allCreatures (cs : CombatState) : List Creature :=
   cs.allies ++ cs.enemies
@@ -240,6 +266,52 @@ def cardAtPlayFinish (cs : CombatState) (play : CardPlay) (source : CardInstance
 def recordCardPlayFinished (cs : CombatState) (play : CardPlay) (card : CardInstance) : CombatState :=
   cs.recordHistory (.cardPlayFinished cs.turnStamp { play with cardSnapshot := some card }
     card.tags card.cardType (card.hasKeyword .ethereal))
+
+def countBlockGainedFromCardPlaysThisTurn (cs : CombatState) (ownerPid : PlayerId)
+    (excludePlayId : Option Nat) : Nat :=
+  cs.history.countP fun
+    | .blockGained turn _ _ props playOwner playId =>
+        cs.matchesTurnStamp turn && playOwner == some ownerPid &&
+          props.isCardOrMonsterMove && playId.isSome && playId != excludePlayId
+    | _ => false
+
+def countStatusCardsDrawnThisTurn (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.history.countP fun
+    | .cardDrawn turn owner _ _ kind =>
+        cs.matchesTurnStamp turn && owner == pid && kind == .status
+    | _ => false
+
+def countStartedAttacksThisTurn (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.history.countP fun
+    | .cardPlayStarted turn played _ =>
+        cs.matchesTurnStamp turn && played.playerId == pid && played.kind == .attack
+    | _ => false
+
+def countStartedZeroCostAttacksThisTurn (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.history.countP fun
+    | .cardPlayStarted turn played _ =>
+        cs.matchesTurnStamp turn && played.playerId == pid && played.kind == .attack &&
+          played.energySpent == 0
+    | _ => false
+
+def countStartedTagThisTurn (cs : CombatState) (pid : PlayerId) (tag : CardTag) : Nat :=
+  cs.history.countP fun
+    | .cardPlayStarted turn played tags =>
+        cs.matchesTurnStamp turn && played.playerId == pid && tags.contains tag
+    | _ => false
+
+def countStartedAttackOrSkillThisTurn (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.history.countP fun
+    | .cardPlayStarted turn played _ =>
+        cs.matchesTurnStamp turn && played.playerId == pid &&
+          (played.kind == .attack || played.kind == .skill)
+    | _ => false
+
+def countFinishedPlaysThisTurn (cs : CombatState) (pid : PlayerId) : Nat :=
+  cs.history.countP fun
+    | .cardPlayFinished turn played _ _ _ =>
+        cs.matchesTurnStamp turn && played.playerId == pid
+    | _ => false
 
 end CombatState
 

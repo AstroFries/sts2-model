@@ -219,11 +219,11 @@ def afterEnergyReset (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId
 
 def applyOneBeforeHandDrawEffect (state : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (mods : List (ModId × ModelId)) : BeforeHandDrawEffect → Except String CombatState
-  | .generate model count pile pos => pure <| count.fold (fun _ _ s =>
+  | .generate model count pile pos noCreator => pure <| count.fold (fun _ _ s =>
       if !s.isInProgress then s
       else match makeCardFromReg reg model pid s.nextInstanceId with
         | none => s
-        | some card => finishGeneratedCard (fun _ => reg) s.allocInstanceId.2 card (some pid) pile pos) state
+        | some card => finishGeneratedCard (fun _ => reg) s.allocInstanceId.2 card (if noCreator then none else some pid) pile pos) state
   | .generateBatch models pile pos requireOngoing => do
       if state.isInProgress && !(requireOngoing && isCombatEnding state reg mods) then
         let mut s := state
@@ -300,7 +300,26 @@ def applyOneBeforeHandDrawEffect (state : CombatState) (reg : BehaviorRegistry)
         { p with combatState := p.combatState.map fun st =>
             { st with piles := (moveCard st.piles picked.instanceId dest .bottom
               CardInstance.setToFreeThisCombat).1 } }
-  | .choosePower .. | .chooseDistinctFromListToHand .. => throw "interactive beforeHandDraw choice requires setupPlayerTurnResumable"
+  | .generateRepeatedDistinctFromList entries count keyword pile pos => do
+      if state.isInProgress && !entries.isEmpty && count > 0 then
+        let some genRng := state.combatCardGenerationRng | throw "missing combat card generation RNG"
+        let mut rng := genRng
+        let mut allocated := state
+        let mut cards : Array CardInstance := #[]
+        for _ in [:count] do
+          let (picked, nextRng) := Rng.takeRandom entries 1 rng
+          rng := nextRng
+          if let some entry := picked.head? then
+            if let some raw := makeCardFromReg reg entry pid allocated.nextInstanceId then
+              let card := keyword.elim raw raw.addKeyword
+              cards := cards.push card
+              allocated := allocated.allocInstanceId.2
+        allocated := { allocated with combatCardGenerationRng := some rng }
+        return cards.foldl (fun current card =>
+          finishGeneratedCard (fun _ => reg) current card (some pid) pile pos mods) allocated
+      else return state
+  | .choosePower .. | .chooseDistinctFromListToHand .. | .chooseDrawToHandAndRemovePower .. =>
+      throw "interactive beforeHandDraw choice requires setupPlayerTurnResumable"
 
 def runBeforeHandDraw (cs : CombatState) (reg : BehaviorRegistry)
     (pid : PlayerId) (mods : List (ModId × ModelId)) : Except String CombatState := do
@@ -330,10 +349,11 @@ def setupPlayerTurnEnergy (cs : CombatState) (reg : BehaviorRegistry) (pid : Pla
             { p with combatState := p.combatState.map fun st => { st with energy, playedTagsThisTurn := [] } }
           afterEnergyReset cs2 reg pid modSubscribers
 
-def drawPlayerTurnHand (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
-    (baseDraw : Nat := 5) (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+/-- Prepare opening hand draw count & Innate/Imbued ordering without drawing yet. -/
+def preparePlayerTurnHandDraw (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (baseDraw : Nat := 5) (modSubscribers : List (ModId × ModelId) := []) : CombatState × Nat :=
   match cs.findPlayer pid with
-  | none => cs
+  | none => (cs, 0)
   | some player =>
       let (requested, mods) := modifyHandDraw cs reg player (Dec.ofNat baseDraw) modSubscribers
       let cs3 := afterModifyingHandDraw cs reg mods modSubscribers
@@ -349,7 +369,12 @@ def drawPlayerTurnHand (cs : CombatState) (reg : BehaviorRegistry) (pid : Player
       -- Draw draws ceil(count) cards for positive decimal counts, not truncate(count).
       let count := if draws.mantissa ≤ 0 then 0
                    else ((draws.mantissa.toNat - 1) / (10 ^ draws.scale)) + 1
-      (drawCards beforeDraw reg pid count true modSubscribers).1
+      (beforeDraw, count)
+
+def drawPlayerTurnHand (cs : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)
+    (baseDraw : Nat := 5) (modSubscribers : List (ModId × ModelId) := []) : CombatState :=
+  let (beforeDraw, count) := preparePlayerTurnHandDraw cs reg pid baseDraw modSubscribers
+  (drawCards beforeDraw reg pid count true modSubscribers).1
 
 /-- `Hook.cs:933–956`: finish one listener, including any choices, before the next. -/
 def runPlayerTurnStartListener (state : CombatState) (reg : BehaviorRegistry) (pid : PlayerId)

@@ -28,6 +28,7 @@ import Sts2Model.Content.Events.Hive
 import Sts2Model.Content.Events.Glory
 import Sts2Model.Content.Events.SharedA
 import Sts2Model.Content.Events.SharedB
+import Sts2Model.Content.Powers.Wave6Core
 
 namespace Sts2Model.Content
 
@@ -37,7 +38,7 @@ open Sts2Model.Hook
 open Sts2Model.Combat
 
 def powerEntries : List (String × (CombatState → HookBehavior)) :=
-  corePowerEntries ++ combatPowerEntries ++ characterPowerEntries ++ hivePowerEntries ++ underdocksPowerEntries ++ gloryPowerEntries
+  corePowerEntries ++ combatPowerEntries ++ characterPowerEntries ++ hivePowerEntries ++ underdocksPowerEntries ++ gloryPowerEntries ++ wave6CorePowerEntries
 
 private theorem nodup_append_of_check {xs ys : List String}
     (hx : xs.Nodup) (hy : ys.Nodup)
@@ -51,6 +52,8 @@ private theorem nodup_append_of_check {xs ys : List String}
 
 theorem powerEntries_nodup : (powerEntries.map Prod.fst).Nodup := by
   unfold powerEntries
+  rw [List.map_append]
+  refine nodup_append_of_check ?_ (nodup_of_sortStr _ (by decide)) (by decide)
   rw [List.map_append]
   refine nodup_append_of_check ?_ (nodup_of_sortStr _ (by decide)) (by decide)
   rw [List.map_append]
