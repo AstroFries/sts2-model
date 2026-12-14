@@ -216,7 +216,7 @@ inductive RunRelicPickup where
   | storeDeckCards (count : Nat)
   | pullRelicsThenBasics (count : Nat) (basics : List (String × String × String))
   | waxRelics (count interval : Nat)
-  | requiredRelicsThenCurse (pool : List String) (count : Nat) (curses : List String)
+  | requiredRelicsThenCurse (soloPool partyPool : List String) (count : Nat) (curses : List String)
   | transformDeck (selection : TransformSelection)
   | replaceStarterRelic (upgrades : List (String × String)) (fallback : String)
   | initWuppy (defaultMaxHp : Nat := 60)

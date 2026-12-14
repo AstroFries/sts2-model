@@ -32,9 +32,18 @@ def soloNeowCurses : List String :=
   ["CURSED_PEARL", "DOWSING_ROD", "HEFTY_TABLET", "LARGE_CAPSULE", "LEAFY_POULTICE",
    "NEOWS_BONES", "NEOWS_SACRIFICE", "PRECARIOUS_SHEARS", "SILKEN_TRESS", "SILVER_CRUCIBLE"]
 
+/-- Massive Scroll is multiplayer-only. Winged Boots and Silver Crucible
+    are solo-only. Keep the order from Neow.cs:68–110 for both draws. -/
+def neowPositives (multi : Bool) :=
+  if multi then (soloNeowPositives.erase "WINGED_BOOTS").insertIdx 7 "MASSIVE_SCROLL"
+  else soloNeowPositives
+
+def neowCurses (multi : Bool) :=
+  if multi then soloNeowCurses.erase "SILVER_CRUCIBLE" else soloNeowCurses
+
 /-- Neow.cs:51–66 enumerates all six alternatives for Bones, not just the coin winners. -/
-private def soloBonePool :=
-  soloNeowCurses.erase "NEOWS_BONES" ++ soloNeowPositives ++
+private def bonePool (multi : Bool) :=
+  (neowCurses multi).erase "NEOWS_BONES" ++ neowPositives multi ++
     ["LAVA_ROCK", "NEOWS_TALISMAN", "NUTRITIOUS_OYSTER", "POMANDER", "SMALL_CAPSULE", "STONE_HUMIDIFIER"]
 
 /-- Resolved event rewards and ancient choices. Counters are initialized once, on pickup. -/
@@ -215,7 +224,7 @@ def eventAncientRunEntries : List (String × RunRelicBehavior) :=
   , pickup "LARGE_CAPSULE" .ancient (.pullRelicsThenBasics 2
       (["IRONCLAD", "SILENT", "REGENT", "NECROBINDER", "DEFECT", "FOOL"].map fun id =>
         (id, "STRIKE_" ++ id, "DEFEND_" ++ id)))
-  , pickup "NEOWS_BONES" .ancient (.requiredRelicsThenCurse soloBonePool 2 generatedCurses)
+  , pickup "NEOWS_BONES" .ancient (.requiredRelicsThenCurse (bonePool false) (bonePool true) 2 generatedCurses)
   , ("PAELS_TOOTH", { rarity := some .ancient, initialCounter := 0, pickup := .storeDeckCards 5
                        , modeledInStandardRoom := true, modeledInStandardReward := true })
   , ("TOY_BOX", { rarity := some .ancient, initialCounter := 0, pickup := .waxRelics 5 3

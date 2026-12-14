@@ -103,3 +103,7 @@ flowchart TD
 ### Wave 9B 种子地图
 
 `Content/Encounters/SeededRun.lean` 的 `SeededRun.generateMap` 从已抽取的三幕中选择一幕。`StandardMaps` 绑定幕参数，`Run/MapGeneration` 消耗幕局部流并构建原始图，`Run/MapFinalization` 分配点型、剪枝修复并完成布局。`Run/Acquisition` 依序应用地图钩子，提供 `RunNavigationState.travelable` 与 `previewStep`。预览只更新路线和必要的飞行次数，原始开局快照可供其他幕独立使用。
+
+### Wave 9C 队伍房间
+
+`Run/Party.lean` 的 `PartyRun` 持有共享导航、当前幕队列、待进入的幕、投票流与实例编号。`PartySeat` 持有个人赔率和 `ExpeditionProgress`。队伍按原始席位调用已有的个人房间效果，写回时校验归属。事件按是否共享决定随机种子偏移和投票方式。

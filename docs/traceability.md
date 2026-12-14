@@ -888,3 +888,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `SpoilsMap.cs:44–98`、`SpoilsActMap.cs:90–105,123–300,344–526`。从独立的 `spoils_map` 流生成沙漏图，靠近宝箱的三步按居中优先级选列，分配点型并剪枝修复后停止。按 `GoldenCompass.cs:31–46`、`GoldenPathActMap.cs:39–69` 再处理本幕的单线替换。任务宝箱绑定最终图的第一个宝箱。`FurCoat.cs:63–121` 在本幕重建地图时重新校验战斗标记。
 - `NMapScreen.cs:915–953`、`MapTravel.cs:14–21`、`WingedBoots.cs:47–91`。空历史只能选起点，常规移动保留子边顺序，飞行列举下一行，预览仅在脱离普通边时扣次数。首领之间保留独立边。`previewStep_iff` 和 `previewStep_preserves_draws` 分别证明选择与接受等价、成功时历史追加且图和随机流及共享袋不变。
 - `SeededNavigationTests` 以 C# 算例核对单人和多人沙漏图。其余为 Lean 行为见证，涵盖两种首幕、跨幕隔离、非法边、末幕双首领和改图钩子。预览不执行入幕、进房或多人投票。
+
+### Wave 9C-1 入幕与进房
+
+- `RunManager.cs:1431–1476` 的首幕在 AfterActEntered 前进入 Neow，后续幕先打开地图再进入古神。`DreadRunModel.cs:17–81` 在第二、三幕给所有玩家各加一张 Ascender's Bane。领域由第二首领优先决定，进入当前幕首领房时移除。`Content/Encounters/SeededRun.lean` 对照十二个 `Models.Encounters/*Boss.cs` 的 GetDominion，`allActBosses_haveDominions` 核证目录覆盖。
+- `Run/Party.lean` 使用一份共享地图、房间队列、实例编号与队伍随机流。依照 `MapSelectionSynchronizer.cs:67,89–147` 和 `EventSynchronizer.cs:77,100–125,146–187`，地图和共享事件各用独立命名流，从按席位排列的完整投票列表抽取。个人事件依 `EventModel.cs:241` 加席位偏移。`RunManager.cs:724–732,987–996,1045–1078,1298–1310`、`RoomSet.cs:88–125` 与 `UnknownMapPointOdds.cs:122–183` 决定商店排除、单精度累计赔率、事件过滤及游标。每个顶层房间只计一次，古神也推进事件游标。
+- `Run/Expedition.lean` 将每位玩家的房间进度与共享导航分离。`AncientEventModel.cs:165–185` 处理 Neow 重置与进阶治疗。`Neow.cs:51–110,229–292`、`MassiveScroll.cs:19–46`、`SilverCrucible.cs:83`、`WingedBoots.cs:49`、`NeowsBones.cs:32–48` 决定单人和多人候选池、奖励与二次抽取。
+- `PartyRoomTests` 使用原始种子进入 Neow，并用受控的事件队列、坐标及已过幕状态检查后续转换。`party_vote_draw` 证明投票只从已提交项抽取且只推进一次专用流，`party_update_other_slot` 证明写回个人效果保留其他席位。

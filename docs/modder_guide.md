@@ -398,3 +398,7 @@ v1 牌张快照用可选的 `canonicalCost`、`energyCostModifiers`（应用顺�
 ### 按种子检查地图
 
 调用 `prepareSeededRun` 一次后，把从零开始的幕索引传给 `run.generateMap`。在返回的 `nav` 上用 `travelable vanillaRunRelicRegistry` 列出下一步，再用 `previewStep vanillaRunRelicRegistry coord` 逐步验证路线。起点也算一步。CLI 的 `--seeded-map` 使用从 1 开始的幕序号。地图预览不会加载此前幕的奖励或执行恐惧领域选择。
+
+### 从开局进入房间
+
+用 `SeededRun.begin` 进入 Neow，读取每个 `PartySeat.progress.phase` 中的待选项。用 `PartyRun.choose` 提交个人动作。所有玩家返回地图后，把按席位排列的坐标列表传给 `travelParty`。共享事件使用 `PartyRun.sharedEvent`，每个元素包含该玩家的选项票及其个人选牌结果。
