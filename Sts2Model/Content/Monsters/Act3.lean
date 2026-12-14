@@ -253,8 +253,7 @@ def act3MonsterDefs : List MonsterDef := [
   , moves := [strike "SHIELD_SLAM_MOVE" 6 6,
               strike "SMASH_MOVE" 16 18 1 (EffectM.applyPower .self (mkStrengthPower 3) (Dec.ofNat 3))]
   , afterAddedToRoom := do
-      let n := (← EffectM.getCombat).players.length
-      let amount := if n > 1 then (Dec.ofNat (25 * n)).mul gloryScale else Dec.ofNat 25
+      let amount := Dec.ofNat 25
       EffectM.applyPower .self (mkGenPower "RAMPART_POWER" .buff .counter .none false) amount },
   { id := "MAGI_KNIGHT"
   , initialStateId := "POWER_SHIELD_MOVE"

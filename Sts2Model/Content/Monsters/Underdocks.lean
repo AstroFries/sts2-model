@@ -256,9 +256,8 @@ def underdocksMonsterDefs : List MonsterDef :=
            { threshold := 9, baseVal := 2, ascVal := 4 }),
          attackMove "PIERCING_STABS_MOVE" 7 8 2]
     , afterAddedToRoom := do
-        let n := (← EffectM.getCombat).players.length
         EffectM.applyPower .self (mkGenPower "HARDENED_SHELL_POWER" .buff .counter .none false)
-          (Dec.ofNat (if n > 1 then 22 * n else 20)) }
+          (Dec.ofNat 20) }
   , { id := "SLUDGE_SPINNER"
     , initialStateId := "OIL_SPRAY_MOVE"
     , nodes :=
@@ -313,9 +312,7 @@ def underdocksMonsterDefs : List MonsterDef :=
     , afterAddedToRoom := do
         let cs ← EffectM.getCombat
         let base := Dec.ofNat (if cs.ascensionLevel ≥ 8 then 75 else 70)
-        let scaled := if cs.players.length > 1 then
-          (base.mul (Dec.ofNat cs.players.length)).mul (Dec.ofScaled 11 1) else base
-        EffectM.applyPower .self (mkGenPower "SHRIEK_POWER" .debuff .counter .none true) scaled }
+        EffectM.applyPower .self (mkGenPower "SHRIEK_POWER" .debuff .counter .none true) base }
   , { id := "TOADPOLE"
     , initialStateId := "WHIRL_MOVE"
     , nodes :=

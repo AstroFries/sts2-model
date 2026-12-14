@@ -402,3 +402,15 @@ v1 牌张快照用可选的 `canonicalCost`、`energyCostModifiers`（应用顺�
 ### 从开局进入房间
 
 用 `SeededRun.begin` 进入 Neow，读取每个 `PartySeat.progress.phase` 中的待选项。用 `PartyRun.choose` 提交个人动作。所有玩家返回地图后，把按席位排列的坐标列表传给 `travelParty`。共享事件使用 `PartyRun.sharedEvent`，每个元素包含该玩家的选项票及其个人选牌结果。
+
+### 操作队伍战斗
+
+从 `travelParty` 或 `PartyRun.sharedEvent` 返回的战斗房间调用 `startPartyCombat run`。向 `battle.act vanillaEffectEnv slot input` 传入从零开始的席位。出牌使用手牌实例编号，目标使用当前战斗的生物编号。
+
+```lean
+let battle ← startPartyCombat run
+let waiting ← battle.act vanillaEffectEnv 0 .endTurn
+let resumed ← waiting.act vanillaEffectEnv 0 .undoEndTurn
+```
+
+这个例子要求至少还有一位队友未结束回合。若 `battle.pending` 中有 `(actionId, choice)`，用选择者所在席位提交 `.answerCardChoice choice.chooser choice.choiceId result`。动作号只用于调度。其他玩家可在自己的出牌阶段继续操作。观察 `battle.outcome` 区分进行中、胜利和战败。当前入口停在战斗结果，尚未写回奖励。

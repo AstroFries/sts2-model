@@ -167,10 +167,16 @@ def bossDominion (boss : String) : Except String ModelId := do
   let id ← match boss with
     | "THE_KIN_BOSS" => pure "KIN_DOMINION"
     | "THE_INSATIABLE_BOSS" => pure "INSATIABLE_DOMINION"
-    | "AEONGLASS_BOSS" | "CEREMONIAL_BEAST_BOSS" | "KAISER_CRAB_BOSS"
-    | "KNOWLEDGE_DEMON_BOSS" | "LAGAVULIN_MATRIARCH_BOSS" | "QUEEN_BOSS"
-    | "SOUL_FYSH_BOSS" | "TEST_SUBJECT_BOSS" | "VANTOM_BOSS" | "WATERFALL_GIANT_BOSS" =>
-      pure ((boss.dropEnd 5).toString ++ "_DOMINION")
+    | "AEONGLASS_BOSS" => pure "AEONGLASS_DOMINION"
+    | "CEREMONIAL_BEAST_BOSS" => pure "CEREMONIAL_BEAST_DOMINION"
+    | "KAISER_CRAB_BOSS" => pure "KAISER_CRAB_DOMINION"
+    | "KNOWLEDGE_DEMON_BOSS" => pure "KNOWLEDGE_DEMON_DOMINION"
+    | "LAGAVULIN_MATRIARCH_BOSS" => pure "LAGAVULIN_MATRIARCH_DOMINION"
+    | "QUEEN_BOSS" => pure "QUEEN_DOMINION"
+    | "SOUL_FYSH_BOSS" => pure "SOUL_FYSH_DOMINION"
+    | "TEST_SUBJECT_BOSS" => pure "TEST_SUBJECT_DOMINION"
+    | "VANTOM_BOSS" => pure "VANTOM_DOMINION"
+    | "WATERFALL_GIANT_BOSS" => pure "WATERFALL_GIANT_DOMINION"
     | _ => throw s!"missing dominion for boss: {boss}"
   return ModelId.mkDominion id
 

@@ -17,7 +17,8 @@
 | 9B-1 开局 | `--seeded-start FJCF0ZF4J1M1 --dread SILENT FOOL IRONCLAD`；换 `--a10` 可比较标准模式。输出截至三幕队列和末幕双首领抽取，未执行入幕钩子。 |
 | 9B-2 至 9B-4 地图 | `--seeded-map 05MF1ERX5VEU 3 --dread SILENT FOOL IRONCLAD --path 3,0 2,1` 可预览末幕双首领地图和下一步。路线预览可独立于房间执行。路线预览不消耗房间游标。 |
 | 9C-1 入幕与进房 | `SeededRun.begin` 进入首幕 Neow。`PartyRun.choose` 接受从零开始的席位和个人动作。`travelParty` 与 `PartyRun.sharedEvent` 接受完整的有序投票。`advancePartyAct` 消耗预先抽好的后续幕。 |
-| 9C-2 至 9C-3 | 接上队伍战斗、奖励和跨幕，验证多人选择与同步、恐惧领域、终幕双首领、胜败终局。单人通过不能代替多人验收。 |
+| 9C-2 队伍战斗 | `startPartyCombat` 消费当前遭遇或共享事件生成的敌人。`PartyBattle.act` 按席位执行至战斗胜负，支持独立暂停与逆序恢复。 |
+| 9C-3 结算与终局 | 从 `PartyBattle.run` 和终态 `combat` 接入逐席结算。写回共享随机流、实例编号、队列计数与选择同步器，再接奖励、商店、休息、事件返回和跨幕。核对双首领和四组显式选择重放的账目及最终 RNG。 |
 
 **接手顺序**：先看 [任务卡与依赖](./collaboration.md#wave-9) 和 [未合并 PR](https://github.com/EricTianC/sts2-model/pulls)，按依赖认领第一张未完成卡。`SeededRun.toExpedition`、`Run/Expedition.lean` 多处仍有单人或 A0 前提；`Mechanics/Dread.lean`、`Multiplayer/` 有独立原语，不代表种子到终局已接通。保留这些边界，逐项用原版依据替换，禁止只删守卫。下方 Tracks A–E 是历史和专题索引，不是当前优先级。
 

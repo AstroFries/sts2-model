@@ -895,3 +895,12 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `Run/Party.lean` 使用一份共享地图、房间队列、实例编号与队伍随机流。依照 `MapSelectionSynchronizer.cs:67,89–147` 和 `EventSynchronizer.cs:77,100–125,146–187`，地图和共享事件各用独立命名流，从按席位排列的完整投票列表抽取。个人事件依 `EventModel.cs:241` 加席位偏移。`RunManager.cs:724–732,987–996,1045–1078,1298–1310`、`RoomSet.cs:88–125` 与 `UnknownMapPointOdds.cs:122–183` 决定商店排除、单精度累计赔率、事件过滤及游标。每个顶层房间只计一次，古神也推进事件游标。
 - `Run/Expedition.lean` 将每位玩家的房间进度与共享导航分离。`AncientEventModel.cs:165–185` 处理 Neow 重置与进阶治疗。`Neow.cs:51–110,229–292`、`MassiveScroll.cs:19–46`、`SilverCrucible.cs:83`、`WingedBoots.cs:49`、`NeowsBones.cs:32–48` 决定单人和多人候选池、奖励与二次抽取。
 - `PartyRoomTests` 使用原始种子进入 Neow，并用受控的事件队列、坐标及已过幕状态检查后续转换。`party_vote_draw` 证明投票只从已提交项抽取且只推进一次专用流，`party_update_other_slot` 证明写回个人效果保留其他席位。
+
+### Wave 9C-2 队伍战斗
+
+- `CombatState.cs:240–253`、`Creature.cs:371–391,748–755`、`MultiplayerScalingModel.cs:13–48` 对应 `Run/Rooms.prepareEncounterEnemies` 与 `CombatState.enemyScale/blockScale`。按 Niche 抽取基础生命，候选排除场上已有的最大生命。多人按人数乘 1.1、1.2 或末幕首领的 1.3，截断为整数。两人敌方动力格挡只乘 2，三人以上沿用生命倍率。
+- `PowerCmd.cs:117–137`、`PowerModel.cs:499–512`、`ArtifactPower.cs:43`、`PlatingPower.cs:85`、`SkittishPower.cs:84`、`SlipperyPower.cs:41` 对应 `Command.initialPowerAmount`。首次对敌人施加时才缩放。三只先前在怪物定义中计算倍率的怪物改为传基础量，既有 Hive 与 Glory 见证显式标注幕索引。
+- `CeremonialBeast.cs:55–59,192–197` 与 `PlowPower.cs:26–33`。双人 A0 和 A9 的 Plow 从只乘人数的旧期望 300、320 更正为 330、352。精确验证伤后剩余 HP 高 1 点时不触发，恰好相等时眩晕并移除 Plow。
+- `DominionModel.cs` 和 `Models.Dread.Dominions/*Dominion.cs` 对应 `Content.dominionBehavior`。区分进房、召唤、战斗开始和首次抽牌。Waterfall Giant 读取原遭遇规模与弱敌标记，Vantom 区分精英和增援，Soul Fysh 对每位玩家随机插入 Beckon。Queen 的单实例能力保留数值 3。`allActDominions_haveCombatHooks` 核证全部首领的领域。
+- `CombatManager.cs:793–856,954–1000,1391–1395`、`ActionQueueSet.cs:108–159,184–251,285–319,523–554`、`PlayerChoiceSynchronizer.cs:69–124`、`Player.cs:832–838` 对应 `PartyBattle`。按席位执行到各自暂停点，动作恢复重新编号，选择号按玩家预留。倒地后无法撤销准备，获胜时由已有的 `checkWinCondition` 复活至 1 HP。
+- `PartyCombatTests` 使用 `FJCF0ZF4J1M1` 与 SILENT、FOOL、IRONCLAD、DEFECT 的前 1–4 席。双人标准与恐惧 A10 首战 TOADPOLES_WEAK 的生命均为 50、50，Niche、Shuffle、MonsterAi 计数为 2、2、0。恐惧下另有 Explosive 3。共享事件、非当前领域、末幕首领与胜利复活使用受控状态。以上均为 Lean 见证，未使用实机快照。

@@ -54,7 +54,7 @@ lake exe sts2sim --seeded-start 05MF1ERX5VEU FOOL
 
 `--a10`（标准）和 `--dread`（恐惧，固定 A10）接受 1–4 个角色，`players` 按输入槽位排列。不带模式参数保留单人 A0 的顶层角色字段。固定全部解锁、所有幕和首领均已发现；不同账户进度可能改变结果。
 
-输出停在三幕房间生成后、首幕入幕前。两种 A10 此时尚未触发恐惧领域；队列不等于地图或行走路线。后续见 [Wave 9 协作计划](docs/collaboration.md#wave-9)。
+输出停在三幕房间生成后、首幕入幕前。两种 A10 此时尚未触发恐惧领域；队列不等于地图或行走路线。Lean API 可从 `SeededRun.begin` 进房，使用 [队伍战斗入口](docs/modder_guide.md#操作队伍战斗) 操作至战斗胜负。后续见 [Wave 9 协作计划](docs/collaboration.md#wave-9)。
 
 ## 预览地图与路线
 

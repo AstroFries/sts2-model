@@ -433,6 +433,47 @@ private def isVisualColorlessFast (k : String) : Bool :=
 def isVisualColorlessCard (k : String) : Bool :=
   visualColorlessCardIds.contains k
 
+def multiplayerScalingId : ModelId := ⟨"RUN", "MULTIPLAYER_SCALING_MODEL"⟩
+
+/-- DominionModel.AfterRoomEntered applies the initial batch before monster setup.
+    AfterCreatureAddedToCombat is a separate notification for later summons. -/
+private def enemyDominion (entry : String) (amount : CombatState → Nat)
+    (summonAmount : CombatState → Creature → Option Nat) : HookBehavior :=
+  let power := mkGenPower entry .buff .counter .none (entry == "STRENGTH_POWER")
+  { afterCombatRoomEntered := fun _ cs => cs.enemies.map fun c =>
+      .applyPowerById c.id power.modelId (amount cs) .buff power.allowNegative none
+    afterCreatureAddedToCombat := fun _ cs c =>
+      if c.side != .enemy then [] else
+      (summonAmount cs c).toList.map fun n => .applyPower c.id power (Dec.ofNat n) none }
+
+private def playerDominion (powers : List (String × Int × PowerStackType)) : HookBehavior :=
+  { afterCombatRoomEntered := fun _ cs =>
+      powers.flatMap fun (entry,n,stack) => cs.players.map fun p =>
+        .applyPowerById p.creatureId (ModelId.mkPower entry) n .debuff false none false stack }
+
+private def explosiveAmount (cs : CombatState) : Nat :=
+  if cs.encounterSize > 1 then 3 else if cs.encounterIsWeak then 4
+  else if cs.roomType == .elite then 7 else 5
+
+def dominionBehavior : String → Option HookBehavior
+  | "KNOWLEDGE_DEMON_DOMINION" => some knowledgeDemonDominionBehavior
+  | "CEREMONIAL_BEAST_DOMINION" => some (enemyDominion "RITUAL_POWER" (fun _ => 1) (fun _ _ => some 1))
+  | "TEST_SUBJECT_DOMINION" => some (enemyDominion "STRENGTH_POWER" (fun _ => 3) (fun _ _ => some 3))
+  | "KAISER_CRAB_DOMINION" => some (enemyDominion "PLATING_POWER" (fun _ => 7) (fun _ _ => some 7))
+  | "VANTOM_DOMINION" => some (enemyDominion "SLIPPERY_POWER"
+      (fun cs => if cs.roomType == .elite then 2 else 1) (fun _ _ => some 1))
+  | "WATERFALL_GIANT_DOMINION" => some (enemyDominion "EXPLOSIVE_POWER" explosiveAmount
+      (fun cs c => if c.hasPower (ModelId.mkPower "MINION_POWER") then none else some (explosiveAmount cs)))
+  | "SOUL_FYSH_DOMINION" => some {
+      beforeCombatStartPile := fun _ cs =>
+        cs.players.map fun p => .generateCards p.playerId "BECKON" .draw .random 1 (some p.playerId) }
+  | "KIN_DOMINION" => some (playerDominion [("WEAK_POWER",2,.counter),("FRAIL_POWER",2,.counter)])
+  | "QUEEN_DOMINION" => some (playerDominion [("YOU_ARE_MINE_POWER",3,.single)])
+  | "AEONGLASS_DOMINION" => some (playerDominion [("AEONGLASS_DOMINION_POWER",1,.counter)])
+  | "INSATIABLE_DOMINION" => some (playerDominion [("INSATIABLE_DOMINION_POWER",1,.counter)])
+  | "LAGAVULIN_MATRIARCH_DOMINION" => some (playerDominion [("LAGAVULIN_MATRIARCH_DOMINION_POWER",1,.single)])
+  | _ => none
+
 /-- Complete original-game hook behavior registry dispatched by `ModelCategory` & `entry`. -/
 def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
   if mid.category == ModelCategory.power.slug then
@@ -453,7 +494,10 @@ def vanillaBehaviorRegistry (cs : CombatState) : BehaviorRegistry := fun mid =>
     (lookupMonsterHookBehavior mid.entry).elim HookBehavior.neutral (· cs)
   else if mid.category == ModelCategory.potion.slug then
     (lookupPotionHookBehavior mid.entry).elim HookBehavior.neutral (· cs)
-  else if mid == ModelId.mkDominion "KNOWLEDGE_DEMON_DOMINION" then knowledgeDemonDominionBehavior
+  else if mid == multiplayerScalingId then
+    { modifyBlockMultiplicative := fun _ target _ props _ _ => cs.blockScale target props }
+  else if mid.category == ModelCategory.dominion.slug then
+    (dominionBehavior mid.entry).getD HookBehavior.neutral
   else HookBehavior.neutral
 
 def vanillaEventEntries : List (String × EventSpec) :=
