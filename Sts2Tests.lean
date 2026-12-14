@@ -67,3 +67,4 @@ import Sts2Tests.PowerWave6CTests
 import Sts2Tests.PowerWave6DTests
 import Sts2Tests.AncientWave7Tests
 import Sts2Tests.SeededRunTests
+import Sts2Tests.RawMapTests
