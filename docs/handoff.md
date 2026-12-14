@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-11（全量 `316/316` 遗物与单人古神 `101/101`）与 Wave 5A–5G（`717/717` 卡牌、`114` 怪物、以及全部 `62/62` = 100% 原版普通与共享事件：`Overgrowth 13/13`、`Underdocks 12/12`、`Hive 10/10`、`Glory 9/9`、`Shared 19/19`）均已全面收官**，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 4B-11（全量 `316/316` 遗物与单人古神 `101/101`）、Wave 5A–5G（`717/717` 卡牌、`114` 怪物与全部 `62/62` = 100% 原版普通/共享事件）与 Wave 6A–6D（全量 `304/304` = 100% 原版能力，经 `allCatalogPowers_perm` / `powerEntries_nodup` / `allCatalogPowers_modeled` 纯内核核证；`lake test` 累计 `752/752` 单元/见证 + `2,461/2,461` 黄金向量）均已全面收官**，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -66,8 +66,11 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 - **Wave 4B-9** 新增黄金罗盘、毛皮大衣与多人卷轴。战斗 190、局外 295，去重 `308/316`，单人古神可领取 97 件。见 [8 项回归](../Sts2Tests/EventRelicWave4B9Tests.lean)。
 - **Wave 4B-10** 新增领主阳伞，补齐商店池领取。战斗 190、局外 309，去重 `309/316`，单人古神可领取 98 件。见 [8 项回归](../Sts2Tests/EventRelicWave4B10Tests.lean)。
 - **Wave 4B-11** 收官最后 7 件事件/古神遗物（回合自动出牌组 `HISTORY_COURSE`、`PAELS_EYE`、`WHISPERING_EARRING`，宠物组 `BYRDPIP`、`BYRDINE`、`WUPPY`、`PAELS_LEGION`）及 2 项配套能力（`WUPPYS_LOYALTY_POWER`、`GOD_BYRD_POWER`）。战斗 `197` 项、局外 `316` 项，去重 **`316/316`（100%）** 经 `runRelicEntries_count`、`allCatalogRelics_perm` 与 `allCatalogRelics_modeled` 纯内核核证，单人古神可领取 **`101/101`（100%）**（另含多人 `MASSIVE_SCROLL`）；[PaelFixture](../Sts2Tests/Fixtures/PaelFixture.lean) 未支持负例已迁至非法附加选牌并保持 `Sts2Tests/Data/run.tsv` 零改动。见 [10 项端到端回归](../Sts2Tests/EventRelicWave4B11Tests.lean)。
-- **能力（Powers）**：多数未实现能力对应尚未建模的怪物或事件/古神遗物机制，按 `Content/Powers/{Core,Combat,Character}.lean` 分类补全并注册入 `powerEntries`。
-  - **重要技巧**：`powerEntries` 长度已达 139，直接 `by decide` 会触发 Lean 内核 `maxRecDepth`；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 按 `corePowerEntries` / `combatPowerEntries` / `characterPowerEntries` 三段调用 `nodup_of_sortStr _ (by decide)` 再以 `nodup_append_of_check` 归并（全过程纯内核 `decide`，勿用 `native_decide` 或 `List.mergeSort`）。
+- **能力（Powers）— Wave 6A–6D 全面收官（`304 / 304` = 100%）**：
+  - **Wave 6A**：在核心层（零 `Content` 导入）补齐 Wave 6 全部正交引擎原语（状态/延迟队列 `pendingPowerReactions` / `drainPowerReactions`、战后奖励累积 `extraGoldRewards` / `extraCardRemovalCount`、`BeforeCardGenerated` / `AfterBlockGained` / `AfterOrbChanneled` / `AfterTurnEnd` / `AfterShuffle` 等钩子扩展及 `Sts2Proofs` 5 项新不变量定理），补齐 [Powers/Wave6Core.lean](../Sts2Model/Content/Powers/Wave6Core.lean) 38 项核心/属性/领域能力与 `CRUELTY_POWER` / `DEBILITATE_POWER` 易伤虚弱缩放（[14 项回归](../Sts2Tests/PowerWave6ATests.lean)，累计 `244 / 304`）。
+  - **Wave 6B**：补齐 [Powers/Wave6Combat.lean](../Sts2Model/Content/Powers/Wave6Combat.lean) 23 项战斗反应、多人承伤/协作与战后奖励能力（含 `ROYALTIES` / `FORBIDDEN_GRIMOIRE` 接入 `Expedition` 战后领取，[14 项回归](../Sts2Tests/PowerWave6BTests.lean)，累计 `267 / 304`）。
+  - **Wave 6C**：补齐 [Powers/Wave6CardFlow.lean](../Sts2Model/Content/Powers/Wave6CardFlow.lean) 24 项牌流、改费与抽牌触发能力并移除 `TANGLED_POWER` 旧守卫（[14 项回归](../Sts2Tests/PowerWave6CTests.lean)，累计 `291 / 304`）。
+  - **Wave 6D**：补齐 [Powers/Wave6Pools.lean](../Sts2Model/Content/Powers/Wave6Pools.lean) 最后 13 项池生成、变形与交互选牌能力并移除 `SOULBOUND_POWER` 旧守卫（[13 项回归](../Sts2Tests/PowerWave6DTests.lean)）。[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 以无闭包纯字符串 ID 列表 + 结构递归 O(N log N) 归并排序在纯内核中证明 `powerEntries_length`（`282`）、`allCatalogPowers_perm`、`powerEntries_nodup` 与 `allCatalogPowers_modeled`（**`304 / 304` = 100%**，`282` 项 `powerEntries` + `22` 项 [Temporary.lean](../Sts2Model/Content/Powers/Temporary.lean)，零 `native_decide`）。
 - **遗物（Relics）**：战斗遗物钩子放在 `Content/Relics/{Opening,Combat,CardFlow}.lean` 与 `Content/Registry.lean` `poolRelicEntries`（`relicEntries_nodup` 已使用 `nodup_of_sortStr`）；局外遗物策略统一注册在 [Content/Relics/Run.lean](../Sts2Model/Content/Relics/Run.lean) 并经由 [Hook/RunBehavior.lean](../Sts2Model/Hook/RunBehavior.lean) 与 [Run/Acquisition.lean](../Sts2Model/Run/Acquisition.lean) / [Run/Rooms.lean](../Sts2Model/Run/Rooms.lean) 通用派发。全 6 名角色 48 个职业遗物、6 个初始遗物及 **118 个共享遗物池已 100% 完备**（均经纯内核定理核证），后续仅余事件/古神池外专属遗物。
   - **已知有意守卫**：[Run/Expedition.lean](../Sts2Model/Run/Expedition.lean) 对尚未建模的 `SOZU` 药水禁令保留显式拒收守卫，并在 [OvergrowthFixture.lean](../Sts2Tests/Fixtures/OvergrowthFixture.lean) 有回归断言；`BELT_BUCKLE` 已在 Wave 1B 完整建模并移除旧守卫。
 
@@ -109,7 +112,7 @@ Wave 3 的逐幕覆盖见 Track A，Wave 4A 的古神访问见 Track C。**Wave 
 lake build
 lake build sts2test
 
-# 2. 运行 340 项单元/见证测试 + 5 域 2,460 条黄金回归向量
+# 2. 运行 752 项单元/见证测试 + 5 域 2,461 条黄金回归向量
 lake test
 
 # 3. 核验零 sorry / axiom / native_decide（不应有实际代码命中）

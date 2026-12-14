@@ -31,6 +31,8 @@ import Sts2Model.Content.Events.SharedB
 import Sts2Model.Content.Powers.Wave6Core
 import Sts2Model.Content.Powers.Wave6Combat
 import Sts2Model.Content.Powers.Wave6CardFlow
+import Sts2Model.Content.Powers.Wave6Pools
+import Sts2Model.Catalog.Verify
 
 namespace Sts2Model.Content
 
@@ -39,8 +41,191 @@ open Sts2Model.Model
 open Sts2Model.Hook
 open Sts2Model.Combat
 
+private def cardDefEntries : List (String × CardDef) :=
+  allCardDefs.map fun d => (d.id, d)
+
+private def cardDefMap : Std.HashMap String CardDef :=
+  Std.HashMap.ofList cardDefEntries
+private def lookupCardDefFast (k : String) : Option CardDef := cardDefMap[k]?
+
+private def lookupCardDefPool (pool : List CardDef) (k : String) : Option CardDef :=
+  pool.find? (·.id == k)
+
+@[implemented_by lookupCardDefFast]
+def lookupCardDef (k : String) : Option CardDef :=
+  match lookupCardDefPool ironcladCards k with
+  | some d => some d
+  | none => match lookupCardDefPool silentCards k with
+  | some d => some d
+  | none => match lookupCardDefPool defectCards k with
+  | some d => some d
+  | none => match lookupCardDefPool necrobinderCards k with
+  | some d => some d
+  | none => match lookupCardDefPool regentCards k with
+  | some d => some d
+  | none => match lookupCardDefPool foolCards k with
+  | some d => some d
+  | none => match lookupCardDefPool colorlessCards k with
+  | some d => some d
+  | none => match lookupCardDefPool tokensCards k with
+  | some d => some d
+  | none => lookupCardDefPool specialCards k
+
+private def corePowerIds : List String :=
+  [ "STRENGTH_POWER", "DEXTERITY_POWER", "VULNERABLE_POWER", "WEAK_POWER", "SHRINK_POWER", "FRAIL_POWER"
+  , "INTANGIBLE_POWER", "ARTIFACT_POWER", "BUFFER_POWER", "BARRICADE_POWER", "BURROWED_POWER", "SANDPIT_POWER"
+  , "BLUR_POWER", "POISON_POWER", "NOXIOUS_FUMES_POWER", "ENVENOM_POWER", "CONCOCT_POWER", "DOOM_POWER", "THORNS_POWER"
+  , "PLATING_POWER", "RITUAL_POWER", "ACCURACY_POWER", "FOCUS_POWER", "MINION_POWER", "REATTACH_POWER"
+  , "NO_ENERGY_GAIN_POWER", "NO_DRAW_POWER", "CONFUSED_POWER" ]
+
+private def combatPowerIds : List String :=
+  [ "VIGOR_POWER", "GIGANTIFICATION_POWER", "SKITTISH_POWER", "SUCK_POWER", "PAINFUL_STABS_POWER", "CONQUEROR_POWER"
+  , "DOUBLE_DAMAGE_POWER", "SHADOW_STEP_POWER", "SLIPPERY_POWER", "MACHINE_LEARNING_POWER", "SENTRY_MODE_POWER"
+  , "DRAW_CARDS_NEXT_TURN_POWER", "CLARITY_POWER", "SUMMON_NEXT_TURN_POWER", "HIBERNATE_POWER", "LOOP_POWER"
+  , "RETAIN_HAND_POWER", "WELL_LAID_PLANS_POWER", "BLOCK_NEXT_TURN_POWER", "SELF_FORMING_CLAY_POWER", "DEMESNE_POWER"
+  , "PYRE_POWER", "SPINNER_POWER", "ENERGY_NEXT_TURN_POWER", "STAR_NEXT_TURN_POWER", "BLACK_HOLE_POWER"
+  , "DUPLICATION_POWER", "BURST_POWER", "ONE_TWO_PUNCH_POWER", "KI_VERSE_POWER", "SIGNAL_BOOST_POWER", "ECHO_FORM_POWER"
+  , "TAG_TEAM_POWER", "AFTERIMAGE_POWER", "ENRAGE_POWER", "MASTER_PLANNER_POWER", "SNEAKY_POWER", "REBOUND_POWER"
+  , "CORRUPTION_POWER", "RADIANCE_POWER", "LIGHTNING_ROD_POWER", "ARSENAL_POWER", "PILLAR_OF_CREATION_POWER"
+  , "SMOKESTACK_POWER", "ALL_IS_WELL_POWER", "THUNDER_POWER", "FEEL_NO_PAIN_POWER", "DARK_EMBRACE_POWER"
+  , "SPEEDSTER_POWER", "CORROSIVE_WAVE_POWER", "AUTOMATION_POWER", "CACOPHONY_POWER", "PANACHE_POWER"
+  , "WITHERING_PRESENCE_POWER", "CRIMSON_MANTLE_POWER", "INFERNO_POWER", "THE_BOMB_POWER", "TORIC_TOUGHNESS_POWER"
+  , "MONOLOGUE_POWER", "VOID_FORM_POWER", "ONE_FOR_ALL_POWER", "IMITATION_LEARNING_POWER", "MAYHEM_POWER"
+  , "STAMPEDE_POWER", "SIMPLETON_POWER", "CURIOUS_POWER", "IMPROVEMENT_POWER", "EXTRA_TURN_POWER", "TERRITORIAL_POWER"
+  , "SLOW_POWER", "RINGING_POWER", "PLOW_POWER", "INFESTED_POWER", "ILLUSION_POWER", "WUPPYS_LOYALTY_POWER"
+  , "GOD_BYRD_POWER" ]
+
+private def characterPowerIds : List String :=
+  [ "DIE_FOR_YOU_POWER", "SIC_EM_POWER", "NECRO_MASTERY_POWER", "HAUNT_POWER", "DEVOUR_LIFE_POWER", "HANG_POWER"
+  , "CHILD_OF_THE_STARS_POWER", "STRETCH_POWER", "IMPALED_POWER", "COVERING_FIRE_POWER", "EXPLOSIVE_ARROWS_POWER"
+  , "YAH_POWER", "AIM_POWER", "QUIETUS_POWER", "HONING_POWER", "DISLIKE_YOU_POWER", "FREE_CARD_POWER", "FREE_SKILL_POWER"
+  , "NIGHTMARE_POWER", "THE_HUNT_POWER", "FLANKING_POWER", "INFINITE_BLADES_POWER", "PHANTOM_BLADES_POWER"
+  , "SERPENT_FORM_POWER", "SHADOWMELD_POWER", "STRANGLE_POWER", "TOOLS_OF_THE_TRADE_POWER", "TRACKING_POWER"
+  , "WRAITH_FORM_POWER", "TUNE_POWER", "LOST_LUTE_POWER", "VIOLENT_CHORD_POWER", "LULLABY_POWER", "ENNUI_POWER"
+  , "MYTHIC_FORM_POWER", "SHOW_OFF_POWER", "CONDUCTORS_BATON_POWER" ]
+
+private def hivePowerIds : List String :=
+  [ "AMNESIA_POWER", "BACK_ATTACK_LEFT_POWER", "BACK_ATTACK_RIGHT_POWER", "CRAB_RAGE_POWER", "CURL_UP_POWER"
+  , "DISINTEGRATION_POWER", "ESCAPE_ARTIST_POWER", "FLUTTER_POWER", "HARD_TO_KILL_POWER", "HATCH_POWER"
+  , "IMBALANCED_POWER", "MIND_ROT_POWER", "PERSONAL_HIVE_POWER", "SLOTH_POWER", "SLUMBER_POWER", "SURROUNDED_POWER"
+  , "SWIPE_POWER", "TAINTED_POWER", "TENDER_POWER", "VITAL_SPARK_POWER", "WASTE_AWAY_POWER" ]
+
+private def underdocksPowerIds : List String :=
+  [ "ASLEEP_POWER", "HARDENED_SHELL_POWER", "HEIST_POWER", "RAVENOUS_POWER", "SHRIEK_POWER", "SMOGGY_POWER"
+  , "STEAM_ERUPTION_POWER", "SURPRISE_POWER" ]
+
+private def gloryPowerIds : List String :=
+  [ "ADAPTABLE_POWER", "BATTLEWORN_DUMMY_TIME_LIMIT_POWER", "HIGH_VOLTAGE_POWER", "NEMESIS_POWER", "PAPER_CUTS_POWER"
+  , "POSSESS_SPEED_POWER", "POSSESS_STRENGTH_POWER", "RAMPART_POWER", "SOAR_POWER", "STOCK_POWER"
+  , "CHAINS_OF_BINDING_POWER", "DAMPEN_POWER", "GALVANIC_POWER", "HEX_POWER" ]
+
+private def temporaryPowerIds : List String :=
+  [ "ANTICIPATE_POWER", "CHO_BARBS_POWER", "COORDINATE_POWER", "CRUSH_UNDER_POWER", "DARK_SHACKLES_POWER"
+  , "DYING_STAR_POWER", "ENFEEBLING_TOUCH_POWER", "FADE_POWER", "FEEDING_FRENZY_POWER", "FLEX_POTION_POWER"
+  , "FOCUSED_STRIKE_POWER", "HELICAL_DART_POWER", "HOTFIX_POWER", "HYPERBEAM_FOCUS_DOWN_POWER", "MANGLE_POWER"
+  , "MONARCHS_GAZE_STRENGTH_DOWN_POWER", "PIERCING_WAIL_POWER", "REPTILE_TRINKET_POWER", "SETUP_STRIKE_POWER"
+  , "SHACKLING_POTION_POWER", "SPEED_POTION_POWER", "SYNCHRONIZE_POWER" ]
+
+private theorem corePowerEntries_ids : corePowerEntries.map Prod.fst = corePowerIds := rfl
+private theorem combatPowerEntries_ids : combatPowerEntries.map Prod.fst = combatPowerIds := rfl
+private theorem characterPowerEntries_ids : characterPowerEntries.map Prod.fst = characterPowerIds := rfl
+private theorem hivePowerEntries_ids : hivePowerEntries.map Prod.fst = hivePowerIds := rfl
+private theorem underdocksPowerEntries_ids : underdocksPowerEntries.map Prod.fst = underdocksPowerIds := rfl
+private theorem gloryPowerEntries_ids : gloryPowerEntries.map Prod.fst = gloryPowerIds := rfl
+
+private theorem temporaryPowerIds_all_linked :
+    temporaryPowerIds.all (fun id => (Sts2Model.Catalog.temporaryPowerLink id).isSome) = true := by
+  decide
+
 def powerEntries : List (String × (CombatState → HookBehavior)) :=
-  corePowerEntries ++ combatPowerEntries ++ characterPowerEntries ++ hivePowerEntries ++ underdocksPowerEntries ++ gloryPowerEntries ++ wave6CorePowerEntries ++ wave6CombatPowerEntries ++ wave6CardFlowPowerEntries
+  corePowerEntries ++ combatPowerEntries ++ characterPowerEntries ++ hivePowerEntries ++ underdocksPowerEntries ++ gloryPowerEntries ++
+    wave6CorePowerEntries ++ wave6CombatPowerEntries ++ wave6CardFlowPowerEntries ++ wave6PoolPowerEntries lookupCardDef
+
+private def allPowerEntryIds : List String :=
+  corePowerIds ++ combatPowerIds ++ characterPowerIds ++ hivePowerIds ++ underdocksPowerIds ++ gloryPowerIds ++
+    wave6CorePowerIds ++ wave6CombatPowerIds ++ wave6CardFlowPowerIds ++ wave6PoolPowerIds
+
+private theorem powerEntries_ids_eq : powerEntries.map Prod.fst = allPowerEntryIds := by
+  simp only [powerEntries, allPowerEntryIds, List.map_append,
+    corePowerEntries_ids, combatPowerEntries_ids, characterPowerEntries_ids,
+    hivePowerEntries_ids, underdocksPowerEntries_ids, gloryPowerEntries_ids,
+    wave6CorePowerEntries_ids, wave6CombatPowerEntries_ids,
+    wave6CardFlowPowerEntries_ids, wave6PoolPowerEntries_ids]
+
+private def mergeStrGo (x : String) (recXs : List String → List String) : List String → List String
+  | [] => x :: recXs []
+  | y :: ys =>
+      if x ≤ y then x :: recXs (y :: ys)
+      else y :: mergeStrGo x recXs ys
+
+private def mergeStr : List String → List String → List String
+  | [], ys => ys
+  | x :: xs, ys => mergeStrGo x (mergeStr xs) ys
+
+private theorem mergeStrGo_perm (x : String) (xs : List String)
+    (hRec : ∀ ys, (mergeStr xs ys).Perm (xs ++ ys)) :
+    ∀ ys, (mergeStrGo x (mergeStr xs) ys).Perm (x :: (xs ++ ys))
+  | [] => List.Perm.cons x (hRec [])
+  | y :: ys => by
+      unfold mergeStrGo
+      split
+      · exact List.Perm.cons x (hRec (y :: ys))
+      · exact (List.Perm.cons y (mergeStrGo_perm x xs hRec ys)).trans
+          (List.perm_middle (l₁ := x :: xs) (a := y) (l₂ := ys)).symm
+
+private theorem mergeStr_perm : ∀ xs ys, (mergeStr xs ys).Perm (xs ++ ys)
+  | [], ys => List.Perm.refl ys
+  | x :: xs, ys => mergeStrGo_perm x xs (mergeStr_perm xs) ys
+
+private def mergeSortStrFuel : Nat → List String → List String
+  | 0, xs => xs
+  | _ + 1, [] => []
+  | _ + 1, [x] => [x]
+  | k + 1, xs =>
+      let mid := xs.length / 2
+      mergeStr (mergeSortStrFuel k (xs.take mid)) (mergeSortStrFuel k (xs.drop mid))
+
+private theorem mergeSortStrFuel_perm : ∀ k xs, (mergeSortStrFuel k xs).Perm xs
+  | 0, _ => List.Perm.refl _
+  | _ + 1, [] => List.Perm.refl _
+  | _ + 1, [_] => List.Perm.refl _
+  | k + 1, a :: b :: rest => by
+      unfold mergeSortStrFuel
+      dsimp only
+      have h1 := mergeStr_perm
+        (mergeSortStrFuel k ((a :: b :: rest).take ((a :: b :: rest).length / 2)))
+        (mergeSortStrFuel k ((a :: b :: rest).drop ((a :: b :: rest).length / 2)))
+      have h2 := List.Perm.append
+        (mergeSortStrFuel_perm k ((a :: b :: rest).take ((a :: b :: rest).length / 2)))
+        (mergeSortStrFuel_perm k ((a :: b :: rest).drop ((a :: b :: rest).length / 2)))
+      have h12 := h1.trans h2
+      rw [List.take_append_drop] at h12
+      exact h12
+
+set_option maxRecDepth 4096 in
+private theorem powerIds_sorted_eq_catalog :
+    mergeSortStrFuel 9 (allPowerEntryIds ++ temporaryPowerIds) =
+      Sts2Model.Catalog.allPowers.map (·.id) := by
+  decide
+
+theorem powerEntries_length : powerEntries.length = 282 := by
+  rw [← List.length_map Prod.fst, powerEntries_ids_eq]
+  simp only [allPowerEntryIds, List.length_append]
+  rfl
+
+/-- Pure-kernel 1:1 bijection witness: all 304 vanilla `Catalog.allPowers` are partitioned
+    exact 1:1 between `powerEntries` (282) and `Temporary.lean` (22). Zero `native_decide`. -/
+theorem allCatalogPowers_perm :
+    (powerEntries.map Prod.fst ++ temporaryPowerIds).Perm (Sts2Model.Catalog.allPowers.map (·.id)) := by
+  rw [powerEntries_ids_eq]
+  have h := mergeSortStrFuel_perm 9 (allPowerEntryIds ++ temporaryPowerIds)
+  rw [powerIds_sorted_eq_catalog] at h
+  exact h.symm
+
+theorem powerEntries_nodup : (powerEntries.map Prod.fst).Nodup := by
+  have hAll : (powerEntries.map Prod.fst ++ temporaryPowerIds).Nodup :=
+    allCatalogPowers_perm.nodup_iff.mpr Sts2Model.Catalog.allPowers_nodup
+  exact (List.nodup_append.mp hAll).1
 
 private theorem nodup_append_of_check {xs ys : List String}
     (hx : xs.Nodup) (hy : ys.Nodup)
@@ -51,33 +236,6 @@ private theorem nodup_append_of_check {xs ys : List String}
   have h := List.all_eq_true.mp hdisj a ha
   simp at h
   exact h hb
-
-theorem powerEntries_nodup : (powerEntries.map Prod.fst).Nodup := by
-  unfold powerEntries
-  rw [List.map_append, wave6CardFlowPowerEntries_ids]
-  refine nodup_append_of_check ?_ (isStrictlySorted_implies_nodup _ (by decide)) ?_
-  · rw [List.map_append, wave6CombatPowerEntries_ids]
-    refine nodup_append_of_check ?_ (isStrictlySorted_implies_nodup _ (by decide)) ?_
-    · rw [List.map_append, wave6CorePowerEntries_ids]
-      refine nodup_append_of_check ?_ (isStrictlySorted_implies_nodup _ (by decide)) (by decide)
-      rw [List.map_append]
-      refine nodup_append_of_check ?_ (nodup_of_sortStr _ (by decide)) (by decide)
-      rw [List.map_append]
-      refine nodup_append_of_check ?_ (nodup_of_sortStr _ (by decide)) (by decide)
-      rw [List.map_append, List.map_append, List.map_append, List.append_assoc, List.append_assoc]
-      have hCore : (corePowerEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
-      have hCombat : (combatPowerEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
-      have hChar : (characterPowerEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
-      have hHive : (hivePowerEntries.map Prod.fst).Nodup := nodup_of_sortStr _ (by decide)
-      have h34 : (characterPowerEntries.map Prod.fst ++ hivePowerEntries.map Prod.fst).Nodup :=
-        nodup_append_of_check hChar hHive (by decide)
-      have h234 : (combatPowerEntries.map Prod.fst ++ (characterPowerEntries.map Prod.fst ++ hivePowerEntries.map Prod.fst)).Nodup :=
-        nodup_append_of_check hCombat h34 (by decide)
-      exact nodup_append_of_check hCore h234 (by decide)
-    · simp only [List.map_append, List.all_append, Bool.and_eq_true, wave6CorePowerEntries_ids]
-      exact ⟨⟨⟨⟨⟨⟨by decide, by decide⟩, by decide⟩, by decide⟩, by decide⟩, by decide⟩, by decide⟩
-  · simp only [List.map_append, List.all_append, Bool.and_eq_true, wave6CorePowerEntries_ids, wave6CombatPowerEntries_ids]
-    exact ⟨⟨⟨⟨⟨⟨⟨by decide, by decide⟩, by decide⟩, by decide⟩, by decide⟩, by decide⟩, by decide⟩, by decide⟩
 theorem cardHookEntries_nodup : (cardHookEntries.map Prod.fst).Nodup := by decide
 theorem enchantmentEntries_nodup : (enchantmentEntries.map Prod.fst).Nodup := by decide
 theorem monsterHookEntries_nodup : (monsterHookEntries.map Prod.fst).Nodup := by decide
@@ -122,36 +280,6 @@ private def lookupPotionHookFast (k : String) : Option (CombatState → HookBeha
 @[implemented_by lookupPotionHookFast]
 def lookupPotionHookBehavior (k : String) : Option (CombatState → HookBehavior) :=
   potionHookEntries.lookup k
-
-private def cardDefEntries : List (String × CardDef) :=
-  allCardDefs.map fun d => (d.id, d)
-
-private def cardDefMap : Std.HashMap String CardDef :=
-  Std.HashMap.ofList cardDefEntries
-private def lookupCardDefFast (k : String) : Option CardDef := cardDefMap[k]?
-
-private def lookupCardDefPool (pool : List CardDef) (k : String) : Option CardDef :=
-  pool.find? (·.id == k)
-
-@[implemented_by lookupCardDefFast]
-def lookupCardDef (k : String) : Option CardDef :=
-  match lookupCardDefPool ironcladCards k with
-  | some d => some d
-  | none => match lookupCardDefPool silentCards k with
-  | some d => some d
-  | none => match lookupCardDefPool defectCards k with
-  | some d => some d
-  | none => match lookupCardDefPool necrobinderCards k with
-  | some d => some d
-  | none => match lookupCardDefPool regentCards k with
-  | some d => some d
-  | none => match lookupCardDefPool foolCards k with
-  | some d => some d
-  | none => match lookupCardDefPool colorlessCards k with
-  | some d => some d
-  | none => match lookupCardDefPool tokensCards k with
-  | some d => some d
-  | none => lookupCardDefPool specialCards k
 
 private def poolRelicEntries : List (String × (CombatState → HookBehavior)) :=
   let pool := vanillaCombatCardPool lookupCardDef
@@ -454,5 +582,19 @@ theorem allShopRelics_obtainable :
       row.2.1 != .shop || (runRelicEntries.lookup row.1).any (fun b =>
         b.rarity == some .shop && b.modeledInStandardReward && b.modeledInStandardRoom)) = true := by
   decide
+
+/-- Pure-kernel proof that all 304 vanilla `Catalog.allPowers` are modeled in
+    `powerEntries` (282) or `Temporary.lean` (22). Zero `native_decide`. -/
+theorem allCatalogPowers_modeled :
+    ∀ p ∈ Sts2Model.Catalog.allPowers,
+      p.id ∈ powerEntries.map Prod.fst ∨ (lookupTemporaryPower p.id).isSome = true := by
+  intro p hp
+  have hmem : p.id ∈ powerEntries.map Prod.fst ++ temporaryPowerIds :=
+    allCatalogPowers_perm.mem_iff.mpr (List.mem_map.mpr ⟨p, hp, rfl⟩)
+  rcases List.mem_append.mp hmem with hEntry | hTemp
+  · exact Or.inl hEntry
+  · right
+    have hlink := List.all_eq_true.mp temporaryPowerIds_all_linked p.id hTemp
+    simpa [lookupTemporaryPower, Option.isSome_map] using hlink
 
 end Sts2Model.Content
