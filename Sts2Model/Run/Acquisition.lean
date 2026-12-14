@@ -6,7 +6,7 @@
 -/
 import Sts2Model.Hook.RunBehavior
 import Sts2Model.Model.History
-import Sts2Model.Run.Map
+import Sts2Model.Run.MapFinalization
 import Sts2Model.Run.Odds
 import Sts2Model.Run.Rewards
 import Sts2Model.Mechanics.Dread
@@ -245,6 +245,11 @@ def shouldAllowFreeTravel (runRelics : RunRelicRegistry) (players : List Player)
         | some maxUses => r.counter < Int.ofNat maxUses
         | none => false
 
+private def spendFreeTravel (beh : RunRelicBehavior) (r : RelicInstance) : RelicInstance :=
+  match beh.freeTravelMaxUses with
+  | some maxUses => if r.counter < Int.ofNat maxUses then { r with counter := r.counter + 1 } else r
+  | none => r
+
 /-- Room-entry effects including conditional gold gain (`MawBank`) and free-travel charges (`WingedBoots`). -/
 def afterRunRoomEnteredFull (runRelics : RunRelicRegistry) (room : RoomType)
     (mapPointType : MapPointType) (isSubroom usedFreeTravel : Bool) (player : Player)
@@ -265,14 +270,7 @@ def afterRunRoomEnteredFull (runRelics : RunRelicRegistry) (room : RoomType)
           | _ =>
               let (nextR, nextHp) := applyRoomEnteredEffect room mapPointType isSubroom player.deck.length curHp curMax curR eff
               (nextR, curG, nextHp, curMax)) (r, g, hp, mhp)
-        let r'' :=
-          if usedFreeTravel && !isSubroom then
-            match beh.freeTravelMaxUses with
-            | some maxUses =>
-                if r'.counter < Int.ofNat maxUses then { r' with counter := r'.counter + 1 }
-                else r'
-            | none => r'
-          else r'
+        let r'' := if usedFreeTravel && !isSubroom then spendFreeTravel beh r' else r'
         (r'' :: acc, g', hp', mhp')) ([], gold, currentHp, maxHp)
     ({ player with relics := relicsRev.reverse }, gFinal, hpFinal, maxFinal)
 
@@ -930,14 +928,58 @@ def markCombatRooms (nav : RunNavigationState) (pid : PlayerId) (mid : ModelId) 
   let combat := fun (p : MapPoint) => p.pointType == .monster || p.pointType == .elite
   let eligible := (nav.actMap.points.filter combat).mergeSort fun a b =>
     a.coord.col < b.coord.col || (a.coord.col == b.coord.col && a.coord.row ≤ b.coord.row)
+  let attach := fun (coords : List MapCoord) =>
+    coords.foldl (fun m c => m.addQuest c mid) nav.actMap
   let marks := nav.markedCombats
   if let some (_,_,saved) := marks.find? (fun (p,m,_) => p == pid && m == mid) then
-    if saved.all (fun c => (nav.actMap.getPoint c).any combat) then return nav
+    if saved.all (fun c => (nav.actMap.getPoint c).any combat) then return { nav with actMap := attach saved }
   let others := marks.filter (fun (p,m,_) => p != pid || m != mid)
   let pool := eligible.filterMap fun p =>
     if others.any (fun (_,m,cs) => m == mid && cs.contains p.coord) then none else some p.coord
   let rng := Rng.ofSeed (nav.runState.rngSet.seed + slot.toUInt64 + xxh64String mid.entry)
-  return { nav with markedCombats := others ++ [(pid, mid, (Rng.unstableShuffle pool rng).1.take count)] }
+  let selected := (Rng.unstableShuffle pool rng).1.take count
+  return { nav with markedCombats := others ++ [(pid, mid, selected)], actMap := attach selected }
+
+/-- `SpoilsMap.cs:63–98` (`ModifyGeneratedMapLate` + `AfterMapGenerated`): locate the first
+    treasure node on `actMap`, store its coordinate on matching `spoilsMapQuest` deck cards,
+    and attach the quest marker to that map point. -/
+def attachSpoilsMapToActMap (players : List Player) (actMap : ActMap) (actIndex : Nat) :
+    List Player × ActMap :=
+  match actMap.firstTreasureCoord? with
+  | none => (players, actMap)
+  | some coord =>
+      players.foldl (fun (accPlayers, m) p =>
+        if !p.isActiveForHooks then (accPlayers ++ [p], m)
+        else
+          let (deck', m') := p.deck.foldl (fun (accDeck, mapCur) c =>
+            match c.spoilsMapQuest with
+            | some q =>
+                if q.actIndex == actIndex then
+                  let c' := { c with spoilsMapQuest := some { q with coord := some (coord.col, coord.row) } }
+                  (accDeck ++ [c'], mapCur.addQuest coord c.modelId)
+                else (accDeck ++ [c], mapCur)
+            | none => (accDeck ++ [c], mapCur)) ([], m)
+          (accPlayers ++ [{ p with deck := deck' }], m')) ([], actMap)
+
+/-- ModifyGeneratedMapLate, AfterMapGenerated, then RemoveStaleVisitedMapCoords.
+    Combat marks are act-local and cleared on act transition. Revalidate them
+    on regeneration, including an immediate path replacement on pickup. -/
+private def finishGeneratedMap (nav : RunNavigationState) (reg : RunRelicRegistry) :
+    Except String RunNavigationState := do
+  let m := nav.actMap
+  let mut updated := nav
+  for p in nav.runState.players do
+    if !p.isActiveForHooks then continue
+    for r in p.relics do
+      if r.isMelted then continue
+      if let .markCombatRooms count := (reg r.modelId).pickup then
+        if nav.markedCombats.any (fun (pid,id,_) => pid == p.playerId && id == r.modelId) then
+          updated ← markCombatRooms updated p.playerId r.modelId count
+  let (players, marked) := attachSpoilsMapToActMap nav.runState.players updated.actMap nav.runState.currentActIndex
+  let visited := nav.visited.filter fun c => (m.getPoint c).isSome
+  return { updated with
+    visited, currentCoord := ActMap.lastCoord m.startPoint visited
+    runState.players := players, actMap := marked }
 
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
     gold, max HP / heal, or potion slots, returning `(nav, currentHp, maxHp, nextCardId)`. -/
@@ -1007,8 +1049,7 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
   let (nav, owner, nextHp, nextMaxHp, nextIdOut) ← match beh.pickup with
     | .replacePath solo multi => do
         let map := linearActMap (if nav.runState.players.length > 1 then multi else solo)
-        let visited := nav.visited.filter fun c => (map.getPoint c).isSome
-        pure ({ nav with actMap := map, visited, eventOnlyAct := some nav.runState.currentActIndex },
+        pure ({ nav with actMap := map, eventOnlyAct := some nav.runState.currentActIndex },
           owner, currentHp, maxHp, nextCardId)
     | .markCombatRooms count => do
         pure (← markCombatRooms nav pid mid count, owner, currentHp, maxHp, nextCardId)
@@ -1077,6 +1118,9 @@ def obtainRunRelicWithState (runRelics : RunRelicRegistry) (upgradeSpec : CardUp
     | _ => pure (nav, { owner with deck }, currentHp, maxHp, nextCardId)
   let nav' := { nav with runState.players := nav.runState.players.map fun p =>
     if p.playerId == pid then owner else p }
+  let nav' ← match beh.pickup with
+    | .replacePath .. => finishGeneratedMap nav' runRelics
+    | _ => pure nav'
   return (nav', nextHp, nextMaxHp, nextIdOut)
 
 /-- Obtain a resolved run relic and apply its pickup program to the owning player's permanent deck,
@@ -1238,25 +1282,62 @@ def beforeUnknownMapPointEntered (reg : RunRelicRegistry) (lookup : CardUpgradeL
       history := history ++ [.cardTransformation act floor p.playerId src.modelId card.modelId]
   return (acc, history, completed)
 
-/-- `SpoilsMap.cs:63–98` (`ModifyGeneratedMapLate` + `AfterMapGenerated`): locate the first
-    treasure node on `actMap`, store its coordinate on matching `spoilsMapQuest` deck cards,
-    and attach the quest marker to that map point. -/
-def attachSpoilsMapToActMap (players : List Player) (actMap : ActMap) (actIndex : Nat) :
-    List Player × ActMap :=
-  match actMap.firstTreasureCoord? with
-  | none => (players, actMap)
-  | some coord =>
-      players.foldl (fun (accPlayers, m) p =>
-        if !p.isActiveForHooks then (accPlayers ++ [p], m)
-        else
-          let (deck', m') := p.deck.foldl (fun (accDeck, mapCur) c =>
-            match c.spoilsMapQuest with
-            | some q =>
-                if q.actIndex == actIndex then
-                  let c' := { c with spoilsMapQuest := some { q with coord := some (coord.col, coord.row) } }
-                  (accDeck ++ [c'], mapCur.addQuest coord c.modelId)
-                else (accDeck ++ [c], mapCur)
-            | none => (accDeck ++ [c], mapCur)) ([], m)
-          (accPlayers ++ [{ p with deck := deck' }], m')) ([], actMap)
+/-- RunManager.GenerateMap (fresh maps, all epochs revealed). RunState.cs:576–603
+    visits all permanent decks before relics. The quest replacement has its own
+    RNG and skips StandardActMap's final geometric passes. -/
+def RunNavigationState.applyGeneratedMapHooks (nav : RunNavigationState)
+    (reg : RunRelicRegistry) (spec : StandardMapSpec) (moreElites : Bool) :
+    Except String (RunNavigationState × Option Rng) := do
+  let index := nav.runState.currentActIndex
+  let active := nav.runState.players.filter (·.isActiveForHooks)
+  let multi := nav.runState.players.length > 1
+  let mut m := nav.actMap
+  let mut questRng := none
+  -- Every matching card constructs the same map from the same independent seed.
+  if active.any (fun p => p.deck.any fun c => c.spoilsMapQuest.any (·.actIndex == index)) then
+    let raw ← StandardMap.generateHourglass nav.runState.rngSet.seed spec multi moreElites
+    let (typed, rng) := StandardMap.assignTypes raw false
+    let (pruned, rng) ← StandardMap.pruneAndRepair typed raw.quotas rng
+    m := pruned
+    questRng := some rng
+  if nav.eventOnlyAct == some index then
+    for p in active do
+      for r in p.relics do
+        if r.isMelted then continue
+        if let .replacePath solo party := (reg r.modelId).pickup then
+          m := linearActMap (if multi then party else solo)
+  return (← finishGeneratedMap { nav with actMap := m } reg, questRng)
+
+/-- NMapScreen.cs:915–953 and MapTravel.cs:14–21. Before the first visit
+    only the ancient is selectable. Both bosses lie outside the grid. -/
+def RunNavigationState.travelable (nav : RunNavigationState) (reg : RunRelicRegistry) :
+    Except String (List MapCoord) := do
+  let m := nav.actMap
+  let some point := m.getPoint nav.currentCoord | throw "map cursor is missing"
+  if nav.visited.isEmpty then
+    unless point.coord == m.startPoint do throw "unvisited map cursor is not at start"
+    return [m.startPoint]
+  unless nav.visited.getLast? == some nav.currentCoord do throw "map cursor disagrees with history"
+  if point.coord.row + 1 < m.mapLength && shouldAllowFreeTravel reg nav.runState.players then
+    return ((m.points.filter (·.coord.row == point.coord.row + 1)).map (·.coord)).mergeSort
+      (fun a b => a.col ≤ b.col)
+  for dest in point.children do
+    unless dest.row == point.coord.row + 1 && (m.getPoint dest).isSome do
+      throw "invalid map edge"
+  return point.children
+
+/-- Preview a route without entering rooms. Account for free travel on the
+    preview copy only, so later choices respect the remaining uses. -/
+def RunNavigationState.previewStep (nav : RunNavigationState) (reg : RunRelicRegistry)
+    (dest : MapCoord) : Except String RunNavigationState := do
+  let choices ← nav.travelable reg
+  unless choices.contains dest do throw s!"illegal map step to {dest.col},{dest.row}"
+  let fly := !nav.visited.isEmpty && !nav.actMap.hasEdge nav.currentCoord dest
+  let players := if fly then nav.runState.players.map fun p =>
+      if !p.isActiveForHooks then p else
+        { p with relics := p.relics.map fun r =>
+            if r.isMelted then r else spendFreeTravel (reg r.modelId) r }
+    else nav.runState.players
+  return { nav with currentCoord := dest, visited := nav.visited ++ [dest], runState.players := players }
 
 end Sts2Model.Run
