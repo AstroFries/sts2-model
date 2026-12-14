@@ -8,6 +8,7 @@
   All theorems proved in Lean 4 kernel with zero `sorry`.
 -/
 import Sts2Model.Run.Expedition
+import Sts2Model.Run.MapGeneration
 
 namespace Sts2Proofs
 
@@ -297,5 +298,40 @@ theorem eventOnlyAct_roll (nav : RunNavigationState) (reg : Sts2Model.Hook.RunRe
     nav.unknownOdds.rollFromSample (nav.unknownExclusions reg base) sample = (.event, nav.unknownOdds) := by
   simp [RunNavigationState.unknownExclusions, active, UnknownMapPointOdds.rollFromSample,
     UnknownMapPointOdds.trackedTypes]
+
+/-- The vertical candidate is always legal, including when both diagonals cross. -/
+theorem rawStep_exists (ps : List MapPoint) (src : MapCoord) (draw : List Nat × Rng)
+    (perm : draw.1.Perm [src.col-1, src.col, min (src.col+1) 6]) :
+    ∃ dst next, StandardMap.selectCoord ps src draw = .ok (dst, next) := by
+  unfold StandardMap.selectCoord
+  split
+  next h =>
+    have hm := perm.mem_iff.mpr
+      (show src.col ∈ [src.col-1, src.col, min (src.col+1) 6] by simp)
+    have := List.find?_eq_none.mp h src.col hm
+    simp [StandardMap.crosses] at this
+  next col h => exact ⟨_, _, rfl⟩
+
+/-- Each interior edge is local, ascends by one, avoids reverse diagonals,
+    and preserves the advanced stream regardless of how many directions were tried. -/
+theorem rawStep_local (ps : List MapPoint) (src dst : MapCoord) (draw : List Nat × Rng) (next : Rng)
+    (perm : draw.1.Perm [src.col-1, src.col, min (src.col+1) 6])
+    (inside : src.col < 7) (ok : StandardMap.selectCoord ps src draw = .ok (dst,next)) :
+    dst.col < 7 ∧ dst.row = src.row + 1 ∧ src.col ≤ dst.col + 1 ∧ dst.col ≤ src.col + 1 ∧
+    StandardMap.crosses ps src dst.col = false ∧ next = draw.2 := by
+  unfold StandardMap.selectCoord at ok
+  split at ok
+  · contradiction
+  next col h =>
+    have hm := perm.mem_iff.mp
+      (List.mem_of_find?_eq_some h)
+    have safe := List.find?_some h
+    simp at safe hm
+    cases ok
+    exact ⟨by dsimp; omega, rfl, by dsimp; omega, by dsimp; omega, safe, rfl⟩
+
+theorem nextCoord_succeeds (ps : List MapPoint) (src : MapCoord) (r : Rng) :
+    ∃ dst next, StandardMap.nextCoord ps src r = .ok (dst, next) := by
+  exact rawStep_exists ps src _ (Rng.unstableShuffle_perm _ r)
 
 end Sts2Proofs
