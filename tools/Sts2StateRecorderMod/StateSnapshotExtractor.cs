@@ -100,10 +100,22 @@ internal static class StateSnapshotExtractor
 
     public static JsonObject ExtractRunState(object? runMgr, object runState, bool includeCanonicalSaveJson)
     {
+        object? act = GetMember(runState, "Act");
+        object? rooms = GetMember(act, "_rooms");
         JsonObject obj = new()
         {
             ["current_act_index"] = GetInt(runState, "CurrentActIndex"),
-            ["act_id"] = FormatModelId(GetMember(runState, "Act")),
+            ["act_id"] = FormatModelId(act),
+            ["room_cursors"] = rooms == null ? null : new JsonObject
+            {
+                ["events"] = GetInt(rooms, "eventsVisited"),
+                ["normal"] = GetInt(rooms, "normalEncountersVisited"),
+                ["elite"] = GetInt(rooms, "eliteEncountersVisited"),
+                ["boss"] = GetInt(rooms, "bossEncountersVisited")
+            },
+            ["modifiers"] = ModelIds(GetMember(runState, "Modifiers")),
+            ["badges"] = ModelIds(GetMember(runState, "BadgeModels")),
+            ["run_models"] = ModelIds(GetMember(runState, "RunModels")),
             ["act_floor"] = GetInt(runState, "ActFloor"),
             ["total_floor"] = GetInt(runState, "TotalFloor"),
             ["ascension_level"] = GetInt(runState, "AscensionLevel"),
@@ -197,6 +209,7 @@ internal static class StateSnapshotExtractor
             ["max_energy"] = GetInt(player, "MaxEnergy"),
             ["max_potion_count"] = GetInt(player, "MaxPotionCount"),
             ["base_orb_slot_count"] = GetInt(player, "BaseOrbSlotCount"),
+            ["base_arrow_slot_count"] = GetInt(GetMember(player, "Character"), "BaseArrowSlotCount"),
             ["is_active_for_hooks"] = GetBool(player, "IsActiveForHooks"),
             ["player_rng_set"] = ExtractPlayerRngSet(GetMember(player, "PlayerRng")),
             ["player_odds_set"] = ExtractPlayerOddsSet(GetMember(player, "PlayerOdds")),
@@ -262,6 +275,8 @@ internal static class StateSnapshotExtractor
             ["round_number"] = GetInt(combatState, "RoundNumber"),
             ["current_side"] = GetString(combatState, "CurrentSide"),
             ["encounter_id"] = FormatModelId(encounter),
+            ["room_type"] = GetString(encounter, "RoomType"),
+            ["pending_loss_room_id"] = GetInt(GetMember(GetMember(turnState, "PendingLoss"), "Room"), "Id"),
             ["next_creature_id"] = GetUInt(combatState, "_nextCreatureId"),
             ["is_in_progress"] = GetBool(combatMgr, "IsInProgress"),
             ["is_starting"] = GetBool(combatMgr, "IsStarting"),
@@ -296,11 +311,7 @@ internal static class StateSnapshotExtractor
             {
                 if (c != null)
                 {
-                    escapedArr.Add( new JsonObject
-                    {
-                        ["combat_id"] = GetUInt(c, "CombatId"),
-                        ["model_id"] = FormatModelId(c)
-                    });
+                    escapedArr.Add(ExtractCreatureState(c, escapedArr.Count));
                 }
             }
         }
@@ -330,7 +341,17 @@ internal static class StateSnapshotExtractor
             {
                 if (player != null)
                 {
-                    playersCombatArr.Add(ExtractPlayerCombatState(player, slotIdx++));
+                    JsonObject state = ExtractPlayerCombatState(player, slotIdx++);
+                    if (GetMember(turnState, "ReadyLock") is Lock readyLock)
+                    {
+                        lock (readyLock)
+                        {
+                            state["ready_to_end"] = ContainsPlayer(turnState, "PlayersReadyToEndTurn", player);
+                            state["can_back_out"] = !ContainsPlayer(turnState, "PlayersThatCannotUnEndTurn", player);
+                            state["ready_for_enemy_turn"] = ContainsPlayer(turnState, "PlayersReadyToBeginEnemyTurn", player);
+                        }
+                    }
+                    playersCombatArr.Add(state);
                 }
             }
         }
@@ -338,6 +359,9 @@ internal static class StateSnapshotExtractor
 
         return obj;
     }
+
+    private static bool? ContainsPlayer(object? turnState, string name, object player) =>
+        InvokeMethod(GetMember(turnState, name), "Contains", player) as bool?;
 
     public static JsonObject ExtractCreatureState(object creature, int index)
     {
@@ -402,6 +426,7 @@ internal static class StateSnapshotExtractor
         JsonObject obj = new()
         {
             ["index"] = index,
+            ["instance_id"] = InstanceIdOf(power),
             ["id"] = FormatModelId(power),
             ["entry"] = FormatModelEntry(power),
             ["amount"] = GetInt(power, "Amount"),
@@ -478,7 +503,8 @@ internal static class StateSnapshotExtractor
             ["id"] = GetString(moveState, "Id") ?? GetString(moveState, "StateId"),
             ["is_move"] = GetBool(moveState, "IsMove"),
             ["can_transition_away"] = GetBool(moveState, "CanTransitionAway"),
-            ["follow_up_state_id"] = GetString(moveState, "FollowUpStateId")
+            ["follow_up_state_id"] = GetString(moveState, "FollowUpStateId") ?? GetString(GetMember(moveState, "FollowUpState"), "Id"),
+            ["must_perform_once_before_transitioning"] = GetBool(moveState, "MustPerformOnceBeforeTransitioning")
         };
 
         JsonArray intentsArr = new();
@@ -554,6 +580,7 @@ internal static class StateSnapshotExtractor
             ["turn_number"] = GetInt(pcs, "TurnNumber") ?? 0,
             ["phase"] = GetString(pcs, "Phase") ?? "None",
             ["energy"] = GetInt(pcs, "Energy") ?? 0,
+            ["base_max_energy"] = GetInt(player, "MaxEnergy"),
             ["max_energy"] = GetInt(pcs, "MaxEnergy") ?? GetInt(player, "MaxEnergy"),
             ["stars"] = GetInt(pcs, "Stars") ?? 0,
             ["osty_combat_id"] = GetUInt(osty, "CombatId"),
@@ -613,6 +640,7 @@ internal static class StateSnapshotExtractor
                         JsonObject orbItem = new()
                         {
                             ["index"] = oIdx++,
+                            ["instance_id"] = InstanceIdOf(orb),
                             ["id"] = FormatModelId(orb),
                             ["entry"] = FormatModelEntry(orb),
                             ["passive_val"] = GetDecimal(orb, "PassiveVal"),
@@ -632,7 +660,7 @@ internal static class StateSnapshotExtractor
 
             // Fool Arrows
             JsonArray arrowsArr = new();
-            if (GetMember(pcs, "Arrows") is IEnumerable arrows)
+            if (GetMember(pcs, "_arrows") is IEnumerable arrows)
             {
                 int aIdx = 0;
                 foreach (object? arrow in arrows)
@@ -642,6 +670,7 @@ internal static class StateSnapshotExtractor
                         arrowsArr.Add(new JsonObject
                         {
                             ["index"] = aIdx++,
+                            ["instance_id"] = InstanceIdOf(arrow),
                             ["status"] = GetString(arrow, "Status"),
                             ["is_available"] = GetBool(arrow, "IsAvailable"),
                             ["destroy_after_impaled"] = GetBool(arrow, "DestroyAfterImpaled")
@@ -672,6 +701,17 @@ internal static class StateSnapshotExtractor
         return arr;
     }
 
+    // Choice candidates, generated cards and permanent cards need not be registered in combat.
+    private static uint? CombatCardIndex(object? card)
+    {
+        if (card == null)
+        {
+            return null;
+        }
+        object? db = GetStaticMember("MegaCrit.Sts2.Core.GameActions.Multiplayer.NetCombatCardDb", "Instance");
+        return GetMember(db, "_cardToId") is IDictionary ids ? ids[card] as uint? : null;
+    }
+
     public static JsonObject ExtractCardState(object card, int index, bool inCombat)
     {
         object? energyCost = GetMember(card, "EnergyCost");
@@ -679,24 +719,15 @@ internal static class StateSnapshotExtractor
         object? enchantment = GetMember(card, "Enchantment");
         object? serializableCard = InvokeMethod(card, "ToSerializable");
 
-        uint? combatCardIdx = null;
-        if (inCombat)
-        {
-            object? netCombatCardDb = GetStaticMember("MegaCrit.Sts2.Core.GameActions.Multiplayer.NetCombatCardDb", "Instance");
-            if (netCombatCardDb != null)
-            {
-                object? idVal = InvokeMethod(netCombatCardDb, "GetCardId", card);
-                if (idVal is uint cid)
-                {
-                    combatCardIdx = cid;
-                }
-            }
-        }
-
         JsonObject obj = new()
         {
             ["index"] = index,
-            ["combat_card_index"] = combatCardIdx,
+            ["instance_id"] = InstanceIdOf(card),
+            ["owner_net_id"] = NetIdOf(GetMember(card, "_owner")),
+            ["deck_version_id"] = InstanceIdOf(GetMember(card, "DeckVersion")),
+            ["clone_of_id"] = InstanceIdOf(GetMember(card, "CloneOf")),
+            ["combat_card_index"] = inCombat ? CombatCardIndex(card) : null,
+            ["gains_block"] = GetBool(card, "GainsBlock"),
             ["id"] = FormatModelId(card),
             ["entry"] = FormatModelEntry(card),
             ["type"] = GetString(card, "Type"),
@@ -808,7 +839,8 @@ internal static class StateSnapshotExtractor
             obj["affliction"] = new JsonObject
             {
                 ["id"] = FormatModelId(affliction),
-                ["amount"] = GetInt(affliction, "Amount")
+                ["amount"] = GetInt(affliction, "Amount"),
+                ["custom_fields"] = InspectCustomDeclaredFields(affliction, null)
             };
         }
 
@@ -818,7 +850,9 @@ internal static class StateSnapshotExtractor
             {
                 ["id"] = FormatModelId(enchantment),
                 ["amount"] = GetInt(enchantment, "Amount"),
-                ["status"] = GetString(enchantment, "Status")
+                ["status"] = GetString(enchantment, "Status"),
+                ["custom_fields"] = InspectCustomDeclaredFields(enchantment, null),
+                ["dynamic_vars"] = ExtractDynamicVarSet(GetMember(enchantment, "_dynamicVars"))
             };
         }
 
@@ -853,6 +887,7 @@ internal static class StateSnapshotExtractor
         JsonObject obj = new()
         {
             ["index"] = index,
+            ["instance_id"] = InstanceIdOf(relic),
             ["id"] = FormatModelId(relic),
             ["entry"] = FormatModelEntry(relic),
             ["rarity"] = GetString(relic, "Rarity"),
@@ -901,6 +936,10 @@ internal static class StateSnapshotExtractor
         {
             ["slot_index"] = slotIndex,
             ["has_potion"] = true,
+            ["instance_id"] = InstanceIdOf(potion),
+            ["is_queued"] = GetBool(potion, "IsQueued"),
+            ["dynamic_vars"] = ExtractDynamicVarSet(GetMember(potion, "_dynamicVars")),
+            ["custom_fields"] = InspectCustomDeclaredFields(potion, null),
             ["id"] = FormatModelId(potion),
             ["entry"] = FormatModelEntry(potion),
             ["rarity"] = GetString(potion, "Rarity"),
@@ -1049,19 +1088,13 @@ internal static class StateSnapshotExtractor
         {
             return null;
         }
-        ulong s0 = GetULong(serRng, "state0") ?? 0UL;
-        ulong s1 = GetULong(serRng, "state1") ?? 0UL;
-        ulong s2 = GetULong(serRng, "state2") ?? 0UL;
-        ulong s3 = GetULong(serRng, "state3") ?? 0UL;
-        int counter = GetInt(serRng, "counter") ?? 0;
-
         return new JsonObject
         {
-            ["counter"] = counter,
-            ["s0"] = s0.ToString(CultureInfo.InvariantCulture),
-            ["s1"] = s1.ToString(CultureInfo.InvariantCulture),
-            ["s2"] = s2.ToString(CultureInfo.InvariantCulture),
-            ["s3"] = s3.ToString(CultureInfo.InvariantCulture)
+            ["counter"] = GetInt(serRng, "counter"),
+            ["s0"] = GetULong(serRng, "state0")?.ToString(CultureInfo.InvariantCulture),
+            ["s1"] = GetULong(serRng, "state1")?.ToString(CultureInfo.InvariantCulture),
+            ["s2"] = GetULong(serRng, "state2")?.ToString(CultureInfo.InvariantCulture),
+            ["s3"] = GetULong(serRng, "state3")?.ToString(CultureInfo.InvariantCulture)
         };
     }
 
@@ -1127,24 +1160,17 @@ internal static class StateSnapshotExtractor
         {
             return null;
         }
-        object? ser = InvokeMethod(grabBag, "ToSerializable") ?? grabBag;
-        JsonObject obj = new();
-        if (GetMember(ser, "RelicIdLists") is IDictionary dict)
+        // ToSerializable omits the multiplayer fallback queue. Preserve native dequeue order.
+        if (GetMember(grabBag, "_deques") is not IDictionary deques)
         {
-            foreach (DictionaryEntry entry in dict)
-            {
-                string rarityKey = entry.Key?.ToString() ?? "unknown";
-                JsonArray ids = new();
-                if (entry.Value is IEnumerable list)
-                {
-                    foreach (object? id in list)
-                    {
-                        ids.Add(JsonValue.Create(FormatModelId(id)));
-                    }
-                }
-                obj[rarityKey] = ids;
-            }
+            return null;
         }
+        JsonObject obj = new();
+        foreach (DictionaryEntry entry in deques)
+        {
+            obj[entry.Key.ToString()!] = ModelIds(entry.Value);
+        }
+        obj["mp_fallback"] = ModelIds(GetMember(grabBag, "_mpFallbackDequeue"));
         return obj;
     }
 
@@ -1253,6 +1279,21 @@ internal static class StateSnapshotExtractor
             }
         }
         obj["choice_ids"] = choiceIds;
+        if (GetMember(choiceSync, "_receivedChoices") is IEnumerable choices)
+        {
+            JsonArray pending = new();
+            foreach (object? choice in choices)
+            {
+                object? task = GetMember(GetMember(choice, "completionSource"), "Task");
+                pending.Add(new JsonObject
+                {
+                    ["player_net_id"] = GetULong(choice, "senderId")?.ToString(CultureInfo.InvariantCulture),
+                    ["choice_id"] = GetUInt(choice, "choiceId"),
+                    ["result_received"] = GetBool(task, "IsCompletedSuccessfully")
+                });
+            }
+            obj["pending_choices"] = pending;
+        }
 
         JsonArray rewardIds = new();
         if (InvokeMethod(rewardsSetSync, "GetNextRewardIds") is IEnumerable rids)
@@ -1281,13 +1322,15 @@ internal static class StateSnapshotExtractor
 
         JsonObject obj = new()
         {
+            ["instance_id"] = InstanceIdOf(action),
             ["action_id"] = GetUInt(action, "Id"),
             ["action_class"] = t.Name,
             ["action_type"] = GetString(action, "ActionType"),
             ["state"] = GetString(action, "State"),
             ["owner_id"] = GetULong(action, "OwnerId")?.ToString(CultureInfo.InvariantCulture),
             ["recordable_to_replay"] = recordable,
-            ["summary"] = action.ToString()
+            // The game's summary can dereference a potion slot or card that no longer exists.
+            ["summary"] = InvokeMethod(action, "ToString") as string
         };
 
         // Specific GameAction payloads
@@ -1295,10 +1338,12 @@ internal static class StateSnapshotExtractor
         {
             case "PlayCardAction":
             {
+                obj["input_kind"] = "play_card";
                 object? netCard = GetMember(action, "NetCombatCard");
                 object? cardModel = GetMember(action, "_card") ?? InvokeMethod(netCard, "ToCardModelOrNull");
                 obj["card_model_id"] = FormatModelId(GetMember(action, "CardModelId")) ?? FormatModelId(cardModel);
                 obj["combat_card_index"] = GetUInt(netCard, "CombatCardIndex");
+                obj["card_instance_id"] = InstanceIdOf(cardModel);
                 obj["target_id"] = GetUInt(action, "TargetId");
                 if (cardModel != null)
                 {
@@ -1308,6 +1353,7 @@ internal static class StateSnapshotExtractor
             }
             case "UsePotionAction":
             {
+                obj["input_kind"] = "use_potion";
                 obj["potion_index"] = GetUInt(action, "PotionIndex");
                 obj["target_id"] = GetUInt(action, "TargetId");
                 obj["target_player_id"] = GetULong(action, "TargetPlayerId")?.ToString(CultureInfo.InvariantCulture);
@@ -1316,8 +1362,9 @@ internal static class StateSnapshotExtractor
             }
             case "DiscardPotionGameAction":
             {
-                obj["potion_index"] = GetUInt(action, "_potionIndex") ?? GetUInt(action, "PotionIndex");
-                obj["was_enqueued_in_combat"] = GetBool(action, "_wasEnqueuedInCombat");
+                obj["input_kind"] = "discard_potion";
+                obj["potion_index"] = GetUInt(action, "_potionSlotIndex");
+                obj["was_enqueued_in_combat"] = GetBool(action, "WasEnqueuedInCombat");
                 break;
             }
             case "GenericHookGameAction":
@@ -1325,7 +1372,9 @@ internal static class StateSnapshotExtractor
                 object? choiceCtx = GetMember(action, "ChoiceContext");
                 obj["hook_id"] = GetUInt(action, "HookId");
                 obj["choice_source"] = GetString(choiceCtx, "Source");
-                obj["last_involved_model"] = FormatModelId(GetMember(choiceCtx, "LastInvolvedModel"));
+                object? involved = GetMember(choiceCtx, "LastInvolvedModel");
+                obj["last_involved_model"] = FormatModelId(involved);
+                obj["last_involved_instance_id"] = InstanceIdOf(involved);
                 break;
             }
             case "MoveToMapCoordAction":
@@ -1342,10 +1391,16 @@ internal static class StateSnapshotExtractor
             case "PickRelicAction":
             {
                 obj["relic_index"] = GetInt(action, "_relicIndex");
+                obj["round_index"] = GetInt(action, "_roundIndex");
                 break;
             }
             default:
             {
+                if (t.Name is "EndPlayerTurnAction" or "UndoEndPlayerTurnAction")
+                {
+                    obj["input_kind"] = t.Name == "EndPlayerTurnAction" ? "end_turn" : "undo_end_turn";
+                    obj["turn_number"] = GetInt(action, "_turnNumber");
+                }
                 JsonObject? extra = InspectCustomDeclaredFields(action, stopAtBaseType: null, maxDepth: 2);
                 if (extra != null)
                 {
@@ -1373,6 +1428,7 @@ internal static class StateSnapshotExtractor
         {
             ["player_net_id"] = GetULong(player, "NetId")?.ToString(CultureInfo.InvariantCulture),
             ["character_id"] = FormatModelId(GetMember(player, "Character")),
+            ["input_kind"] = "choice",
             ["choice_id"] = choiceId,
             ["choice_type"] = GetString(netResult, "type")
         };
@@ -1419,6 +1475,7 @@ internal static class StateSnapshotExtractor
                     arr.Add(new JsonObject
                     {
                         ["combat_card_index"] = GetUInt(netCard, "CombatCardIndex"),
+                        ["card_instance_id"] = InstanceIdOf(resolved),
                         ["card_id"] = FormatModelId(resolved),
                         ["upgrade_level"] = GetInt(resolved, "CurrentUpgradeLevel")
                     });
@@ -1429,12 +1486,34 @@ internal static class StateSnapshotExtractor
 
         if (GetMember(netResult, "deckCards") is IEnumerable deckCards)
         {
-            obj["deck_cards"] = ConvertArbitraryValueToJson(deckCards, 2);
+            JsonArray arr = new();
+            foreach (object? netCard in deckCards)
+            {
+                object? card = InvokeMethod(netCard, "ToCardModel", player);
+                arr.Add(new JsonObject
+                {
+                    ["DeckIndex"] = GetUInt(netCard, "DeckIndex"),
+                    ["card_instance_id"] = InstanceIdOf(card),
+                    ["card_id"] = FormatModelId(card)
+                });
+            }
+            obj["deck_cards"] = arr;
         }
 
         if (GetMember(netResult, "mutableCards") is IEnumerable mutableCards)
         {
-            obj["mutable_cards"] = ConvertArbitraryValueToJson(mutableCards, 3);
+            JsonArray arr = new();
+            foreach (object? card in mutableCards)
+            {
+                arr.Add(new JsonObject
+                {
+                    ["id"] = FormatModelId(card),
+                    ["upgrade_level"] = GetInt(card, "CurrentUpgradeLevel"),
+                    ["saved_properties"] = ExtractSavedProperties(GetMember(card, "Props")),
+                    ["enchantment"] = ConvertArbitraryValueToJson(GetMember(card, "Enchantment"))
+                });
+            }
+            obj["mutable_cards"] = arr;
             obj["mutable_card_owner"] = GetULong(netResult, "mutableCardOwner")?.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -1552,6 +1631,7 @@ internal static class StateSnapshotExtractor
                 obj["dealer_combat_id"] = GetUInt(dealer, "CombatId");
                 obj["dealer_model_id"] = FormatModelId(dealer);
                 obj["card_source_id"] = FormatModelId(cardSource);
+                obj["card_source_instance_id"] = InstanceIdOf(cardSource);
                 obj["damage_result"] = dr != null ? ExtractDamageResult(dr) : null;
                 break;
             }
@@ -1602,6 +1682,7 @@ internal static class StateSnapshotExtractor
             case "OrbChanneledEntry":
             {
                 object? orb = GetMember(entry, "Orb");
+                obj["orb_instance_id"] = InstanceIdOf(orb);
                 obj["orb_id"] = FormatModelId(orb);
                 obj["passive_val"] = GetDecimal(orb, "PassiveVal");
                 obj["evoke_val"] = GetDecimal(orb, "EvokeVal");
@@ -1610,6 +1691,7 @@ internal static class StateSnapshotExtractor
             case "ArrowShotEntry":
             {
                 object? slot = GetMember(entry, "Slot");
+                obj["arrow_instance_id"] = InstanceIdOf(slot);
                 obj["arrow_status"] = GetString(slot, "Status");
                 obj["destroy_after_impaled"] = GetBool(slot, "DestroyAfterImpaled");
                 break;
@@ -1618,6 +1700,7 @@ internal static class StateSnapshotExtractor
             {
                 object? potion = GetMember(entry, "Potion");
                 object? target = GetMember(entry, "Target");
+                obj["potion_instance_id"] = InstanceIdOf(potion);
                 obj["potion_id"] = FormatModelId(potion);
                 obj["target_combat_id"] = GetUInt(target, "CombatId");
                 obj["target_model_id"] = FormatModelId(target);
@@ -1627,6 +1710,7 @@ internal static class StateSnapshotExtractor
             {
                 object? power = GetMember(entry, "Power");
                 object? applier = GetMember(entry, "Applier");
+                obj["power_instance_id"] = InstanceIdOf(power);
                 obj["power_id"] = FormatModelId(power);
                 obj["amount"] = GetDecimal(entry, "Amount");
                 obj["power_current_amount"] = GetInt(power, "Amount");
@@ -1652,7 +1736,12 @@ internal static class StateSnapshotExtractor
 
         return new JsonObject
         {
+            ["play_id"] = InstanceIdOf(cardPlay),
+            ["card_instance_id"] = InstanceIdOf(card),
+            ["combat_card_index"] = CombatCardIndex(card),
             ["card_id"] = FormatModelId(card),
+            ["card_type"] = GetString(card, "Type"),
+            ["tags"] = ConvertArbitraryValueToJson(GetMember(card, "Tags")),
             ["card_upgrade_level"] = GetInt(card, "CurrentUpgradeLevel"),
             ["player_net_id"] = GetULong(player, "NetId")?.ToString(CultureInfo.InvariantCulture),
             ["target_combat_id"] = GetUInt(target, "CombatId"),

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>STS2 Timeline History Viewer & Lean 4 Compression Explorer</title>
+  <title>STS2 时间线 · Lean 差分重演</title>
   <style>
     :root {
       --bg-0: #0b0f17;
@@ -25,6 +25,7 @@
       --purple: #a78bfa;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
     body {
       font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg-0);
@@ -61,7 +62,7 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    select, button {
+    select, button, .link-button {
       background: var(--bg-2);
       color: var(--text-0);
       border: 1px solid var(--border);
@@ -71,10 +72,13 @@
       cursor: pointer;
     }
     select {
+      color-scheme: dark;
       max-width: min(320px, 45vw);
       text-overflow: ellipsis;
     }
-    button:hover, select:hover { border-color: var(--accent); }
+    button:not(:disabled):hover, select:hover, .link-button:hover { border-color: var(--accent); }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .link-button { text-decoration: none; color: var(--accent); }
     button.active {
       background: var(--accent);
       color: #031525;
@@ -111,7 +115,7 @@
     .badge-exact { background: var(--green-bg); color: var(--green); border: 1px solid rgba(16,185,129,0.35); }
     .badge-residual { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(245,158,11,0.35); }
     .badge-kf { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(96,165,250,0.35); }
-    .badge-tier2 { background: rgba(167,139,250,0.16); color: var(--purple); border: 1px solid rgba(167,139,250,0.35); }
+    .badge-program { background: rgba(167,139,250,0.16); color: var(--purple); border: 1px solid rgba(167,139,250,0.35); }
 
     /* Timeline Scrubber Bar */
     .scrubber-bar {
@@ -128,7 +132,7 @@
       justify-content: space-between;
       gap: 10px;
     }
-    .nav-btns { display: flex; align-items: center; gap: 5px; }
+    .nav-btns { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
     .timeline-track {
       height: 18px;
       background: var(--bg-0);
@@ -142,7 +146,7 @@
     .track-cell {
       flex: 1;
       height: 100%;
-      min-width: 1px;
+      min-width: 0;
       opacity: 0.75;
     }
     .track-cell.m-exact { background: var(--green); }
@@ -159,7 +163,7 @@
       min-height: 0;
       min-width: 0;
       display: grid;
-      grid-template-columns: 330px 1fr 390px;
+      grid-template-columns: clamp(235px, 23vw, 330px) minmax(0, 1fr) clamp(290px, 28vw, 390px);
       overflow: hidden;
     }
 
@@ -422,7 +426,7 @@
     }
     .cost-orb.free { background: rgba(16,185,129,0.2); color: #6ee7b7; border-color: #10b981; }
 
-    /* Right Column: Lean 4 Inspector & Residual Diff */
+    /* Right column: Python Slim projection */
     .col-inspector {
       background: var(--bg-1);
       border-left: 1px solid var(--border);
@@ -463,27 +467,111 @@
       flex-wrap: wrap;
     }
     .kv-row span:first-child { color: var(--text-2); }
+
+    /* Differential replay shares the event list and scrubber with snapshot mode. */
+    .analysis-bar {
+      padding: 8px 14px;
+      background: var(--bg-1);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-1);
+    }
+    #analysisStatus { margin-right: auto; }
+    #analysisStatus.match { color: var(--green); }
+    #analysisStatus.diverged, #btnFirstDiff { color: #fca5a5; }
+    #analysisStatus.incomplete, #analysisStatus.unsupported { color: var(--amber); }
+    #errorMessage {
+      padding: 7px 14px;
+      max-height: 15vh;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      color: #fecaca;
+      background: #35151c;
+    }
+    #errorMessage:empty { display: none; }
+    .badge-diverged { color: #fecaca; background: #571d29; border: 1px solid #b94455; }
+    .track-cell.first-diff { background: var(--red); opacity: 1; }
+    .event-row.first-diff { border-left: 3px solid var(--red); }
+    .event-tags { display: flex; flex-wrap: wrap; justify-content: end; gap: 4px; }
+    .diff-view .col-center, .diff-view .col-inspector,
+    .no-step .col-center, .no-step .col-inspector,
+    .workbench:not(.diff-view) .diff-panel { display: none; }
+    .workbench.diff-view {
+      grid-template-columns: clamp(235px, 23vw, 330px) minmax(0, 1fr) clamp(245px, 23vw, 345px);
+    }
+    .diff-panel {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      font-size: 12px;
+      background: var(--bg-1);
+    }
+    .diff-panel .panel-header { flex-wrap: wrap; }
+    .diff-panel select { max-width: 100%; }
+    #comparison { overflow-y: auto; }
+    .muted { padding: 12px; color: var(--text-2); line-height: 1.6; }
+    .state-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+    .state-table td, .state-table th {
+      padding: 7px 10px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--border);
+      overflow-wrap: anywhere;
+    }
+    .state-table thead { position: sticky; top: 0; background: var(--bg-2); }
+    .state-table th:first-child { width: 38%; }
+    .state-table td { font-family: ui-monospace, Consolas, monospace; }
+    .state-table td:first-child { color: var(--text-2); }
+    .state-table .differences { background: #35151c; }
+    .state-table .differences td { color: #fecaca; }
+    .state-table .section-row { background: #0e1525; color: var(--accent); }
+    .audit-panel { border-left: 1px solid var(--border); }
+    #auditTimeline { overflow-y: auto; }
+    .audit-entry { padding: 8px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+    .audit-entry.current { box-shadow: inset 3px 0 var(--accent); background: var(--bg-2); }
+    .audit-entry button { padding: 2px 6px; color: var(--accent); }
+    .audit-entry summary { margin: 5px 0 0; cursor: pointer; }
+    .audit-entry pre { margin-top: 6px; }
+    @media (max-width: 1000px), (max-height: 650px) {
+      body { overflow: auto; }
+      .workbench { flex: none; min-height: 540px; height: 80vh; }
+      .scrubber-top { flex-wrap: wrap; }
+    }
+    @media (max-width: 1000px) {
+      .workbench, .workbench.diff-view {
+        grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);
+        grid-template-rows: 65% 35%;
+      }
+      .col-events { grid-row: 1 / -1; }
+      .col-inspector, .audit-panel { grid-column: 2; border-top: 1px solid var(--border); }
+      .col-center { overflow: auto; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <span>STS2 Timeline History Viewer</span>
-      <span class="badge badge-exact">Lean 4 Sts2Model Codec</span>
+      <span>STS2 时间线</span>
+      <span class="badge" id="recordingVersions"></span>
     </div>
     <div class="controls-row">
-      <label style="font-size:12px;color:var(--text-2);">录像文件:</label>
+      <label for="recordingSelect" style="font-size:12px;color:var(--text-2);">录像</label>
       <select id="recordingSelect"></select>
-      <label style="font-size:12px;color:var(--text-2);">战斗/阶段:</label>
+      <button id="btnRefresh" title="重新读取目录和录像，清除本次分析">刷新</button>
+      <label for="combatSelect" style="font-size:12px;color:var(--text-2);">战斗</label>
       <select id="combatSelect"></select>
-      <label style="font-size:12px;color:var(--text-2);">过滤:</label>
+      <label for="filterSelect" style="font-size:12px;color:var(--text-2);">过滤</label>
       <select id="filterSelect">
         <option value="all">全部事件 (All)</option>
         <option value="action_and_history">动作与微观历史 (Action + History)</option>
         <option value="micro_history">仅微观历史 (18 类 CombatHistoryEntry)</option>
         <option value="action">仅玩家/钩子动作 (GameAction)</option>
         <option value="checksum">仅引擎校验点 (Checksum)</option>
-        <option value="residual_only">仅残差步 (🟡 Lean Residual Only)</option>
+        <option value="rng">仅 RNG 调用</option>
+        <option value="residual_only">仅 Slim 投影残差步</option>
       </select>
     </div>
   </header>
@@ -492,6 +580,15 @@
     <div>正在加载录制目录与 `Sts2Model/Catalog/` 字典...</div>
   </div>
 
+  <div class="analysis-bar controls-row">
+    <button class="active" id="btnAnalyze" disabled>分析所选战斗</button>
+    <span id="analysisStatus" role="status">Lean 差分重演 · 请先选择一场战斗</span>
+    <button id="btnFirstDiff" hidden></button>
+    <button id="btnWitness" hidden>下载回归见证</button>
+    <button id="btnToggleView" hidden>查看实机快照</button>
+  </div>
+  <div id="errorMessage" role="alert"></div>
+
   <div class="scrubber-bar">
     <div class="scrubber-top">
       <div class="nav-btns">
@@ -499,16 +596,19 @@
         <button id="btnPrev" title="上一步 (←)">&lt; 上一步</button>
         <button id="btnPlay" title="自动播放/暂停 (Space)">▶ 播放</button>
         <button id="btnNext" title="下一步 (→)">下一步 &gt;</button>
-        <button id="btnNextResidual" title="跳到下一个 🟡 残差步 (R)">跳至下一残差 🟡</button>
+        <button id="btnNextResidual" title="跳到下一处 Python 投影残差 (R)">下一 Slim 残差</button>
         <button id="btnLast" title="跳到末步">&gt;&gt;|</button>
       </div>
-      <div id="stepCounterLabel" class="mono" style="font-size:12px;color:var(--text-1);">Step 0 / 0</div>
+      <div class="controls-row">
+        <span id="stepCounterLabel" class="mono" style="font-size:12px;color:var(--text-1);"></span>
+        <a class="link-button" id="rawEvent" target="_blank" rel="noopener" hidden>查看原始事件</a>
+      </div>
     </div>
     <input type="range" id="stepSlider" min="0" max="0" value="0" style="width:100%;cursor:pointer;" />
-    <div class="timeline-track" id="timelineTrack" title="点击任意时间块直接跳转 (绿=Lean 0字节精确还原, 黄=残差补丁, 蓝=关键帧/局外)"></div>
+    <div class="timeline-track" id="timelineTrack"></div>
   </div>
 
-  <div class="workbench">
+  <div class="workbench no-step" id="workbench">
     <!-- Left: Filtered Event Stream -->
     <div class="col-events">
       <div class="panel-header">
@@ -517,6 +617,21 @@
       </div>
       <div class="event-list" id="eventList"></div>
     </div>
+
+    <section class="diff-panel">
+      <div class="panel-header">
+        <span id="comparisonTitle"></span>
+        <select id="frameSelect" aria-label="跳转到 Lean 比对点"></select>
+      </div>
+      <div id="comparison"></div>
+    </section>
+    <aside class="diff-panel audit-panel">
+      <div class="panel-header">
+        <span>外部输入与 RNG 时间线</span>
+        <span id="auditCounts"></span>
+      </div>
+      <div id="auditTimeline"></div>
+    </aside>
 
     <!-- Center: Battlefield & 5 Combat Piles -->
     <div class="col-center">
@@ -535,16 +650,16 @@
       </div>
     </div>
 
-    <!-- Right: Lean 4 Reconstruction & Residual Diff Inspector -->
+    <!-- Right: Slim projection & residual inspector -->
     <div class="col-inspector">
       <div class="panel-header">
-        <span>Lean 4 还原审计与残差检视器</span>
+        <span>Slim · Python 战斗投影</span>
         <span id="stepModeBadge"></span>
       </div>
-      <div class="inspector-section" id="leanAuditSection"></div>
+      <div class="inspector-section" id="slimAuditSection"></div>
       <div class="inspector-section">
         <div style="font-weight:600;color:var(--text-1);display:flex;justify-content:space-between;">
-          <span>最小残差补丁 (Residual Δ_t = S_t ⊖ Ŝ_t)</span>
+          <span>投影残差补丁</span>
           <span id="residualSizeLabel" class="mono" style="color:var(--amber);"></span>
         </div>
         <pre class="json-box mono" id="residualJsonBox"></pre>
@@ -561,12 +676,18 @@
   </div>
 
   <script>
-    let recordingsList = [];
     let currentBundle = null;
     let filteredIndices = [];
     let currentStepIdx = 0;
     let selectedPlayerNetId = null;
     let playTimer = null;
+    let loadId = 0;
+    let analysisId = 0;
+    let report = null;
+    let diffView = false;
+    const frames = new Map();
+    const inputSeqs = new Set();
+    const rngSeqs = new Set();
 
     const elRecSelect = document.getElementById('recordingSelect');
     const elCombatSelect = document.getElementById('combatSelect');
@@ -578,56 +699,88 @@
     const elStepCounter = document.getElementById('stepCounterLabel');
     const elFilteredCount = document.getElementById('filteredCountLabel');
 
-    async function init() {
-      const res = await fetch('/api/recordings');
-      const data = await res.json();
-      recordingsList = data.recordings || [];
+    const elWorkbench = document.getElementById('workbench');
+    const elRaw = document.getElementById('rawEvent');
+    const elError = document.getElementById('errorMessage');
+    const elAnalyze = document.getElementById('btnAnalyze');
+    const elStatus = document.getElementById('analysisStatus');
+    const elFirstDiff = document.getElementById('btnFirstDiff');
+    const elWitness = document.getElementById('btnWitness');
+    const elToggleView = document.getElementById('btnToggleView');
+    const elFrameSelect = document.getElementById('frameSelect');
+    const elComparison = document.getElementById('comparison');
+    const elAudit = document.getElementById('auditTimeline');
 
-      elRecSelect.innerHTML = '';
-      for (const r of recordingsList) {
-        if (r.size_bytes < 50000 && recordingsList.length > 3) continue; // skip 1-line init stub files by default
-        const opt = document.createElement('option');
-        opt.value = r.id;
-        const chars = (r.characters || []).join('+');
-        opt.textContent = `${r.id} (${r.size_mb} MB | ${chars || 'Run'})`;
-        elRecSelect.appendChild(opt);
-      }
-
-      if (elRecSelect.options.length > 0) {
-        await loadRecording(elRecSelect.value);
-      }
+    function recordingUrl(route, params) {
+      const {source_file: id, revision} = currentBundle;
+      return `/api/${route}?${new URLSearchParams({id, revision, ...params})}`;
     }
 
-    async function loadRecording(fileId) {
+    async function request(url) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+      return res;
+    }
+
+    async function loadRecording(refresh) {
+      const id = ++loadId;
+      const file = elRecSelect.value;
+      const combat = refresh ? elCombatSelect.value : '';
       stopAutoPlay();
-      elMetricsStrip.innerHTML = `<div>正在用 <b>Sts2Model (Lean 4)</b> 编译并核验 <code>${fileId}</code> ...</div>`;
-      const res = await fetch(`/api/recording?id=${encodeURIComponent(fileId)}`);
-      currentBundle = await res.json();
-      if (currentBundle.error) {
-        elMetricsStrip.innerHTML = `<div style="color:var(--red);">加载失败: ${currentBundle.error}</div>`;
+      currentBundle = null;
+      selectedPlayerNetId = null;
+      elCombatSelect.replaceChildren();
+      resetAnalysis();
+      applyFilters();
+      const versions = document.getElementById('recordingVersions');
+      versions.textContent = '';
+      versions.title = '';
+      try {
+        if (refresh) {
+          elMetricsStrip.textContent = '正在读取录制目录…';
+          const data = await (await request('/api/recordings')).json();
+          if (id !== loadId) return;
+          elRecSelect.replaceChildren();
+          for (const r of data.recordings) {
+            const chars = r.characters.join('+');
+            const format = r.id.endsWith('.delta.ndjson.gz') ? '差分' : '原文';
+            elRecSelect.add(new Option(`${format} · ${r.id} (${r.size_mb} MB | ${chars || '整局'})`, r.id));
+          }
+          if (!elRecSelect.options.length) {
+            elMetricsStrip.textContent = '未找到录像。请检查 --dir 目录后刷新。';
+            return;
+          }
+          if (data.recordings.some(r => r.id === file)) elRecSelect.value = file;
+        }
+        elMetricsStrip.textContent = `正在读取 ${elRecSelect.value}…`;
+        const bundle = await (await request(`/api/recording?id=${encodeURIComponent(elRecSelect.value)}`)).json();
+        if (id !== loadId) return;
+        currentBundle = bundle;
+      } catch (error) {
+        if (id === loadId) elMetricsStrip.textContent = `加载失败：${error.message}`;
         return;
       }
 
-      renderMetricsStrip(currentBundle.metrics);
-
-      // Populate combats selector
-      elCombatSelect.innerHTML = `<option value="all">整局全部事件 (${currentBundle.steps.length} 步)</option>`;
-      for (const c of currentBundle.combats || []) {
-        const tot = c.lean_exact_steps + c.lean_residual_steps;
-        const pct = tot > 0 ? Math.round((c.lean_exact_steps / tot) * 100) : 0;
-        const opt = document.createElement('option');
-        opt.value = String(c.combat_index);
-        opt.textContent = `Combat #${c.combat_index}: ${c.encounter_id.replace('ENCOUNTER.', '')} (${c.step_count} 步 | ${pct}% 0-B 还原)`;
-        elCombatSelect.appendChild(opt);
-      }
-
-      // Default to Combat #1 if available
-      if ((currentBundle.combats || []).length > 0) {
-        elCombatSelect.value = String(currentBundle.combats[0].combat_index);
+      const v = currentBundle.version_metadata;
+      if (v) {
+        const mismatch = v.version_match === false || v.assembly_match === false;
+        const status = mismatch ? '不匹配' : v.version_match && v.assembly_match ? '匹配' : '未核实';
+        versions.textContent = `模型基线 ${v.model?.game_version || '未知'} · 实机 ${v.runtime?.game_version || '未知'} · ${status}`;
+        versions.style.color = mismatch ? 'var(--amber)' : 'var(--text-1)';
+        versions.title = JSON.stringify(v, null, 2);
       } else {
-        elCombatSelect.value = 'all';
+        versions.textContent = '旧录制 · 无版本信息';
+        versions.style.color = 'var(--text-2)';
       }
-
+      renderMetricsStrip(currentBundle.metrics);
+      elCombatSelect.add(new Option(`整局全部事件 (${currentBundle.steps.length} 步)`, 'all'));
+      for (const c of currentBundle.combats) {
+        const encounter = c.encounter_id.replace('ENCOUNTER.', '');
+        elCombatSelect.add(new Option(`战斗 #${c.combat_index} · ${encounter} (${c.step_count} 步)`, c.combat_index));
+      }
+      elCombatSelect.value = Array.from(elCombatSelect.options).some(o => o.value === combat)
+        ? combat : String(currentBundle.combats[0]?.combat_index ?? 'all');
+      resetAnalysis();
       applyFilters();
     }
 
@@ -638,30 +791,226 @@
       const fid = encodeURIComponent(currentBundle.source_file);
       elMetricsStrip.innerHTML = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <span class="metric-pill">原始 NDJSON: <b class="mono">${rawMb} MB</b></span>
-          <a class="metric-pill" href="/api/slim?id=${fid}" target="_blank" style="text-decoration:none;color:inherit;" title="点击直接在新标签页查看/下载纯 Lean 语义精简后的 .slim.json">Lean 精简 JSON: <b class="mono" style="color:var(--accent);text-decoration:underline;">${slimMb} MB (${m.compression_ratio_slim}x) ↗</b></a>
+          <span class="metric-pill">录制文件: <b class="mono">${(m.recording_bytes / 1024 / 1024).toFixed(2)} MB</b></span>
+          <span class="metric-pill">完整 NDJSON: <b class="mono">${rawMb} MB</b></span>
+          <a class="metric-pill" href="/api/slim?id=${fid}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;" title="Python 战斗投影，不是无损备份或 Lean 重演结果">Slim JSON: <b class="mono" style="color:var(--accent);text-decoration:underline;">${slimMb} MB (${m.compression_ratio_slim}x) ↗</b></a>
           <a class="metric-pill" href="/api/slim_gz?id=${fid}" style="text-decoration:none;color:inherit;" title="点击下载 Gzip 打包后的 .slim.json.gz">Slim + Gzip: <b class="mono" style="color:var(--green);text-decoration:underline;">${gzipKb} KB (${m.compression_ratio_gzip}x) ⬇</b></a>
           <span class="metric-pill">战斗状态剥离率: <b class="mono" style="color:var(--green);">${m.combat_state_reduction_pct}%</b></span>
-          <span class="metric-pill">🟢 Lean 0字节精确推演步: <b class="mono" style="color:var(--green);">${m.lean_exact_steps} (${m.lean_exact_step_pct}%)</b></span>
-          <span class="metric-pill">🟡 残差补丁步: <b class="mono" style="color:var(--amber);">${m.lean_residual_steps}</b></span>
-          <span class="metric-pill">无损还原校验: <b class="mono" style="color:var(--green);">✓ ${m.roundtrip_verified_steps} 步 (0 误差)</b></span>
+          <span class="metric-pill">Slim 零残差: <b class="mono" style="color:var(--green);">${m.lean_exact_steps} (${m.lean_exact_step_pct}%)</b></span>
+          <span class="metric-pill">Slim 残差步: <b class="mono" style="color:var(--amber);">${m.lean_residual_steps}</b></span>
+          <span class="metric-pill">Python 投影往返: <b class="mono" style="color:var(--green);">${m.roundtrip_verified_steps} 步</b></span>
         </div>
       `;
     }
 
-    function applyFilters() {
-      if (!currentBundle) return;
+    function setView(showDiff) {
+      if (!showDiff) elWorkbench.classList.add('no-step');
+      diffView = showDiff;
+      elWorkbench.classList.toggle('diff-view', showDiff);
+      elToggleView.textContent = showDiff ? '查看实机快照' : '返回双状态差分';
+      document.getElementById('btnNextResidual').hidden = showDiff;
+    }
+
+    function resetAnalysis() {
+      ++analysisId;
+      report = null;
+      frames.clear();
+      inputSeqs.clear();
+      rngSeqs.clear();
+      elFrameSelect.replaceChildren();
+      elComparison.replaceChildren();
+      elAudit.replaceChildren();
+      setView(false);
+      elToggleView.hidden = elFirstDiff.hidden = elWitness.hidden = true;
+      elError.textContent = '';
+      elAnalyze.disabled = !currentBundle || elCombatSelect.value === 'all';
+      elAnalyze.textContent = '分析所选战斗';
+      elStatus.className = '';
+      elStatus.textContent = elAnalyze.disabled
+        ? 'Lean 差分重演 · 请先选择一场战斗'
+        : '尚未执行 Lean · 当前显示实机快照与 Python 投影';
+    }
+
+    function selectedSeq() {
+      return currentBundle?.steps[filteredIndices[currentStepIdx]]?.seq;
+    }
+
+    async function analyzeCombat() {
+      stopAutoPlay();
+      const combat = elCombatSelect.value;
+      if (report) {
+        resetAnalysis();
+        applyFilters(selectedSeq());
+      }
+      const id = ++analysisId;
+      elError.textContent = '';
+      elAnalyze.disabled = true;
+      elStatus.textContent = `正在用 Lean 重演战斗 #${combat}…`;
+      try {
+        const result = await (await request(recordingUrl('analyze', {combat}))).json();
+        if (id !== analysisId) return;
+        report = result;
+      } catch (error) {
+        if (id !== analysisId) return;
+        elStatus.textContent = 'Lean 分析失败';
+        elError.textContent = error.message;
+        return;
+      } finally {
+        if (id === analysisId) elAnalyze.disabled = false;
+      }
+
+      const statuses = {match: '比对点一致', diverged: '发现分歧', unsupported: '模型尚不支持', incomplete: '重演不完整'};
+      elAnalyze.textContent = '重新分析';
+      elStatus.className = report.status;
+      elStatus.textContent = `Lean · 战斗 #${combat} · ${statuses[report.status]} · ${report.frames.length} 个比对点`;
+      elError.textContent = report.error || '';
+      const first = report.first_divergence;
+      if (first) {
+        elFirstDiff.hidden = elWitness.hidden = false;
+        elFirstDiff.textContent = `跳到首次分歧 #${first.seq}`;
+      }
+      elFrameSelect.add(new Option('跳转到比对点…', ''));
+      for (const frame of report.frames) {
+        frames.set(frame.seq, frame);
+        const status = frame.differences.length ? `${frame.differences.length} 项差异` : '一致';
+        elFrameSelect.add(new Option(`#${frame.seq} · ${frame.label} · ${status}`, frame.seq));
+      }
+      elFrameSelect.disabled = !frames.size;
+      renderAudit();
+      elToggleView.hidden = false;
+      jumpToSeq(first?.seq ?? report.frames[0]?.seq ?? selectedSeq());
+    }
+
+    async function downloadWitness() {
+      const source = report;
+      elWitness.disabled = true;
+      elWitness.textContent = '正在提取见证…';
+      try {
+        const res = await request(recordingUrl('witness', {combat: source.combat_index}));
+        const blob = await res.blob();
+        if (source !== report) return;
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `combat-${source.combat_index}.witness.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      } catch (error) {
+        if (source === report) elError.textContent = `见证提取失败：${error.message}`;
+      } finally {
+        elWitness.disabled = false;
+        elWitness.textContent = '下载回归见证';
+      }
+    }
+
+    function renderAudit() {
+      const entries = [];
+      for (const input of report.inputs) {
+        inputSeqs.add(input.seq);
+        entries.push({entry: input, label: '外部输入', summary: input.kind});
+      }
+      for (const rng of report.rng_audit) {
+        rngSeqs.add(rng.seq);
+        const origin = rng.source === 'call' ? `调用 ${rng.operation}` : '快照变化';
+        entries.push({entry: rng, label: 'RNG', summary: `${origin} · ${rng.stream} · ${rng.before} → ${rng.after}`});
+      }
+      document.getElementById('auditCounts').textContent = `输入 ${report.inputs.length} · RNG ${report.rng_audit.length}`;
+      entries.sort((a, b) => a.entry.seq - b.entry.seq);
+      elAudit.innerHTML = `
+        ${report.inputs.length ? '' : '<div class="muted">没有提取到外部输入。</div>'}
+        ${report.rng_audit.length ? '' : '<div class="muted">没有 RNG 消费记录，不能据此推断未使用随机数。</div>'}
+        ${entries.map(({entry, label, summary}) => `
+          <div class="audit-entry" data-seq="${entry.seq}">
+            <div class="controls-row">
+              <button data-seq="${entry.seq}" title="定位到事件 #${entry.seq}">#${entry.seq}</button>
+              <span class="badge ${label === 'RNG' ? 'badge-program' : 'badge-kf'}">${label}</span>
+            </div>
+            <details>
+              <summary class="mono">${escapeHtml(summary)}</summary>
+              <pre class="json-box mono">${escapeHtml(JSON.stringify(entry, null, 2))}</pre>
+            </details>
+          </div>`).join('')}`;
+    }
+
+    function stateRow(path, observed, predicted) {
+      const value = x => x === undefined ? '缺失' : escapeHtml(JSON.stringify(x));
+      return `<tr><td>${escapeHtml(path)}</td><td>${value(observed)}</td><td>${value(predicted)}</td></tr>`;
+    }
+
+    // Align fields by name even when the two encoders produce different key orders.
+    // Only the server's differences count as mismatches; arrays retain their order.
+    function stateRows(observed, predicted, path = '') {
+      const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+      if (object(observed) && object(predicted)) {
+        const keys = new Set([...Object.keys(observed), ...Object.keys(predicted)]);
+        if (keys.size) {
+          let rows = '';
+          for (const key of keys) {
+            rows += stateRows(observed[key], predicted[key], path ? `${path}.${key}` : key);
+          }
+          return rows;
+        }
+      }
+      return stateRow(path, observed, predicted);
+    }
+
+    function renderComparison(seq) {
+      const frame = frames.get(seq);
+      elFrameSelect.value = frame ? String(seq) : '';
+      const title = document.getElementById('comparisonTitle');
+      title.textContent = frame ? `#${seq} · ${frame.label}` : seq ? `事件 #${seq}` : '未选中事件';
+      elAudit.querySelectorAll('.current').forEach(row => row.classList.remove('current'));
+      if (seq !== undefined) {
+        const rows = elAudit.querySelectorAll(`.audit-entry[data-seq="${seq}"]`);
+        rows.forEach(row => row.classList.add('current'));
+        rows[0]?.scrollIntoView({block: 'nearest'});
+      }
+      if (!frame) {
+        elComparison.innerHTML = `<p class="muted">${frames.size
+          ? '该事件不在 Lean 比对点中。请从上方选择比对点，或切换到实机快照。'
+          : '本次分析没有可比对的状态。可切换到实机快照检查原始事件。'}</p>`;
+        return;
+      }
+      const differences = frame.differences;
+      elComparison.innerHTML = `
+        <table class="state-table">
+          <thead><tr><th>字段路径</th><th>实机观测</th><th>Lean 推演</th></tr></thead>
+          ${differences.length ? `<tbody class="differences">
+            <tr><th colspan="3">${report.first_divergence?.seq === seq ? '首次分歧 · ' : ''}${differences.length} 项差异</th></tr>
+            ${differences.map(d => stateRow(d.path, d.observed, d.predicted)).join('')}
+          </tbody>` : ''}
+          <tbody>
+            <tr class="section-row"><th colspan="3">比对状态${differences.length ? '' : ' · 本步字段一致'}</th></tr>
+            ${stateRows(frame.observed, frame.predicted)}
+          </tbody>
+        </table>`;
+      elComparison.scrollTop = 0;
+    }
+
+    function jumpToSeq(seq) {
+      stopAutoPlay();
+      const pos = filteredIndices.findIndex(idx => currentBundle.steps[idx].seq === seq);
+      if (diffView && pos >= 0) {
+        selectFilteredPos(pos);
+        return;
+      }
+      if (pos < 0) elFilterSelect.value = 'all';
+      setView(true);
+      applyFilters(seq);
+    }
+
+    function applyFilters(seq) {
+      stopAutoPlay();
       const combatFilter = elCombatSelect.value;
       const kindFilter = elFilterSelect.value;
-
       filteredIndices = [];
-      for (let i = 0; i < currentBundle.steps.length; i++) {
+      for (let i = 0; currentBundle && i < currentBundle.steps.length; i++) {
         const s = currentBundle.steps[i];
         if (combatFilter !== 'all' && String(s.combat_index) !== combatFilter) continue;
         if (kindFilter === 'action_and_history' && s.category !== 'action' && s.category !== 'micro_history') continue;
         if (kindFilter === 'micro_history' && s.category !== 'micro_history') continue;
         if (kindFilter === 'action' && s.category !== 'action') continue;
         if (kindFilter === 'checksum' && s.category !== 'checksum') continue;
+        if (kindFilter === 'rng' && s.category !== 'rng') continue;
         if (kindFilter === 'residual_only' && s.compression_mode !== 'lean_residual') continue;
         filteredIndices.push(i);
       }
@@ -673,9 +1022,21 @@
       renderTimelineTrack();
       renderEventList();
 
-      if (filteredIndices.length > 0) {
-        selectFilteredPos(0);
+      if (filteredIndices.length) {
+        const pos = seq === undefined ? 0 : filteredIndices.findIndex(i => currentBundle.steps[i].seq === seq);
+        selectFilteredPos(pos);
+      } else {
+        elWorkbench.classList.add('no-step');
+        elRaw.hidden = true;
+        elStepCounter.textContent = currentBundle ? '没有符合过滤条件的事件' : '';
+        if (diffView) renderComparison();
       }
+    }
+
+    function compareMarker(seq) {
+      if (seq === report.first_divergence?.seq) return 3;
+      const frame = frames.get(seq);
+      return !frame ? 0 : frame.differences.length ? 2 : 1;
     }
 
     function renderTimelineTrack() {
@@ -684,16 +1045,27 @@
       // Downsample track cells if > 400 steps for crisp DOM performance
       const maxCells = 350;
       const stride = Math.max(1, Math.ceil(filteredIndices.length / maxCells));
+      elTimelineTrack.dataset.stride = stride;
       for (let pos = 0; pos < filteredIndices.length; pos += stride) {
-        const step = currentBundle.steps[filteredIndices[pos]];
+        let target = pos;
+        let marker = 0;
+        if (diffView) {
+          // Keep the first divergence visible and clickable even when downsampling.
+          for (let i = pos; i < Math.min(pos + stride, filteredIndices.length); i++) {
+            const m = compareMarker(currentBundle.steps[filteredIndices[i]].seq);
+            if (m > marker) { marker = m; target = i; }
+          }
+        }
+        const step = currentBundle.steps[filteredIndices[target]];
         const cell = document.createElement('div');
-        const mClass = step.compression_mode === 'lean_exact'
-          ? 'm-exact'
-          : (step.compression_mode === 'lean_residual' ? 'm-residual' : 'm-kf');
-        cell.className = `track-cell ${mClass}`;
-        cell.dataset.pos = String(pos);
-        cell.title = `#${step.seq} ${step.label} [${step.compression_mode}]`;
-        cell.addEventListener('click', () => selectFilteredPos(pos));
+        const slim = step.compression_mode === 'lean_exact' ? 1 : step.compression_mode === 'lean_residual' ? 2 : 0;
+        const style = diffView ? ['', 'm-exact', 'm-residual', 'first-diff'][marker]
+                               : ['m-kf', 'm-exact', 'm-residual'][slim];
+        const label = diffView ? ['未比对', '一致', '分歧', '首次分歧'][marker]
+                               : ['关键帧或局外', 'Slim 零残差', 'Slim 补丁'][slim];
+        cell.className = `track-cell ${style}`;
+        cell.title = `#${step.seq} ${step.label} [${label}]`;
+        cell.addEventListener('click', () => selectFilteredPos(target));
         elTimelineTrack.appendChild(cell);
       }
     }
@@ -709,22 +1081,33 @@
         row.addEventListener('click', () => selectFilteredPos(pos));
 
         let modeTag = '';
-        if (s.compression_mode === 'lean_exact') {
-          modeTag = `<span class="badge badge-exact">🟢 0 B</span>`;
+        if (diffView) {
+          const marker = compareMarker(s.seq);
+          if (marker === 3) row.classList.add('first-diff');
+          modeTag = [
+            '',
+            '<span class="badge badge-exact">一致</span>',
+            '<span class="badge badge-residual">分歧</span>',
+            '<span class="badge badge-diverged">首次分歧</span>'
+          ][marker];
+          if (inputSeqs.has(s.seq)) modeTag += '<span class="badge badge-kf">输入</span>';
+          if (rngSeqs.has(s.seq)) modeTag += '<span class="badge badge-program">RNG</span>';
+        } else if (s.compression_mode === 'lean_exact') {
+          modeTag = `<span class="badge badge-exact">0 B</span>`;
         } else if (s.compression_mode === 'lean_residual') {
           modeTag = `<span class="badge badge-residual">🟡 ${s.stored_state_bytes} B</span>`;
         } else {
           modeTag = `<span class="badge badge-kf">🔵 KF</span>`;
         }
 
-        const tier2Tag = s.is_tier2_modeled
-          ? `<span class="badge badge-tier2" title="已纳入 Sts2Model 卡牌效果程序">T2</span>`
+        const programTag = !diffView && s.has_on_play
+          ? `<span class="badge badge-program" title="当前仓库有此卡的 onPlay 程序，不代表录制时版本">onPlay</span>`
           : '';
 
         row.innerHTML = `
           <div class="event-row-top">
             <span class="mono" style="color:var(--text-2);font-size:11px;">#${s.seq} (C${s.combat_index}:S${s.combat_step_idx})</span>
-            <div style="display:flex;gap:4px;">${tier2Tag}${modeTag}</div>
+            <div class="event-tags">${programTag}${modeTag}</div>
           </div>
           <div class="event-label" title="${escapeHtml(s.label)}">${escapeHtml(s.label)}</div>
         `;
@@ -741,7 +1124,11 @@
 
       const globalIdx = filteredIndices[pos];
       const sHead = currentBundle.steps[globalIdx];
-      elStepCounter.textContent = `Step ${pos + 1} / ${filteredIndices.length} (Global seq #${sHead.seq} | FNV-1a: ${sHead.fnv1a_hex || '-'})`;
+      elStepCounter.textContent = `第 ${pos + 1} / ${filteredIndices.length} 步 · 事件 #${sHead.seq}`;
+      elRaw.href = recordingUrl('raw', {seq: sHead.seq});
+      elRaw.hidden = false;
+      elTimelineTrack.querySelector('.active-cell')?.classList.remove('active-cell');
+      elTimelineTrack.children[Math.floor(pos / elTimelineTrack.dataset.stride)].classList.add('active-cell');
 
       // Highlight active row in event list
       document.querySelectorAll('.event-row.selected').forEach(el => el.classList.remove('selected'));
@@ -751,10 +1138,23 @@
         activeRow.scrollIntoView({ block: 'nearest' });
       }
 
-      // Fetch full step details from server
-      const res = await fetch(`/api/step?id=${encodeURIComponent(currentBundle.source_file)}&idx=${globalIdx}`);
-      const detailData = await res.json();
-      renderStepDetail(detailData);
+      if (diffView) {
+        renderComparison(sHead.seq);
+        return;
+      }
+      const bundle = currentBundle;
+      const stillSelected = () => bundle === currentBundle && !diffView && selectedSeq() === sHead.seq;
+      try {
+        const data = await (await request(recordingUrl('step', {idx: globalIdx}))).json();
+        if (!stillSelected()) return;
+        elWorkbench.classList.remove('no-step');
+        renderStepDetail(data);
+      } catch (error) {
+        if (!stillSelected()) return;
+        stopAutoPlay();
+        elWorkbench.classList.add('no-step');
+        elError.textContent = `读取快照失败：${error.message}`;
+      }
     }
 
     function renderStepDetail(data) {
@@ -765,12 +1165,14 @@
 
       // 1. Inspector Top Audit Box
       const elModeBadge = document.getElementById('stepModeBadge');
-      if (step.compression_mode === 'lean_exact') {
-        elModeBadge.innerHTML = `<span class="badge badge-exact">🟢 Lean 4 0-Byte Exact</span>`;
+      if (step.compression_mode === 'audit') {
+        elModeBadge.textContent = 'RNG 审计';
+      } else if (step.compression_mode === 'lean_exact') {
+        elModeBadge.innerHTML = `<span class="badge badge-exact">零残差</span>`;
       } else if (step.compression_mode === 'lean_residual') {
-        elModeBadge.innerHTML = `<span class="badge badge-residual">🟡 Lean 4 + Residual (${step.stored_state_bytes} B)</span>`;
+        elModeBadge.innerHTML = `<span class="badge badge-residual">补丁 ${step.stored_state_bytes} B</span>`;
       } else {
-        elModeBadge.innerHTML = `<span class="badge badge-kf">🔵 Keyframe / Run</span>`;
+        elModeBadge.innerHTML = `<span class="badge badge-kf">关键帧 / 局外</span>`;
       }
 
       const bm = step.behavior_meta;
@@ -790,20 +1192,23 @@
         `;
       }
 
-      document.getElementById('leanAuditSection').innerHTML = `
-        <div class="kv-row"><span>事件类型 (event_kind):</span><b class="mono">${step.event_kind}</b></div>
-        <div class="kv-row"><span>Sts2Model 推演规则:</span><b class="mono" style="color:var(--accent);">${escapeHtml(step.lean_rule)}</b></div>
-        <div class="kv-row"><span>当前动作上下文:</span><b class="mono">${step.active_action_id !== null ? '#' + step.active_action_id + ' ' + (step.active_action_class || '') : 'None'}</b></div>
-        <div class="kv-row"><span>64-bit FNV-1a 校验和:</span><b class="mono">${step.fnv1a_hex || '-'}</b></div>
+      document.getElementById('slimAuditSection').innerHTML = `
+        <div class="kv-row"><span>事件类型 (event_kind):</span><b class="mono">${escapeHtml(step.event_kind)}</b></div>
+        <div class="kv-row"><span>Python 投影规则:</span><b class="mono" style="color:var(--accent);">${escapeHtml(step.lean_rule.replace(/^Sts2Model\./, ''))}</b></div>
+        <div class="kv-row"><span>当前动作上下文:</span><b class="mono">${step.active_action_id !== null ? '#' + step.active_action_id + ' ' + escapeHtml(step.active_action_class) : '无'}</b></div>
+        <div class="kv-row"><span>64-bit FNV-1a 校验和:</span><b class="mono">${escapeHtml(step.fnv1a_hex || '-')}</b></div>
         <div class="kv-row"><span>状态落盘字节数:</span><b class="mono" style="color:${step.stored_state_bytes === 0 ? 'var(--green)' : 'var(--amber)'};">${step.stored_state_bytes} Bytes</b></div>
         ${bmHtml}
       `;
 
       const elResBox = document.getElementById('residualJsonBox');
       const elResSize = document.getElementById('residualSizeLabel');
-      if (step.compression_mode === 'lean_exact') {
-        elResSize.textContent = '0 Bytes (100% 由 Sts2Model 还原)';
-        elResBox.textContent = '✓ 零残差 (Δ_t = ∅)\n当前帧的全部生物 HP/Block/Powers、玩家能量/星辰及 5 大牌堆顺序均由 Sts2Model 确定性规则从上一帧 100% 精确推演得出。';
+      if (step.compression_mode === 'audit') {
+        elResSize.textContent = '';
+        elResBox.textContent = '此事件只记录 RNG 调用，不含状态快照。';
+      } else if (step.compression_mode === 'lean_exact') {
+        elResSize.textContent = '0 B';
+        elResBox.textContent = '本步 Python 预测命中战斗投影，无需补丁。这不代表 Lean 重演通过。';
       } else if (step.compression_mode === 'lean_residual') {
         elResSize.textContent = `${step.stored_state_bytes} Bytes`;
         elResBox.textContent = JSON.stringify(step.combat_delta, null, 2);
@@ -829,8 +1234,13 @@
       const elBfGrid = document.getElementById('battlefieldGrid');
       const elRoundBadge = document.getElementById('roundSideBadge');
       if (!cs) {
-        elRoundBadge.textContent = '局外 (Out of Combat)';
-        elBfGrid.innerHTML = renderOutOfCombatRunSummary(runSnap);
+        if (step.compression_mode === 'audit') {
+          elRoundBadge.textContent = 'RNG 审计';
+          elBfGrid.textContent = step.label;
+        } else {
+          elRoundBadge.textContent = '局外 (Out of Combat)';
+          elBfGrid.innerHTML = renderOutOfCombatRunSummary(runSnap);
+        }
         document.getElementById('playerTabs').innerHTML = '';
         document.getElementById('playerSummaryBar').innerHTML = '';
         document.getElementById('pilesContainer').innerHTML = '';
@@ -1032,9 +1442,27 @@
     }
 
     // Event bindings
-    elRecSelect.addEventListener('change', () => loadRecording(elRecSelect.value));
-    elCombatSelect.addEventListener('change', applyFilters);
-    elFilterSelect.addEventListener('change', applyFilters);
+    document.getElementById('btnRefresh').addEventListener('click', () => loadRecording(true));
+    elRecSelect.addEventListener('change', () => loadRecording(false));
+    elCombatSelect.addEventListener('change', () => {
+      resetAnalysis();
+      applyFilters();
+    });
+    elFilterSelect.addEventListener('change', () => applyFilters());
+    elAnalyze.addEventListener('click', analyzeCombat);
+    elToggleView.addEventListener('click', () => {
+      setView(!diffView);
+      applyFilters(selectedSeq());
+    });
+    elFirstDiff.addEventListener('click', () => jumpToSeq(report.first_divergence.seq));
+    elFrameSelect.addEventListener('change', () => {
+      if (elFrameSelect.value) jumpToSeq(Number(elFrameSelect.value));
+    });
+    elAudit.addEventListener('click', e => {
+      const button = e.target.closest('button[data-seq]');
+      if (button) jumpToSeq(Number(button.dataset.seq));
+    });
+    elWitness.addEventListener('click', downloadWitness);
     elStepSlider.addEventListener('input', () => selectFilteredPos(Number(elStepSlider.value)));
 
     document.getElementById('btnFirst').addEventListener('click', () => selectFilteredPos(0));
@@ -1066,14 +1494,14 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.target.matches('input, select, summary') || (e.key === ' ' && e.target.matches('button'))) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); selectFilteredPos(currentStepIdx - 1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); selectFilteredPos(currentStepIdx + 1); }
       else if (e.key === ' ') { e.preventDefault(); document.getElementById('btnPlay').click(); }
-      else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); document.getElementById('btnNextResidual').click(); }
+      else if (!diffView && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); document.getElementById('btnNextResidual').click(); }
     });
 
-    init();
+    loadRecording(true);
   </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
+using System.Buffers;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -26,7 +26,9 @@ internal sealed class RecorderSession : IDisposable
 
     private readonly object _syncLock = new();
     private readonly string _outputRootDir;
-    private StreamWriter? _writer;
+    private ArrayBufferWriter<byte> _line = new(65536);
+    private readonly DeltaRecordingWriter? _delta;
+    private FileStream? _writer;
     private string? _currentFilePath;
     private string _sessionId;
     private ulong _seq;
@@ -39,9 +41,18 @@ internal sealed class RecorderSession : IDisposable
     public string OutputRootDir => _outputRootDir;
     public string? CurrentFilePath => _currentFilePath;
 
+    // An observation must never recursively append during snapshot extraction or line serialization.
+    internal bool CanAuditRng => _writer != null && !Monitor.IsEntered(_syncLock);
+
     public RecorderSession(string? customOutputDir = null)
     {
         _outputRootDir = ResolveOutputDirectory(customOutputDir);
+        _delta = Environment.GetEnvironmentVariable("STS2_RECORDER_COMPRESSION") switch
+        {
+            null or "" or "delta" => new DeltaRecordingWriter(),
+            "none" => null,
+            var mode => throw new ArgumentException($"Unsupported STS2_RECORDER_COMPRESSION: {mode}")
+        };
         _sessionId = DateTimeOffset.UtcNow.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         Directory.CreateDirectory(_outputRootDir);
     }
@@ -100,6 +111,18 @@ internal sealed class RecorderSession : IDisposable
 
     public void StartNewRunFile(object? runState)
     {
+        try
+        {
+            OpenRunFile(runState);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"[Sts2StateRecorder] Cannot open recording: {ex.Message}");
+        }
+    }
+
+    private void OpenRunFile(object? runState)
+    {
         lock (_syncLock)
         {
             CloseWriterLocked();
@@ -110,7 +133,27 @@ internal sealed class RecorderSession : IDisposable
                              ?? GetULong(rngSet, "Seed")?.ToString(CultureInfo.InvariantCulture)
                              ?? "unknown_seed";
             string safeSeed = SanitizeFileName(rawSeed);
-            _sessionId = $"{timestamp}_{safeSeed}";
+            // A reload can reuse both the seed and the second. Never truncate another session.
+            string stem = $"{timestamp}_{safeSeed}";
+            string extension = _delta == null ? ".full.ndjson" : ".delta.ndjson.gz";
+            for (int suffix = 0; ; suffix++)
+            {
+                _sessionId = suffix == 0 ? stem : $"{stem}_{suffix}";
+                string path = Path.Combine(_outputRootDir, $"run_{_sessionId}{extension}");
+                try
+                {
+                    _writer = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                    _currentFilePath = path;
+                    break;
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    continue;
+                }
+            }
+            ResetInstanceIds();
+            if (RngAudit.Status != "off")
+                RngAudit.BeginRun(runState);
             _seq = 0UL;
             _combatIndex = 0;
             _combatStepIdx = 0;
@@ -118,27 +161,8 @@ internal sealed class RecorderSession : IDisposable
             _activeActionId = null;
             _activeActionClass = null;
 
-            string fileName = $"run_{_sessionId}.full.ndjson";
-            _currentFilePath = Path.Combine(_outputRootDir, fileName);
-            _writer = new StreamWriter(
-                new FileStream(_currentFilePath, FileMode.Create, FileAccess.Write, FileShare.Read),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
-            {
-                AutoFlush = true
-            };
-
             Log.Info($"[Sts2StateRecorder] Recording full state & actions to: {_currentFilePath}");
         }
-    }
-
-    public void EnsureWriterLocked()
-    {
-        if (_writer != null)
-        {
-            return;
-        }
-        object? runState = StateSnapshotExtractor.GetRunState();
-        StartNewRunFile(runState);
     }
 
     public void OnCombatStarted()
@@ -176,39 +200,28 @@ internal sealed class RecorderSession : IDisposable
     {
         lock (_syncLock)
         {
-            object? combatMgr = StateSnapshotExtractor.GetCombatManagerInstance();
-            object? history = GetMember(combatMgr, "History");
-            if (history == null)
+            // The global History object outlives the run. No entry belongs to combat zero.
+            if (_writer == null || _combatIndex == 0)
             {
                 return;
             }
-
-            object? entriesObj = GetMember(history, "_entries") ?? GetMember(history, "Entries");
-            if (entriesObj is not IEnumerable enumerable)
+            object? history = GetMember(StateSnapshotExtractor.GetCombatManagerInstance(), "History");
+            // History.Changed fires after each append and clear. Only visit the new suffix.
+            if (GetMember(history, "_entries") is not IList entries)
             {
                 return;
             }
-
-            List<object> entriesList = new();
-            foreach (object? item in enumerable)
-            {
-                if (item != null)
-                {
-                    entriesList.Add(item);
-                }
-            }
-
-            if (entriesList.Count < _lastHistoryCount)
+            if (entries.Count < _lastHistoryCount)
             {
                 // CombatHistory was cleared for a new combat
                 _lastHistoryCount = 0;
             }
 
-            while (_lastHistoryCount < entriesList.Count)
+            while (_lastHistoryCount < entries.Count)
             {
                 int idx = _lastHistoryCount++;
                 _combatStepIdx++;
-                object entry = entriesList[idx];
+                object entry = entries[idx]!;
 
                 JsonObject payload = new()
                 {
@@ -259,18 +272,16 @@ internal sealed class RecorderSession : IDisposable
         bool includeFullState,
         bool includeCanonicalSave)
     {
-        EnsureWriterLocked();
         if (_writer == null)
         {
             return;
         }
 
-        _seq++;
         JsonObject envelope = new()
         {
             ["schema"] = "sts2_ideal.full_recorder.v1",
             ["session_id"] = _sessionId,
-            ["seq"] = _seq,
+            ["seq"] = _seq + 1,
             ["timestamp_utc"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
             ["combat_index"] = _combatIndex,
             ["combat_step_idx"] = _combatStepIdx,
@@ -278,6 +289,11 @@ internal sealed class RecorderSession : IDisposable
             ["active_action_class"] = _activeActionClass,
             ["event_kind"] = eventKind
         };
+
+        if (_seq == 0)
+        {
+            envelope["version_metadata"] = RecordingVersions.ForSession();
+        }
 
         if (payload != null)
         {
@@ -289,13 +305,33 @@ internal sealed class RecorderSession : IDisposable
             envelope["state_snapshot"] = StateSnapshotExtractor.ExtractFullSnapshot(includeCanonicalSave);
         }
 
-        using MemoryStream ms = new(4096);
-        using (Utf8JsonWriter jsonWriter = new(ms, NdjsonWriterOptions))
+        // Serialize completely before appending so a failed extraction cannot leave half a line.
+        _line.ResetWrittenCount();
+        using (Utf8JsonWriter jsonWriter = new(_line, NdjsonWriterOptions))
         {
             envelope.WriteTo(jsonWriter);
         }
-        string line = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-        _writer.WriteLine(line);
+        _line.GetSpan(1)[0] = (byte)'\n';
+        _line.Advance(1);
+        try
+        {
+            if (_delta == null)
+            {
+                _writer.Write(_line.WrittenSpan);
+                _writer.Flush();
+            }
+            else
+            {
+                _delta.Write(_writer, ref _line, _seq + 1, eventKind == "combat_setup");
+            }
+            _seq++;
+        }
+        catch (IOException)
+        {
+            // A partially written gzip member must remain the last one in the file.
+            CloseWriterLocked();
+            throw;
+        }
     }
 
     private static string SanitizeFileName(string input)
@@ -324,11 +360,12 @@ internal sealed class RecorderSession : IDisposable
                 _writer.Flush();
                 _writer.Dispose();
             }
-            catch
+            catch (IOException ex)
             {
-                // Ignore close errors
+                Log.Warn($"[Sts2StateRecorder] Cannot close recording: {ex.Message}");
             }
             _writer = null;
+            _currentFilePath = null;
         }
     }
 

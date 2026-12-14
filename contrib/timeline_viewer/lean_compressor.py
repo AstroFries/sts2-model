@@ -1,19 +1,8 @@
 #!/usr/bin/env python3
 """
-Lean-4 (`Sts2Model`) Semantic Replay Compressor & Lossless Reconstructor for Track A `.full.ndjson`.
-
-Implements a 3-layer compression & verification pipeline completely isolated from mainline files:
-  1. Catalog Static Elision: parses `Sts2Model/Catalog/{Cards,Relics,Powers}.lean` and `docs/tier2_cards.json`
-     to strip static model metadata that is already formalized in Lean 4.
-  2. Run/Combat Scope Separation & Action Frame Grouping: separates invariant run_state from combat_state
-     and organizes raw NDJSON events into a navigable Run -> Combat -> Round -> Action -> Micro-Step timeline.
-  3. Sts2Model Predictive Replay & Residual Encoding (Delta_t = S_t (-) S_hat_t):
-     Applies Sts2Model's deterministic state transition semantics (DamagePipeline, CardPiles, PowerCmd,
-     Cost/Resource spending, Orbs/Arrows) to predict S_hat_t from (S_{t-1}, event_t).
-     - If S_hat_t == S_t: classification = "lean_exact" (0 bytes of state stored!).
-     - If S_hat_t != S_t: classification = "lean_residual" (stores only the minimal field-level residual Delta_t).
-  4. Lossless Roundtrip Verification: reconstructs S_t = S_hat_t (+) Delta_t from S_0 and verifies 100% match
-     plus FNV-1a 64-bit checksum equivalence against the original `.full.ndjson`.
+Timeline projections for Track A recordings. Prediction and residual checks compare
+normalized combat snapshots in memory, not the original records. Slim files omit
+inputs and private state; use recording.py for lossless archive restoration.
 """
 
 from __future__ import annotations
@@ -22,61 +11,50 @@ import argparse
 import copy
 import gzip
 import json
-import os
 import re
-import subprocess
-import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .recording import DELTA_SUFFIX, recording_lines
+else:
+    from recording import DELTA_SUFFIX, recording_lines
+
 ROOT_DIR = Path(__file__).resolve().parents[2]
 CATALOG_DIR = ROOT_DIR / "Sts2Model" / "Catalog"
-TIER2_CARDS_JSON = ROOT_DIR / "docs" / "tier2_cards.json"
+CARDS_DIR = ROOT_DIR / "Sts2Model" / "Content" / "Cards"
 BEHAVIOR_INVENTORY_JSON = ROOT_DIR / "docs" / "model_behavior_inventory.json"
 
 PILES = ("Hand", "Draw", "Discard", "Exhaust", "Play")
 
 
 # ============================================================================
-# 1. Lean 4 Formal Catalog Loader (`Sts2Model/Catalog/*.lean` + `tier2_cards.json`)
+# 1. Current checkout's Lean 4 catalogs (not the recorded build).
 # ============================================================================
 
 class LeanCatalog:
-    """Loads formal catalog definitions directly from `Sts2Model/Catalog/*.lean`."""
+    """Load card program coverage and catalog metadata for viewer annotations."""
 
     def __init__(self) -> None:
-        self.cards: dict[str, dict[str, Any]] = {}
+        self.cards: set[str] = set()
         self.relics: dict[str, dict[str, Any]] = {}
         self.powers: dict[str, dict[str, Any]] = {}
         self.temporary_powers: dict[str, dict[str, Any]] = {}
         self.behavior_inventory: dict[str, dict[str, Any]] = {}
-        self.tier2_cards: set[str] = set()
         self.modeled_cards: set[str] = set()
         self._load()
 
     def _load(self) -> None:
-        # Parse Cards.lean: ⟨"ABRASIVE", "Abrasive", 3, false, 0, .power, .rare, .self, [.sly], []⟩
-        cards_lean = CATALOG_DIR / "Cards.lean"
-        if cards_lean.exists():
-            pattern = re.compile(
-                r'⟨"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(-?\d+)\s*,\s*(true|false)\s*,\s*(-?\d+)\s*,'
-                r'\s*\.([a-zA-Z0-9_]+)\s*,\s*\.([a-zA-Z0-9_]+)\s*,\s*\.([a-zA-Z0-9_]+)\s*,'
-                r'\s*\[([^\]]*)\]\s*,\s*\[([^\]]*)\]⟩'
-            )
-            for m in pattern.finditer(cards_lean.read_text(encoding="utf-8")):
-                cid = m.group(1)
-                self.cards[cid] = {
-                    "id": f"CARD.{cid}",
-                    "entry": cid,
-                    "class_name": m.group(2),
-                    "canonical_cost": int(m.group(3)),
-                    "costs_x": m.group(4) == "true",
-                    "canonical_star_cost": int(m.group(5)),
-                    "type": self._cap_enum(m.group(6)),
-                    "rarity": self._cap_enum(m.group(7)),
-                    "target_type": self._cap_enum(m.group(8)),
-                }
+        # Only count top-level CardDef records, not nested effects or hook records.
+        card_def = re.compile(r'^  \{ id := "([A-Z0-9_]+)"\s*, className := ', re.MULTILINE)
+        for path in CARDS_DIR.glob("*.lean"):
+            parts = card_def.split(path.read_text(encoding="utf-8"))
+            for entry, body in zip(parts[1::2], parts[2::2]):
+                self.cards.add(entry)
+                if "\n  , onPlay := some " in body:
+                    self.modeled_cards.add(entry)
 
         # Parse Relics.lean: ⟨"AKABEKO", "Akabeko", .uncommon⟩
         relics_lean = CATALOG_DIR / "Relics.lean"
@@ -123,18 +101,6 @@ class LeanCatalog:
                     "sign": int(sign_str),
                 }
 
-        if TIER2_CARDS_JSON.exists():
-            try:
-                data = json.loads(TIER2_CARDS_JSON.read_text(encoding="utf-8"))
-                if isinstance(data, list):
-                    for item in data:
-                        if isinstance(item, dict) and item.get("status") == "generated":
-                            self.tier2_cards.add(item.get("id", ""))
-                        elif isinstance(item, str):
-                            self.tier2_cards.add(item)
-            except Exception:
-                pass
-
         if BEHAVIOR_INVENTORY_JSON.exists():
             try:
                 inv = json.loads(BEHAVIOR_INVENTORY_JSON.read_text(encoding="utf-8"))
@@ -153,12 +119,8 @@ class LeanCatalog:
                                 for ov in (d.get("overrides") or [])
                             ],
                         }
-                for c in inv.get("cards", []):
-                    if c.get("coverage") in ("tier1", "tier2", "modeled"):
-                        self.modeled_cards.add(c.get("entry", ""))
             except Exception:
                 pass
-        self.modeled_cards |= self.tier2_cards
 
     @staticmethod
     def _cap_enum(val: str) -> str:
@@ -173,8 +135,7 @@ class LeanCatalog:
 
 def normalize_combat_state(raw_cs: dict[str, Any] | None) -> dict[str, Any] | None:
     """
-    Produces a clean, deterministic combat state projection containing all dynamic
-    combat-relevant state while separating static catalog metadata into a per-combat table.
+    Project selected combat fields for the viewer; omitted state is not recoverable from Slim.
     """
     if not raw_cs:
         return None
@@ -734,11 +695,13 @@ def _apply_residual_inner(predicted: Any, residual: Any) -> Any:
 # 4. Full Run Compressor & Roundtrip Verifier
 # ============================================================================
 
-def build_slim_doc(source_file: str, run_snapshots: list[dict[str, Any]], steps: list[dict[str, Any]]) -> dict[str, Any]:
+def build_slim_doc(source_file: str, run_snapshots: list[dict[str, Any]], steps: list[dict[str, Any]],
+                   version_metadata: dict[str, Any] | None) -> dict[str, Any]:
     """Build the pure semantic Slim JSON document (without reconstructed `combat_state_full`)."""
     return {
         "schema": "sts2_ideal.lean_slim_trace.v1",
         "source_file": source_file,
+        "version_metadata": version_metadata,
         "run_snapshots": run_snapshots,
         "steps": [
             {
@@ -759,12 +722,12 @@ def build_slim_doc(source_file: str, run_snapshots: list[dict[str, Any]], steps:
 
 def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) -> dict[str, Any]:
     """
-    Reads a Track A `.full.ndjson` file, runs the 3-layer `Sts2Model` semantic
-    compression + roundtrip verification, and returns the structured Timeline bundle.
+    Decode Track A records, then build and verify the viewer's combat projection.
     """
     t0 = time.perf_counter()
     catalog = catalog or LeanCatalog()
-    raw_file_bytes = ndjson_path.stat().st_size
+    raw_file_bytes = 0
+    version_metadata = None
 
     steps: list[dict[str, Any]] = []
     run_snapshots: list[dict[str, Any]] = []
@@ -781,12 +744,14 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
     raw_run_state_bytes = 0
     compressed_state_bytes = 0
 
-    with ndjson_path.open("r", encoding="utf-8") as f:
-        for line_num, raw_line in enumerate(f, 1):
-            raw_line = raw_line.strip()
-            if not raw_line:
+    with closing(recording_lines(ndjson_path)) as lines:
+        for line_num, raw_line in enumerate(lines, 1):
+            raw_file_bytes += len(raw_line)
+            if raw_line.isspace():
                 continue
             record = json.loads(raw_line)
+            if not steps:
+                version_metadata = record.get("version_metadata")
             seq = record.get("seq", line_num)
             event_kind = record.get("event_kind", "unknown")
             combat_idx = record.get("combat_index", 0)
@@ -803,22 +768,29 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
             if raw_cs is not None:
                 raw_combat_state_bytes += len(json.dumps(raw_cs, ensure_ascii=False))
 
-            # 1. Run-level state deduplication
-            norm_rs = normalize_run_summary(raw_rs)
-            run_delta = compute_residual(prev_run_summary, norm_rs)
+            # The audit channel has no snapshot. Never reset a projection or
+            # report a prediction hit just because a draw was logged.
+            audit_only = event_kind == "rng_consumed" and not st
             run_snap_ref: int | None = None
-            if prev_run_summary is None or run_delta is not None:
-                run_snap_ref = len(run_snapshots)
-                run_snapshots.append(norm_rs or {})
-                prev_run_summary = norm_rs
+            if not audit_only:
+                norm_rs = normalize_run_summary(raw_rs)
+                run_delta = compute_residual(prev_run_summary, norm_rs)
+                if prev_run_summary is None or run_delta is not None:
+                    run_snap_ref = len(run_snapshots)
+                    run_snapshots.append(norm_rs or {})
+                    prev_run_summary = norm_rs
 
-            # 2. Combat-level Lean 4 predictive compression
+            # Combat-level Python projection (not the differential replay).
             norm_cs = normalize_combat_state(raw_cs)
             if combat_idx != prev_combat_idx:
                 prev_combat_state = None
                 prev_combat_idx = combat_idx
 
-            if norm_cs is None:
+            if audit_only:
+                mode = "audit"
+                rule_desc = "RNG audit"
+                cs_payload = None
+            elif norm_cs is None:
                 mode = "out_of_combat"
                 rule_desc = "Sts2Model.Run.outOfCombat"
                 cs_payload = None
@@ -852,7 +824,8 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
                     cs_payload = residual
                     residual_count += 1
 
-            prev_combat_state = norm_cs
+            if not audit_only:
+                prev_combat_state = norm_cs
 
             cs_bytes = len(json.dumps(cs_payload, ensure_ascii=False)) if cs_payload is not None else 0
             compressed_state_bytes += cs_bytes
@@ -872,7 +845,7 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
                 "category": summary_info["category"],
                 "detail": summary_info["detail"],
                 "card_entry": summary_info.get("card_entry"),
-                "is_tier2_modeled": summary_info.get("is_tier2_modeled"),
+                "has_on_play": summary_info.get("has_on_play"),
                 "behavior_meta": summary_info.get("behavior_meta"),
                 "fnv1a_hex": st.get("fnv1a_checksum_hex"),
                 "compression_mode": mode,
@@ -885,27 +858,10 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
             })
 
     # Compute overall compression metrics
-    slim_doc = {
-        "schema": "sts2_ideal.lean_slim_trace.v1",
-        "source_file": ndjson_path.name,
-        "run_snapshots": run_snapshots,
-        "steps": [
-            {
-                "seq": s["seq"],
-                "c": s["combat_index"],
-                "s": s["combat_step_idx"],
-                "k": s["event_kind"],
-                "m": s["compression_mode"],
-                "fnv": s["fnv1a_hex"],
-                "r_ref": s["run_snapshot_ref"],
-                "d": s["combat_delta"],
-                "lbl": s["label"],
-            }
-            for s in steps
-        ],
-    }
-    slim_json_bytes = len(json.dumps(slim_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    slim_gzip_bytes = len(gzip.compress(json.dumps(slim_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")))
+    slim_doc = build_slim_doc(ndjson_path.name, run_snapshots, steps, version_metadata)
+    slim_bytes = json.dumps(slim_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    slim_json_bytes = len(slim_bytes)
+    slim_gzip_bytes = len(gzip.compress(slim_bytes))
 
     combat_steps_total = exact_count + residual_count
     exact_ratio = (exact_count / combat_steps_total * 100.0) if combat_steps_total > 0 else 0.0
@@ -942,7 +898,9 @@ def compress_recording(ndjson_path: Path, catalog: LeanCatalog | None = None) ->
 
     return {
         "source_file": ndjson_path.name,
+        "version_metadata": version_metadata,
         "metrics": {
+            "recording_bytes": ndjson_path.stat().st_size,
             "total_events": len(steps),
             "combat_count": len(combats_index),
             "raw_file_bytes": raw_file_bytes,
@@ -979,7 +937,7 @@ def _resolve_behavior_meta(entry_id: str | None, catalog: LeanCatalog) -> dict[s
     if entry_id in catalog.temporary_powers:
         res["temporary_power_link"] = catalog.temporary_powers[entry_id]
     if res.get("kind") == "Card":
-        res["is_tier2_generated"] = entry_id in catalog.modeled_cards
+        res["has_on_play"] = entry_id in catalog.modeled_cards
     return res
 
 
@@ -989,6 +947,9 @@ def summarize_event(
     norm_cs: dict[str, Any] | None,
     catalog: LeanCatalog,
 ) -> dict[str, Any]:
+    if event_kind == "rng_consumed":
+        return {"category": "rng", "detail": payload,
+                "label": f"RNG {payload['stream']} · {payload['operation']} ({payload['before']} → {payload['after']})"}
     if event_kind == "combat_history_entry":
         he = payload.get("history_entry") or {}
         etype = he.get("entry_type", "HistoryEntry")
@@ -1011,7 +972,7 @@ def summarize_event(
             "label": f"[{etype.replace('Entry', '')}] {desc}",
             "detail": he,
             "card_entry": card_entry,
-            "is_tier2_modeled": (card_entry in catalog.modeled_cards) if card_entry else None,
+            "has_on_play": (card_entry in catalog.modeled_cards) if card_entry else None,
             "behavior_meta": _resolve_behavior_meta(model_entry, catalog),
         }
 
@@ -1033,7 +994,7 @@ def summarize_event(
             "label": f"{event_kind}: #{aid} {aclass}{extra}",
             "detail": act,
             "card_entry": card_entry,
-            "is_tier2_modeled": (card_entry in catalog.modeled_cards) if card_entry else None,
+            "has_on_play": (card_entry in catalog.modeled_cards) if card_entry else None,
             "behavior_meta": _resolve_behavior_meta(card_entry, catalog),
         }
 
@@ -1090,8 +1051,8 @@ def summarize_queues(aq: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Sts2Model Lean-4 Semantic Replay Compressor")
-    parser.add_argument("inputs", nargs="+", help="Path(s) to .full.ndjson files")
+    parser = argparse.ArgumentParser(description="Export Python Slim projections (not Lean replay)")
+    parser.add_argument("inputs", nargs="+", help="Paths to .full.ndjson or .delta.ndjson.gz recordings")
     parser.add_argument("--out-dir", default=None, help="Optional directory to write .slim.json outputs")
     args = parser.parse_args()
 
@@ -1112,23 +1073,25 @@ def main() -> None:
         m = res["metrics"]
         print(
             f"\n=== {res['source_file']} ({m['total_events']} events, {m['combat_count']} combats) ===\n"
+            f"  Recording on disk      : {m['recording_bytes'] / 1024 / 1024:8.2f} MB\n"
             f"  Raw NDJSON size        : {m['raw_file_bytes'] / 1024 / 1024:8.2f} MB\n"
             f"  Slim JSON size         : {m['slim_json_bytes'] / 1024 / 1024:8.3f} MB  ({m['compression_ratio_slim']}x smaller)\n"
             f"  Slim + Gzip size       : {m['slim_gzip_bytes'] / 1024 / 1024:8.3f} MB  ({m['compression_ratio_gzip']}x smaller)\n"
             f"  Combat State Reduction : {m['combat_state_reduction_pct']}% stripped via Sts2Model Catalog + Predictive Replay\n"
-            f"  Lean 4 Exact 0-B Steps : {m['lean_exact_steps']} / {m['lean_exact_steps'] + m['lean_residual_steps']} "
-            f"({m['lean_exact_step_pct']}% of in-combat transitions needed 0 bytes of state)\n"
-            f"  Lean 4 Residual Steps  : {m['lean_residual_steps']} (stored minimal Delta_t only)\n"
-            f"  Roundtrip Verified     : {m['roundtrip_verified_steps']} steps (0 mismatches)"
+            f"  Python projection hits : {m['lean_exact_steps']} / {m['lean_exact_steps'] + m['lean_residual_steps']} "
+            f"({m['lean_exact_step_pct']}% of projected transitions needed no state patch)\n"
+            f"  Python residual steps  : {m['lean_residual_steps']}\n"
+            f"  Projection verified    : {m['roundtrip_verified_steps']} steps (0 mismatches)"
         )
         if args.out_dir:
             out_dir = Path(args.out_dir)
             out_dir.mkdir(parents=True, exist_ok=True)
-            slim_doc = build_slim_doc(res["source_file"], res["run_snapshots"], res["steps"])
+            slim_doc = build_slim_doc(res["source_file"], res["run_snapshots"], res["steps"], res["version_metadata"])
             slim_bytes = json.dumps(slim_doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            out_file = out_dir / path.name.replace(".full.ndjson", ".slim.json")
+            base = path.name.removesuffix(DELTA_SUFFIX).removesuffix(".full.ndjson").removesuffix(".ndjson")
+            out_file = out_dir / f"{base}.slim.json"
             out_file.write_bytes(slim_bytes)
-            out_gz = out_dir / path.name.replace(".full.ndjson", ".slim.json.gz")
+            out_gz = out_dir / f"{base}.slim.json.gz"
             out_gz.write_bytes(gzip.compress(slim_bytes))
             print(f"  Wrote Slim JSON to : {out_file} ({len(slim_bytes)} bytes)")
             print(f"  Wrote Slim + Gzip  : {out_gz} ({out_gz.stat().st_size} bytes)")

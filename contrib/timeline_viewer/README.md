@@ -1,54 +1,68 @@
-# `Sts2TimelineViewer` — 时间线历史检视器与 `Sts2Model` (Lean 4) 语义回放压缩器
+# STS2 时间线检视器
 
-本工具为轨道 B（Track B）的独立验证与可视化工作台，**零侵入**现有 `Sts2Model/`、`Sts2Sim/` 与 `DiffTest/` 主线代码，纯 Python 标准库实现。
-
-它针对轨道 A (`Sts2StateRecorderMod`) 产出的全量状态录制文件 (`*.full.ndjson`) 完成两项核心任务：
-1. **基于 `Sts2Model` (Lean 4) 的无损语义剥离与预测残差压缩** ([`lean_compressor.py`](./lean_compressor.py))
-2. **交互式时间线历史检视器 (Timeline-Style History Viewer)** ([`server.py`](./server.py) + [`index.html`](./index.html))
-
----
-
-## 1. `Sts2Model` (Lean 4) 三层无损剥离与推演压缩机制
-
-全量 `*.full.ndjson` 在每次事件后都会完整序列化 `run_state` 与 `combat_state`（单场 7 战局可达 90~450 MB）。[`lean_compressor.py`](./lean_compressor.py) 直接读取本仓库的 Lean 4 模型目录与确定性状态转移律，按三层剥离冗余并逐帧执行 **100% 无损往返断言 (`reconstructed == actual`)**：
-
-| 层级 | `Sts2Model` 形式化依据 | 剥离内容与还原方式 |
-|---|---|---|
-| **Layer 1: 静态目录剥离 (Catalog Projection)** | `Sts2Model/Catalog/{Cards,Relics,Powers}.lean` (717 卡 / 316 遗物 / 304 能力) + `docs/tier2_cards.json` (373/408 卡牌程序) | 剥离每个快照中重复出现的卡牌/遗物/能力静态字段 (`type`, `rarity`, `target_type`, `max_upgrade`, 默认 `base_cost`, `power_type`, `stack_type`)，仅保留动态运行时字段 (`combat_card_index`, `cost` 偏离值, `upgrade`, `affliction`, `enchantment`, `internal_data`)。 |
-| **Layer 2: 局级/战局级分层 (Run vs Combat Lift)** | `Sts2Model/Model/State.lean` (`RunState` vs `CombatState`) | 战斗内完全剥离占单行 ~62% 体积的 `run_state`（`master_deck`, `relic_grab_bag`, `run_rng_set`），仅在跨房间或局状态发生实质变更时写入 `run_snapshots` 引用。 |
-| **Layer 3: 确定性步进推演与零字节残差 ($\hat{S}_t = \text{step}(S_{t-1}, e_t)$)** | `Sts2Model/Combat/`、`Command/`、`Mechanics/` 转移规则 | 每场战斗仅在 `combat_step_idx == 0` 记录 1 个瘦身关键帧 $S_0$；后续步由上一帧 $S_{t-1}$ 与事件 $e_t$ 推演预测状态 $\hat{S}_t$：<br>• **`🟢 lean_exact (0 Bytes)`**：当 $\hat{S}_t == S_t$ 时，**状态落盘为 0 字节**；<br>• **`🟡 lean_residual`**：仅当存在 RNG 新抽牌、怪物复杂意图迁移或未纳入的钩子副作用时，才存储最小树状残差 $\Delta_t = S_t \ominus \hat{S}_t$。 |
-
-### 实测真实录制压缩率（`reference/state_recordings/`）
-
-| 录制文件 | 模式 / 阵容 | 事件步数 | 原始 `.full.ndjson` | Lean Slim JSON | Slim + Gzip | 战斗状态剥离率 | `🟢 0-Byte` 精确推演步占比 | 无损还原校验 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `run_20261120_102944_05MF1ERX5VEU` | 1P `FOOL` (7 场战斗) | 2,345 | 94.35 MB | **0.895 MB (105.4x)** | **59.4 KB (1589x)** | **99.22%** | **80.9%** (`1749/2162`) | ✓ `2162/2162` (0 误差) |
-| `run_20261120_113309_LFVM50GFDMNL` | 1P `SILENT` (7 场战斗) | 3,844 | 183.39 MB | **1.329 MB (138.0x)** | **87.4 KB (2097x)** | **99.45%** | **85.1%** (`3149/3702`) | ✓ `3702/3702` (0 误差) |
-| `run_20261121_090614_YVCGV4961L2B` | 3P `FOOL+IRONCLAD+SILENT` | 633 | 52.70 MB | **0.292 MB (180.5x)** | **17.7 KB (2970x)** | **99.68%** | **84.7%** (`505/596`) | ✓ `596/596` (0 误差) |
-
----
-
-## 2. 使用说明
-
-### 启动交互式 Timeline History Viewer 网页
+支持 [Sts2StateRecorderMod](../../tools/Sts2StateRecorderMod/) 的 `*.delta.ndjson.gz`、旧版 `*.full.ndjson`，以及归档后的 `*.full.ndjson.xz`，不必先解压。查看器会扫描录制目录及其下一层的 XZ 归档；按事件读取 XZ 归档时会从头解压，不能按压缩字节偏移跳转。浏览、索引和普通还原只需 Python 标准库。**差分、见证与语义归档需要本仓库的 Lean 工具链和已构建的 `Sts2Model`**，在仓库根目录先运行 `lake build Sts2Model`。
 
 ```bash
-uv run python tools/Sts2TimelineViewer/server.py --port 8765
+uv run python contrib/timeline_viewer/server.py --dir "<游戏目录>/state_recordings" --port 8765
 ```
 
-随后在浏览器打开 `http://127.0.0.1:8765`：
-- **顶部录制与战斗切换**：自动扫描 `reference/state_recordings/` 与 Steam 游戏目录下的 `state_recordings/`，编译缓存保存在 `.agent_works/timeline_viewer_cache/`。
-- **双色时间线轨道 (Timeline Scrubber)**：
-  - 绿色块 (`🟢 0 B`)：完全由 `Sts2Model` 从上一帧 0 字节推演还原；
-  - 黄色块 (`🟡 Δ B`)：带最小残差补丁的步骤（支持按 `R` 键或点击 **“跳至下一残差 🟡”** 一键定位模型与实机的差异点）；
-  - 支持方向键 `←` / `→` 单步微调、`Space` 自动播放。
-- **多人视角切换 (`switchViewer`) 与 5 大牌堆检视**：在 3P 联机录制中可随时切换 `P1 / P2 / P3` 标签，实时查看该玩家的 `Hand / Play / Draw / Discard / Exhaust` 5 大牌堆、能量、星辰、充能球、愚者箭矢与遗物计数。
-- **右侧 Lean 4 还原审计面板**：展示当前步应用的 `Sts2Model` 形式化规则、64-bit `FNV-1a` 校验和、最小残差 $\Delta_t$ JSON 以及并发 `ActionQueueSet` 队列快照。
+打开 `http://127.0.0.1:8765`，选择录制、战斗和玩家。顶部显示模型对应的游戏版本和实际版本，悬停查看提交与程序集标识；老记录无版本时不推断。左右方向键单步，空格播放，`R` 跳到下一个残差步。缓存位于 `.agent_works/timeline_viewer_cache/`。
 
-### 命令行单独运行压缩与无损往返校验
+## 差分重演
+
+在页面选择一场战斗，点击「分析所选战斗」。按检查点并列查看实机与 Lean 字段，跳转到首次分歧，或下载回归见证。「查看原始事件」按 `seq` 提取未投影的原始记录。分析使用当前工作区构建的模型，不会根据录像版本自动切换仓库。
 
 ```bash
-uv run python tools/Sts2TimelineViewer/lean_compressor.py \
-  reference/state_recordings/run_20261121_090614_YVCGV4961L2B.full.ndjson \
-  --out .agent_works/slim_bundle.json
+uv run python contrib/timeline_viewer/differential.py run_example.delta.ndjson.gz --combat 1 --out report.json
+uv run python contrib/timeline_viewer/differential.py run_example.delta.ndjson.gz --combat 1 --witness --out case.json
+uv run python contrib/timeline_viewer/differential.py case.json --verify-witness
 ```
+
+- 从 `combat_setup` 已洗好的抽牌堆、实体、物品、选择编号与命名 RNG 开始。只把初始状态和执行顺序中的出牌、用药、弃药、结束/撤回回合及选牌输入交给 Lean。暂停后恢复不重复出牌。伤害、抽牌、敌方行动和随机结果不作为输入。
+- 使用当前 `vanillaEffectEnv`、`beginCombatResumable`、出牌/药水续体与 `execEnemyTurnHeadless`，从开场推进至终局，不用实机状态纠偏。对照开场玩家回合、动作完成、敌方回合及下轮抽牌完成、战斗结束等原子边界。中间的微观事件仍可查看，不作为独立的 Lean 步。
+- 对比回合、阵营、生物血量/格挡/能力层数、玩家资源、药水、五个牌堆的有序牌名和升级等级、九条战斗 RNG 的计数和状态字。终局时游戏已清空临时状态，只比对结果、回合、存活实体与血量、药水和 RNG。`match` 只表示完整战斗的这些投影一致，不验证私有字段、每个中间时刻或所有游戏机制。
+- `diverged` 保留首个分歧及后续对照；`unsupported` 表示缺失输入、模型拒绝动作或暂不支持的状态（例如未建模遗物、已有附魔的开场牌、交错暂停的多人动作）；`incomplete` 表示已核对部分检查点但未到战斗结束。分析只在 `match` 时返回 0。版本不匹配本身不会被记作模型错误。
+- 见证固定真实初态、触发动作及第一处字段差异，截掉后缀，再反复删除仍能复现同一字段和数值的前置动作。每个动作和所属选择不可分割。得到的是**单步删除极小**序列，不保证全局最短或最小初态。`--verify-witness` 不读录像，仍能复现该差异时返回 0，差异消失时返回 1。
+- 1.3 录制器可设置 `STS2_RECORDER_RNG_AUDIT=1`。时间线标记实际调用（`source: call`）及快照间状态变化（`source: snapshot`），两类是不同粒度的证据，不要相加。旧记录只能定位变化区间，不能推断具体调用参数。
+
+## 索引与随机读取
+
+```bash
+uv run python contrib/timeline_viewer/recording.py run_example.delta.ndjson.gz --index
+uv run python contrib/timeline_viewer/recording.py run_example.full.ndjson.xz --seek 128 --count 3
+uv run python contrib/timeline_viewer/recording.py run_example.full.ndjson.xz --out restored.full.ndjson
+```
+
+`--out` 只接受新路径。XZ 归档解压后与归档前逐字节一致，可用归档旁的 `SHA256SUMS` 核验。
+
+首次按战斗或事件读取会扫描文件，后续从最近关键帧开始解码。索引存放在 `.agent_works/timeline_viewer_cache/`，源文件增长或索引校验失败后重建。
+
+## 还原完整录制
+
+```bash
+uv run python contrib/timeline_viewer/recording.py run_example.delta.ndjson.gz
+```
+
+默认生成同目录的 `run_example.full.ndjson`；`--out <新文件>` 指定其他路径，不覆盖已有文件。每个事件是一个单独的 Gzip 成员，内部为关键帧或相对上一行的字节差分。普通 `gunzip` 只展开帧，**不能**替代还原命令。还原检查 Gzip CRC、连续序号、复制范围、差分结果的长度和 SHA-256，不需要游戏、模型或联网。
+
+若异常退出截断最后一个成员，默认报错并删除未完成的输出。显式加 `--recover` 可保留此前完整的事件并报告警告，不会跳过校验失败的帧。恰好停在两个成员之间时无法判断后续是否缺失，可检查是否有 `run_cleanup`。
+
+## 使用模型预测的无损语义归档
+
+```bash
+uv run python contrib/timeline_viewer/semantic.py pack run_example.delta.ndjson.gz --combat 1 --out run_example.sts2res
+uv run python contrib/timeline_viewer/semantic.py unpack run_example.sts2res --out restored.full.ndjson
+```
+
+`--combat` 选择参与预测的战斗，归档仍保留整份录制。匹配预测的字段改存引用，不匹配、未知字段和其他战斗均保留原文残差，最后用 XZ 压缩。还原必须重新运行 Lean；归档校验、预测指纹或原始字节 SHA-256 不一致均报错，不保留残缺输出。非可信归档不应直接交给本机模型执行。日常仍建议保存默认的 Delta 录制，它不依赖特定的模型版本。
+
+针对这些边界的测试：`uv run python -m unittest contrib.timeline_viewer.test_differential contrib.timeline_viewer.test_semantic`。
+## 导出 Slim 分析数据
+
+```bash
+uv run python contrib/timeline_viewer/lean_compressor.py run_example.delta.ndjson.gz --out-dir .agent_works/slim
+```
+
+与页面下载一样，生成 `.slim.json` 和 `.slim.json.gz`，保留录制版本信息。文件大小分别统计磁盘录制、还原后的完整 NDJSON 和 Slim；Slim 压缩倍数以完整 NDJSON 为分母基准。
+
+**Slim 不是录制备份。** `lean_compressor.py` 提取局外摘要和战斗投影，用 Python 规则预测下一步，再对照实录投影补残差。绿色表示预测命中、无需状态补丁；黄色表示需要残差。往返检查针对内存中的战斗投影，不是执行 Lean 或验证整局重演。Slim 不保留全部事件输入、私有字段和 RNG。即使版本匹配，也应保留原始录制用于差分测试。
