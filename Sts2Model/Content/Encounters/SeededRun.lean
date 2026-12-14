@@ -3,6 +3,7 @@ import Sts2Model.Content.Registry
 import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
 import Sts2Model.Content.Encounters.Glory
+import Sts2Model.Content.Encounters.StandardMaps
 
 namespace Sts2Model.Content
 
@@ -112,6 +113,10 @@ def prepareSeededRun (seed : String) (profile : SeededProfile) (characters : Lis
   return { stringSeed, profile, rngSet := { streams with upfront := rng }, party := seats.toList
            nextInstanceId, sharedBag, first, second, third }
 
+private def navigationRngs (seeded : PlayerRngSet) : PlayerRunRngs :=
+  { rewards := some seeded.rewards, shops := some seeded.shops, transformations := some seeded.transformations
+    nonCombatGeneration := some seeded.nonCombatGeneration }
+
 /-- The existing expedition driver handles solo A0 only. Never drop additional seats
     or silently run a high-ascension profile with its solo A0 reward rules. -/
 def SeededRun.toExpedition (run : SeededRun) (map : ActMap) : Except String Expedition := do
@@ -120,16 +125,38 @@ def SeededRun.toExpedition (run : SeededRun) (map : ActMap) : Except String Expe
   let p := seat.player
   let some data := lookupCharacterPoolData p.characterId.entry | throw s!"unknown character: {p.characterId.entry}"
   let pools ← data.poolSpec fullUnlocks
-  let seeded := seat.rngs
-  let streams : PlayerRunRngs :=
-    { rewards := some seeded.rewards, shops := some seeded.shops, transformations := some seeded.transformations
-      nonCombatGeneration := some seeded.nonCombatGeneration }
   let state : RunState :=
     { runSeed := run.rngSet.seed, rngSet := run.rngSet, players := [p], gold := p.gold }
   return { nav := { runState := state, actMap := map, currentCoord := map.startPoint, grabBag := run.sharedBag
-                    playerRngs := [(p.playerId, streams)] }
+                    playerRngs := [(p.playerId, navigationRngs seat.rngs)] }
            currentHp := seat.startingHp, maxHp := seat.startingHp, actCount := 3, nextInstanceId := run.nextInstanceId
            nativeCharacterPools := some pools, standardRewardPools := some pools.combatRewardPools
            personalRelicBag := some seat.personalBag }
+
+/-- A map preview from the immutable post-draw snapshot. The act index selects
+    a queue, without entering that act or consuming any rooms. -/
+structure SeededMap where
+  act : SeededAct
+  nav : RunNavigationState
+  mapRng : Rng
+  spoilsRng : Option Rng
+
+def SeededRun.generateMap (run : SeededRun) (index : Nat) : Except String SeededMap := do
+  let some act := [run.first, run.second, run.third][index]? | throw "map act index must be 0, 1 or 2"
+  let spec ← standardMapSpec act.id index
+  let first :: _ := run.party | throw "map requires a party"
+  let moreElites := run.profile.ascension == 10
+  let raw ← StandardMap.generateRaw run.rngSet.seed index spec (run.party.length > 1) moreElites
+    act.rooms.secondBoss.isSome
+  let (m, mapRng) ← StandardMap.finish raw false
+  let playerRngs := run.party.map fun seat => (seat.player.playerId, navigationRngs seat.rngs)
+  let state : RunState :=
+    { runSeed := run.rngSet.seed, rngSet := run.rngSet, players := run.party.map (·.player),
+      currentActIndex := index, ascensionLevel := run.profile.ascension, isDread := run.profile == .dreadA10,
+      gold := first.player.gold }
+  let nav : RunNavigationState :=
+    { runState := state, actMap := m, currentCoord := m.startPoint, grabBag := run.sharedBag, playerRngs }
+  let (nav, spoilsRng) ← nav.applyGeneratedMapHooks vanillaRunRelicRegistry spec moreElites
+  return { act, nav, mapRng, spoilsRng }
 
 end Sts2Model.Content

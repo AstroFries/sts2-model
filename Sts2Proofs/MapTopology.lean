@@ -366,4 +366,28 @@ theorem relocate_preserves_layers (m : ActMap) (f : MapCoord → Nat) :
   apply List.map_congr_left
   exact fun c _ => stable c
 
+/-- The cursor accepts exactly the advertised choices, including free travel. -/
+theorem previewStep_iff (nav : RunNavigationState) (reg : Sts2Model.Hook.RunRelicRegistry)
+    (dest : MapCoord) (choices : List MapCoord) (h : nav.travelable reg = .ok choices) :
+    (∃ next, nav.previewStep reg dest = .ok next) ↔ dest ∈ choices := by
+  by_cases hm : dest ∈ choices <;>
+    simp [RunNavigationState.previewStep, h, hm, bind, Except.bind, pure, Except.pure,
+      throw, MonadExcept.throw]
+
+/-- Successful preview steps extend the trace once and leave the generated
+    graph, all random streams and the shared bag unchanged. -/
+theorem previewStep_preserves_draws (nav next : RunNavigationState)
+    (reg : Sts2Model.Hook.RunRelicRegistry) (dest : MapCoord)
+    (h : nav.previewStep reg dest = .ok next) :
+    next.visited = nav.visited ++ [dest] ∧ next.currentCoord = dest ∧
+    next.actMap = nav.actMap ∧ next.runState.rngSet = nav.runState.rngSet ∧
+    next.playerRngs = nav.playerRngs ∧ next.grabBag = nav.grabBag := by
+  cases hc : nav.travelable reg with
+  | error => simp [RunNavigationState.previewStep, hc, bind, Except.bind] at h
+  | ok choices =>
+    have hm := (previewStep_iff nav reg dest choices hc).mp ⟨next,h⟩
+    simp [RunNavigationState.previewStep, hc, hm, bind, Except.bind, pure, Except.pure] at h
+    subst next
+    simp
+
 end Sts2Proofs

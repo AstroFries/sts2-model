@@ -881,3 +881,10 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 - `Content/Encounters/StandardMaps.lean` 对照 `Models.Acts/{Overgrowth.cs:134–138,Underdocks.cs:114–118,Hive.cs:117–121,Glory.cs:108–112}`，按幕索引和幕 ID 选择房间数与配额参数。
 - `Run/MapFinalization.lean` 对应 `StandardActMap.cs:105–112,252–500`。从原始路径的局部随机流继续，固定行后按打乱顺序和相邻点限制分轮分配，再处理剩余点。`MapPathPruning.cs:22–385` 按路径签名分组，保护共享节点、剪去重复路径并补回短缺点型。`MapPostProcessing.cs:20–273` 依次居中、拉开、拉直，移动时同步坐标引用。
 - `Sts2Proofs.prunePoint_incidence`、`relocate_preserves_layers` 核证剪点后的入边与水平移动的层号。`MapFinalizationTests` 分别锁定定型、修复和最终图的 C# 摘要（含边顺序）与消耗。标准 A10 种子 `10`，SILENT、FOOL、IRONCLAD、DEFECT 依序入座，第三幕需要三轮分配。
+
+### Wave 9B-4 种子地图与导航
+
+- `RunManager.cs:643–645,864–901` 与 `Hook.cs:688–695,1720–1740`。全解锁新局已揭示 Neow，首幕保留古神起点。按幕序号使用已抽取的队列和第二首领标志，标准图保留宝箱。按 `RunState.cs:576–603,684–691` 先处理活跃玩家的牌组，再处理未熔毁的遗物，最后清理已失效坐标。
+- `SpoilsMap.cs:44–98`、`SpoilsActMap.cs:90–105,123–300,344–526`。从独立的 `spoils_map` 流生成沙漏图，靠近宝箱的三步按居中优先级选列，分配点型并剪枝修复后停止。按 `GoldenCompass.cs:31–46`、`GoldenPathActMap.cs:39–69` 再处理本幕的单线替换。任务宝箱绑定最终图的第一个宝箱。`FurCoat.cs:63–121` 在本幕重建地图时重新校验战斗标记。
+- `NMapScreen.cs:915–953`、`MapTravel.cs:14–21`、`WingedBoots.cs:47–91`。空历史只能选起点，常规移动保留子边顺序，飞行列举下一行，预览仅在脱离普通边时扣次数。首领之间保留独立边。`previewStep_iff` 和 `previewStep_preserves_draws` 分别证明选择与接受等价、成功时历史追加且图和随机流及共享袋不变。
+- `SeededNavigationTests` 以 C# 算例核对单人和多人沙漏图。其余为 Lean 行为见证，涵盖两种首幕、跨幕隔离、非法边、末幕双首领和改图钩子。预览不执行入幕、进房或多人投票。

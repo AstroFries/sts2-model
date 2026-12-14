@@ -394,3 +394,7 @@ v1 牌张快照用可选的 `canonicalCost`、`energyCostModifiers`（应用顺�
 7. **千万不要在 `Should*` 或 RNG 流里混用非确定性迭代顺序**
    - *依据定理*：`actionQueue_multiplayer_deterministic`（[Determinism.lean](../Sts2Proofs/Determinism.lean)）与 `unstableShuffle_deterministic`。
    - *实践建议*：STS2 支持多人联机确定性同步，凡遍历状态字典或从卡池/奖励池抽取条目，务必经 `DeterministicModelComparer` / 固定 ID 排序后再消费 `Rng` 子流；不要直接依赖无序集合遍历顺序。
+
+### 按种子检查地图
+
+调用 `prepareSeededRun` 一次后，把从零开始的幕索引传给 `run.generateMap`。在返回的 `nav` 上用 `travelable vanillaRunRelicRegistry` 列出下一步，再用 `previewStep vanillaRunRelicRegistry coord` 逐步验证路线。起点也算一步。CLI 的 `--seeded-map` 使用从 1 开始的幕序号。地图预览不会加载此前幕的奖励或执行恐惧领域选择。

@@ -99,3 +99,7 @@ flowchart TD
   dotnet run --no-build --project tools/Sts2VersionAudit/Sts2VersionAudit.csproj -- --diff docs/model_behavior_inventory.json .agent_works/new_inventory.json
   ```
   精准定位新增/删改的类签名与覆盖成员，再逐一更新对应 `.lean` 文件。
+
+### Wave 9B 种子地图
+
+`Content/Encounters/SeededRun.lean` 的 `SeededRun.generateMap` 从已抽取的三幕中选择一幕。`StandardMaps` 绑定幕参数，`Run/MapGeneration` 消耗幕局部流并构建原始图，`Run/MapFinalization` 分配点型、剪枝修复并完成布局。`Run/Acquisition` 依序应用地图钩子，提供 `RunNavigationState.travelable` 与 `previewStep`。预览只更新路线和必要的飞行次数，原始开局快照可供其他幕独立使用。
