@@ -133,6 +133,7 @@ import Sts2Model.Content.Powers.Wave6Pools
 import Sts2Model.Content.Encounters.SeededRun
 import Sts2Model.Run.MapGeneration
 import Sts2Model.Run.MapFinalization
+import Sts2Model.Content.Encounters.StandardMaps
 
 namespace Sts2Model
 

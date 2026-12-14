@@ -875,3 +875,9 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 `Run/MapGeneration.lean` 对应 `StandardActMap.cs:91–105,115–239`、`ActModel.cs:261–268`。局部种子为玩法种子加 `act_{幕序号}_map` 的 xxh64，幕序号从 1 开始。按 `Rng.cs:271–293` 和 `MapPointTypeCounts.cs:12–38` 先抽休息与未知配额。整数高斯使用正弦、最近偶数和区间拒绝采样。七条路径依次生成，仅第二条重抽重复入口。每步按 `ListExtensions.cs:22–31,44–61` 消耗一次父流，先洗偏移再限制边界，排除对角交叉。起点与一至两个首领在网格外。
 
 `Sts2Proofs.rawStep_exists`、`rawStep_local`、`nextCoord_succeeds` 证明必有可选方向及其局部约束。[原始图回归](../Sts2Tests/RawMapTests.lean) 的摘要由本地 C# 算例计算，按起点、列优先网格、首领的顺序，保留子边插入顺序。没有使用实机地图录制。
+
+### Wave 9B-3 地图定型与修图
+
+- `Content/Encounters/StandardMaps.lean` 对照 `Models.Acts/{Overgrowth.cs:134–138,Underdocks.cs:114–118,Hive.cs:117–121,Glory.cs:108–112}`，按幕索引和幕 ID 选择房间数与配额参数。
+- `Run/MapFinalization.lean` 对应 `StandardActMap.cs:105–112,252–500`。从原始路径的局部随机流继续，固定行后按打乱顺序和相邻点限制分轮分配，再处理剩余点。`MapPathPruning.cs:22–385` 按路径签名分组，保护共享节点、剪去重复路径并补回短缺点型。`MapPostProcessing.cs:20–273` 依次居中、拉开、拉直，移动时同步坐标引用。
+- `Sts2Proofs.prunePoint_incidence`、`relocate_preserves_layers` 核证剪点后的入边与水平移动的层号。`MapFinalizationTests` 分别锁定定型、修复和最终图的 C# 摘要（含边顺序）与消耗。标准 A10 种子 `10`，SILENT、FOOL、IRONCLAD、DEFECT 依序入座，第三幕需要三轮分配。
