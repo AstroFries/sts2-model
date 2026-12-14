@@ -1369,4 +1369,42 @@ theorem doubleBoss_draw (spec : ActRosterSpec) (rooms : ActRoomSet) (rng : Rng)
     rw [List.getElem?_eq_getElem hlt]
     exact Option.isSome_some
 
+
+/-- A successful ballot chooses a submitted destination and advances only
+    the independent map selection stream, exactly once. -/
+theorem party_vote_draw (run next : PartyRun) (reg : RunRelicRegistry)
+    (votes : List MapCoord) (dest : MapCoord) (h : run.resolveMapVote reg votes = .ok (dest,next)) :
+    dest ∈ votes ∧ next.mapSelection.counter = run.mapSelection.counter + 1 ∧
+      next.nav = run.nav ∧ next.rooms = run.rooms := by
+  cases hc : run.nav.travelable reg with
+  | error =>
+    by_cases hr : run.allAt .map <;> by_cases hl : votes.length = run.seats.length <;>
+      simp [PartyRun.resolveMapVote, hr, hl, hc, bind, Except.bind, throw, MonadExcept.throw] at h
+  | ok choices =>
+    by_cases hr : run.allAt .map <;> by_cases hl : votes.length = run.seats.length <;>
+      by_cases ha : votes.all choices.contains <;>
+        simp [PartyRun.resolveMapVote, hr, hl, hc, ha, bind, Except.bind, pure, Except.pure,
+          throw, MonadExcept.throw] at h
+    cases votes with
+    | nil => simp [Rng.nextItem] at h
+    | cons x xs =>
+      have lt := Rng.nextInt_lt run.mapSelection (n := (x :: xs).length) (by simp)
+      simp only [Rng.nextItem, List.getElem?_eq_getElem lt] at h
+      simp at h
+      obtain ⟨rfl,rfl⟩ := h
+      exact ⟨List.getElem_mem lt, Rng.nextInt_counter run.mapSelection (x :: xs).length, rfl, rfl⟩
+
+/-- Resolving a personal action cannot rewrite another slot's player or
+    pending choices, even if both players have the same character. -/
+theorem party_update_other_slot (run next : PartyRun) (i j : Nat) (s : Expedition)
+    (hne : i ≠ j) (h : run.updateSeat i s = .ok next) :
+    next.nav.runState.players[j]? = run.nav.runState.players[j]? ∧ next.seats[j]? = run.seats[j]? := by
+  unfold PartyRun.updateSeat at h
+  simp only [bind, Except.bind, pure, Except.pure, throw, MonadExcept.throw] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> simp at h
+  subst next
+  simp [hne]
+
 end Sts2Proofs

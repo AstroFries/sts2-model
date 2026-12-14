@@ -185,13 +185,11 @@ inductive ExpeditionAction where
   | abandon
   deriving Repr, DecidableEq
 
-/-- Ordinary single-player run with explicit map/room content. `RunState.players` holds the
-    permanent deck and items, never the combat copies. `visited.length` is the current act floor. -/
-structure Expedition where
-  nav : RunNavigationState
+/-- Per-player room progress. In a party the map, queues, RNG set and card
+    instance allocator are shared, while HP, choices, shop and rewards are local. -/
+structure ExpeditionProgress where
   currentHp : Nat
   maxHp : Nat
-  actCount : Nat
   phase : ExpeditionPhase := .map
   isBlitz : Bool := false
   escapeGoldRule : Option EscapeGoldRule := none
@@ -213,7 +211,6 @@ structure Expedition where
   resumeAncient : Bool := false
   resumeEvent : Option EventRoomPhase := none
   openedTreasureChest : Bool := false
-  nextInstanceId : Nat := 1000
   choiceSync : PlayerChoiceSynchronizer := {}
   pendingCard : Option PendingCardChoice := none
   resumeMerchantSlot : Option Nat := none
@@ -223,6 +220,15 @@ structure Expedition where
   shopRemovals : Nat := 0
   usedRestSite : Bool := false
   usedRestOptions : List RestSiteOptionKind := []
+  deriving Repr, BEq
+
+/-- Execution context for one player's out-of-combat effects. -/
+structure Expedition extends ExpeditionProgress where
+  nav : RunNavigationState
+  actCount : Nat
+  nextInstanceId : Nat := 1000
+  playerSlot : Nat := 0
+  companions : List Player := []
   deriving Repr, BEq
 
 namespace Expedition
@@ -247,10 +253,15 @@ private def singlePlayer (s : Expedition) : Except String Player :=
   | [p] => pure p
   | _ => throw "expedition requires one persistent player"
 
-private def checkStandardRun (s : Expedition) : Except String Unit := do
-  unless s.nav.runState.modifiers.isEmpty && s.nav.runState.runModels.isEmpty &&
-      s.nav.runState.badges.isEmpty && s.nav.runState.dominion.isNone do
+private def checkStandardRun (s : Expedition) (allowDreadRoom := false) : Except String Unit := do
+  let rs := s.nav.runState
+  unless rs.modifiers.isEmpty && rs.runModels.isEmpty && rs.badges.isEmpty &&
+      (rs.dominion.isNone || (allowDreadRoom && rs.isDread && rs.ascensionLevel == 10)) do
     throw "unsupported run modifier for this room action"
+
+/-- Event callbacks read the owner first, then the rest of the party. -/
+def eventContext (s : Expedition) : RunState :=
+  { s.nav.runState with players := s.nav.runState.players ++ s.companions }
 
 /-- Initialize new ordinary native run pools & relic grab bags before entering any resolved room.
     `UpFront` here stops after the relic bags, before native room generation. -/
@@ -1034,7 +1045,7 @@ private def procureResolvedPotion (s : Expedition) (env : EffectEnv) (p : Player
 private def standardRoomPlayer (env : EffectEnv) (s : Expedition) (room : RoomType) : Except String Player := do
   unless s.nav.runState.currentRoom == room do throw "wrong expedition room"
   let p ← s.singlePlayer
-  checkStandardRun s
+  checkStandardRun s true
   unless p.relics.all (fun r => r.isMelted || (env.runRelic r.modelId).modeledInStandardRoom) do
     throw "unsupported relic or modifier for this room action"
   return p
@@ -1065,7 +1076,7 @@ def enterAncient (s : Expedition) (spec : AncientSpec) (offers : List ModelId)
   unless s.nav.runState.currentActIndex == spec.actIndex && s.nav.visited.isEmpty &&
       (s.nav.actMap.getPoint start).any (·.pointType == .ancient) do
     throw "ancient must be entered at the start of its act"
-  checkStandardRun s
+  checkStandardRun s true
   if s.isBlitz then throw "unsupported Blitz ancient options"
   let entered ← enterPoint { runRelic := runRelics } s start .event
   let p ← entered.singlePlayer
@@ -1272,9 +1283,15 @@ private def acquireRelic (env : EffectEnv) (s : Expedition) (pid : PlayerId) (mi
     (initialData : InternalData := InternalData.empty) : Except String Expedition := do
   let pBefore ← s.singlePlayer
   let factory := pickupCardFactory env
+  -- Map relics consult the native party size and the owner's original slot.
+  let context := match (env.runRelic mid).pickup with
+    | .markCombatRooms .. | .replacePath .. =>
+      { s.nav with runState.players := s.companions.insertIdx s.playerSlot pBefore }
+    | _ => s.nav
   let (nav, nextHp, nextMaxHp, nextCardId) ←
-    obtainRunRelicWithState env.runRelic env.upgradeSpec s.nav s.currentHp s.maxHp s.nextInstanceId pid mid selected
+    obtainRunRelicWithState env.runRelic env.upgradeSpec context s.currentHp s.maxHp s.nextInstanceId pid mid selected
       (some env.behaviorReg) factory (potionSource env s) env.transformationPool deferOffers isWax initialData
+  let nav := { nav with runState.players := nav.runState.players.filter (·.playerId == pid) }
   let personalAfter :=
     let bag0 := if (env.runRelic mid).stackable then s.personalRelicBag
       else s.personalRelicBag.map (·.removeRelic mid)
@@ -1318,11 +1335,20 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
     (pid : PlayerId) (mid : ModelId) (selected : Option (List CardInstanceId))
     (payload : Option ModelId := none) (isWax : Bool := false)
     (initialData : InternalData := InternalData.empty) : Except String Expedition := do
+  if let .multiplayerCardChoice _ := (env.runRelic mid).pickup then
+    let some personal := s.personalRelicBag | throw "missing personal relic bag"
+    let rs := s.eventContext
+    unless rs.players.length > 1 do throw "relic requires multiplayer"
+    let offer ← offerMultiplayerRelic env { s.nav with runState := rs } personal pid
+      s.currentHp s.maxHp s.nextInstanceId mid
+    return { s with
+      nav := { offer.nav with runState.players := [offer.recipient.owner] }
+      personalRelicBag := some offer.personal, nextInstanceId := offer.recipient.nextId
+      phase := .relicCardChoice offer.cards none s.phase }
   let base ← acquireRelic env s pid mid selected true isWax initialData
   if base.phase == .terminal .defeat then return base
   let factory := pickupCardFactory env
   match (env.runRelic mid).pickup with
-  | .multiplayerCardChoice _ => throw "relic requires multiplayer"
   | .pullRelicsThenBasics count basics => do
       let p ← base.singlePlayer
       let some (strike, defend) := basics.lookup p.characterId.entry | throw "missing character basics"
@@ -1342,7 +1368,8 @@ private def applyRelicPickupWithCustomRewards (env : EffectEnv) (s : Expedition)
         cur := next
         offers := ExpeditionReward.independent (.waxRelic id) :: offers
       return showCustomRewards cur offers.reverse
-  | .requiredRelicsThenCurse pool count curses => do
+  | .requiredRelicsThenCurse solo party count curses => do
+      let pool := if s.companions.isEmpty then solo else party
       let p ← base.singlePlayer
       let streams := base.nav.rngsFor pid
       let some rng := streams.nonCombatGeneration | throw "missing player NonCombatGeneration RNG"
@@ -2030,16 +2057,16 @@ private def completeCrystalSphere (env : EffectEnv) (s : Expedition) (game : Cry
 private def enterEventRoom (env : EffectEnv) (s : Expedition) (eventId : String) : Except String Expedition := do
   let _ ← s.standardRoomPlayer env .event
   let some spec := env.eventSpec eventId | throw s!"unknown event: {eventId}"
-  let forced := ActRoomSet.isForcedEventForAct s.nav.runState.players s.nav.runState.currentActIndex (ModelId.mkEvent spec.id)
+  let forced := ActRoomSet.isForcedEventForAct s.eventContext.players s.nav.runState.currentActIndex (ModelId.mkEvent spec.id)
   let hasRelics := (s.personalRelicBag.getD s.nav.grabBag).hasAvailableRelics
-  let allowed := spec.isAllowed s.nav.runState s.currentHp s.maxHp hasRelics &&
-    spec.isAllowedWithEnv env.unlockedClasses env.isRelicTradable s.nav.runState s.currentHp s.maxHp hasRelics
+  let allowed := spec.isAllowed s.eventContext s.currentHp s.maxHp hasRelics &&
+    spec.isAllowedWithEnv env.unlockedClasses env.isRelicTradable s.eventContext s.currentHp s.maxHp hasRelics
   unless allowed || forced do
     throw s!"event is not allowed: {spec.id}"
-  let rng0 := ActRoomSet.eventRng s.nav.runState.runSeed spec.isShared 0 spec.id
+  let rng0 := ActRoomSet.eventRng s.nav.runState.runSeed spec.isShared s.playerSlot spec.id
   let (vars0, rng1) := match spec.calculateVarsWithEnv with
-    | some fn => fn env.unlockedClasses env.isRelicTradable s.nav.runState s.currentHp s.maxHp rng0
-    | none => spec.calculateVars s.nav.runState s.currentHp s.maxHp rng0
+    | some fn => fn env.unlockedClasses env.isRelicTradable s.eventContext s.currentHp s.maxHp rng0
+    | none => spec.calculateVars s.eventContext s.currentHp s.maxHp rng0
   let mut vars := vars0
   let mut curRng := rng1
   let mut sharedBag := s.nav.grabBag
@@ -2103,7 +2130,7 @@ private def chooseEventOptionStep (env : EffectEnv) (s : Expedition) (eventId pa
     (rng : Rng) (vars : InternalData) (slot : Nat) (selected : Option (List CardInstanceId)) :
     Except String Expedition := do
   let some spec := env.eventSpec eventId | throw s!"unknown event: {eventId}"
-  let opts := spec.options page s.nav.runState s.currentHp s.maxHp vars
+  let opts := spec.options page s.eventContext s.currentHp s.maxHp vars
   let some opt := opts[slot]? | throw "event option index out of range"
   unless !opt.isLocked do throw s!"event option is locked: {opt.optionId}"
   let mut cur := s
@@ -2116,7 +2143,7 @@ private def chooseEventOptionStep (env : EffectEnv) (s : Expedition) (eventId pa
       curRng := nextRng
       halted := stop
       if cur.phase == .terminal .defeat || cur.phase == .terminal .abandoned then return cur
-  let (nextVars, nextRng) := opt.postVars cur.nav.runState cur.currentHp cur.maxHp vars curRng
+  let (nextVars, nextRng) := opt.postVars cur.eventContext cur.currentHp cur.maxHp vars curRng
   if let some mkLaunch := opt.enterCombat then
     return ← launchEventCombat env cur spec page nextRng nextVars (mkLaunch cur.nav.runState)
   let nextPhase : EventRoomPhase := match opt.nextPage cur.nav.runState with
@@ -2575,7 +2602,7 @@ theorem lockedEventOption_rejected (env : EffectEnv) (s : Expedition)
     (selected : Option (List CardInstanceId)) (spec : EventSpec) (opt : EventOptionSpec)
     (hPhase : s.phase = .event (.active eventId page rng vars))
     (hSpec : env.eventSpec eventId = some spec)
-    (hOpt : (spec.options page s.nav.runState s.currentHp s.maxHp vars)[slot]? = some opt)
+    (hOpt : (spec.options page s.eventContext s.currentHp s.maxHp vars)[slot]? = some opt)
     (hLocked : opt.isLocked = true) :
     s.step env (.chooseEventOption slot selected) = .error s!"event option is locked: {opt.optionId}" := by
   simp [step, hPhase, chooseEventOptionStep, hSpec, hOpt, hLocked]
