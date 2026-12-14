@@ -3,6 +3,15 @@
     <TargetFramework>net9.0</TargetFramework>
     <AssemblyName>Sts2StateRecorder</AssemblyName>
     <RootNamespace>Sts2StateRecorder</RootNamespace>
+    <!-- Reuse the repository's pinned reference and the deployed mod version, not the local game. -->
+    <_Root>$(MSBuildProjectDirectory)/../..</_Root>
+    <_ReferenceScript>$([System.IO.File]::ReadAllText('$(_Root)/scripts/decompile_reference.py'))</_ReferenceScript>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/mod_manifest.json')), '(?&lt;=&quot;version&quot;: &quot;)[^&quot;]+'))</Version>
+    <_ModelVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_Root)/lakefile.toml')), '(?&lt;=version = &quot;)[^&quot;]+'))</_ModelVersion>
+    <_GameVersion>$([System.Text.RegularExpressions.Regex]::Match($(_ReferenceScript), '(?&lt;=GAME_VERSION = &quot;)[^&quot;]+'))</_GameVersion>
+    <_GameCommit>$([System.Text.RegularExpressions.Regex]::Match($(_ReferenceScript), '(?&lt;=GAME_COMMIT = &quot;)[^&quot;]+'))</_GameCommit>
+    <_GameMvid>$([System.Text.RegularExpressions.Regex]::Match($(_ReferenceScript), '(?&lt;=ASSEMBLY_MVID = &quot;)[^&quot;]+'))</_GameMvid>
+    <_GameSha>$([System.Text.RegularExpressions.Regex]::Match($(_ReferenceScript), '(?&lt;=&quot;sts2\.dll&quot;: &quot;)[0-9a-f]{64}'))</_GameSha>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -33,9 +42,23 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="RecorderVersion" Value="$(Version)" />
+    <AssemblyMetadata Include="ModelVersion" Value="$(_ModelVersion)" />
+    <AssemblyMetadata Include="GameVersion" Value="$(_GameVersion)" />
+    <AssemblyMetadata Include="GameCommit" Value="$(_GameCommit)" />
+    <AssemblyMetadata Include="GameMvid" Value="$(_GameMvid)" />
+    <AssemblyMetadata Include="GameSha256" Value="$(_GameSha)" />
     <Compile Remove="Stubs/**/*.cs" />
     <None Include="mod_manifest.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+
+  <Target Name="RecorderBuildIdentity" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="InitializeSourceControlInformation">
+    <Error Condition="'$(Version)' == '' or '$(_ModelVersion)' == '' or '$(_GameVersion)' == '' or '$(_GameCommit)' == '' or '$(_GameMvid)' == '' or '$(_GameSha)' == ''"
+           Text="Missing recorder or model identity. Check mod_manifest.json, lakefile.toml and scripts/decompile_reference.py." />
+    <ItemGroup>
+      <AssemblyMetadata Include="ModelCommit" Value="$(SourceRevisionId)" Condition="'$(SourceRevisionId)' != ''" />
+    </ItemGroup>
+  </Target>
 </Project>

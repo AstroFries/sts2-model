@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -29,6 +30,36 @@ internal static class ReflectionAccessor
     private static readonly ConcurrentDictionary<(Type, string), FieldInfo?> FieldCache = new();
     private static readonly ConcurrentDictionary<(Type, string, int), MethodInfo?> MethodCache = new();
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> DeclaredFieldsCache = new();
+
+    // Reference identity, not pile position or ModelId. Never keep removed game objects alive.
+    private sealed record InstanceId(int Value);
+    private static readonly ConditionalWeakTable<object, InstanceId> InstanceIds = new();
+    private static int _nextInstanceId;
+
+    internal static void ResetInstanceIds()
+    {
+        InstanceIds.Clear();
+        _nextInstanceId = 0;
+    }
+
+    internal static int? InstanceIdOf(object? instance) => instance == null ? null :
+        InstanceIds.GetValue(instance, static _ => new InstanceId(Interlocked.Increment(ref _nextInstanceId))).Value;
+
+    internal static string? NetIdOf(object? player) => GetULong(player, "NetId")?.ToString(CultureInfo.InvariantCulture);
+
+    internal static JsonArray? ModelIds(object? models)
+    {
+        if (models is not IEnumerable list)
+        {
+            return null;
+        }
+        JsonArray ids = new();
+        foreach (object? model in list)
+        {
+            ids.Add(FormatModelId(model));
+        }
+        return ids;
+    }
 
     private static readonly HashSet<string> IgnoredCustomFieldNames = new(StringComparer.Ordinal)
     {
@@ -470,11 +501,27 @@ internal static class ReflectionAccessor
             };
         }
 
+        if (t.Name == "CardPlay")
+        {
+            return StateSnapshotExtractor.ExtractCardPlay(val);
+        }
+
+        if (t.Name == "ArrowSlot")
+        {
+            return new JsonObject
+            {
+                ["instance_id"] = InstanceIdOf(val),
+                ["owner_net_id"] = NetIdOf(GetMember(val, "owner")),
+                ["status"] = GetString(val, "Status")
+            };
+        }
+
         if (GetMember(val, "Id") is object modelId && modelId.GetType().Name == "ModelId")
         {
             JsonObject modelSummary = new()
             {
                 ["type"] = t.Name,
+                ["instance_id"] = InstanceIdOf(val),
                 ["id"] = modelId.ToString()
             };
             if (GetInt(val, "CurrentUpgradeLevel") is int upg)
@@ -558,7 +605,7 @@ internal static class ReflectionAccessor
     }
 
     /// <summary>
-    /// Pure 64-bit FNV-1a checksum matching Sts2Model.Replay.Timeline.fnv1aString and DiffTest/Sts2Oracle.
+    /// FNV-1a over the recorder's v1 observation digest, not a Lean timeline state checksum.
     /// </summary>
     public static ulong ComputeFnv1a64(string text)
     {

@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -28,7 +27,7 @@ public static class RecorderMod
     private static RecorderSession? _session;
 
     // Tracks objects to which we have already attached dynamic event handlers
-    private static readonly ConditionalWeakTable<object, List<Delegate>> AttachedObjectHandlers = new();
+    private static readonly ConditionalWeakTable<object, object> AttachedObjectHandlers = new();
     private static bool _globalManagersBound;
 
     internal static RecorderSession? Session => _session;
@@ -51,6 +50,10 @@ public static class RecorderMod
                 _harmony = new Harmony(ModId);
                 ApplyHarmonyPatches(_harmony);
                 TryBindGlobalSingletonEvents();
+                if (Environment.GetEnvironmentVariable("STS2_RECORDER_RNG_AUDIT") == "1")
+                {
+                    RngAudit.Install(_harmony);
+                }
 
                 Log.Info("[Sts2StateRecorder] Initialization complete.");
             }
@@ -99,7 +102,17 @@ public static class RecorderMod
             {
                 return false;
             }
-            Delegate? handler = CreateDynamicEventHandler(evt.EventHandlerType, callback);
+            Delegate? handler = CreateDynamicEventHandler(evt.EventHandlerType, args =>
+            {
+                try
+                {
+                    callback(args);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"[Sts2StateRecorder] Failed to capture {eventName}: {ex}");
+                }
+            });
             if (handler == null)
             {
                 return false;
@@ -120,12 +133,7 @@ public static class RecorderMod
         {
             return false;
         }
-        if (AttachedObjectHandlers.TryGetValue(target, out _))
-        {
-            return false;
-        }
-        AttachedObjectHandlers.Add(target, new List<Delegate>());
-        return true;
+        return AttachedObjectHandlers.TryAdd(target, target);
     }
 
     // ========================================================================
@@ -153,9 +161,13 @@ public static class RecorderMod
         {
             object? runState = args.Length > 0 ? args[0] : StateSnapshotExtractor.GetRunState(runMgr);
             BindPerRunSynchronizers(runMgr);
-            _session?.StartNewRunFile(runState);
+            if (_session?.CurrentFilePath == null)
+            {
+                _session?.StartNewRunFile(runState);
+            }
             _session?.RecordEvent(
                 eventKind: "run_started",
+                payload: RunDecisionExtractor.RunInputs(runState),
                 includeFullState: true,
                 includeCanonicalSave: true,
                 drainHistoryFirst: false);
@@ -191,7 +203,7 @@ public static class RecorderMod
         {
             JsonObject payload = new()
             {
-                ["re_generated"] = args.Length > 0 && args[0] is bool b ? b : null
+                ["clear_drawings"] = args.Length > 0 && args[0] is bool b ? b : null
             };
             _session?.RecordEvent(
                 eventKind: "map_changed",
@@ -201,12 +213,13 @@ public static class RecorderMod
         });
 
         // CombatManager global events
-        SubscribeEvent(combatMgr, "CombatSetUp", _ =>
+        SubscribeEvent(combatMgr, "CombatSetUp", args =>
         {
             BindPerRunSynchronizers(runMgr);
             _session?.OnCombatStarted();
             _session?.RecordEvent(
                 eventKind: "combat_setup",
+                payload: RunDecisionExtractor.Encounter(args[0]),
                 includeFullState: true,
                 includeCanonicalSave: true,
                 drainHistoryFirst: false);
@@ -340,7 +353,9 @@ public static class RecorderMod
                 uint? actionId = args.Length > 0 && args[0] is uint u ? u : null;
                 JsonObject payload = new()
                 {
-                    ["resumed_action_id"] = actionId
+                    ["resumed_action_id"] = actionId,
+                    // ActionQueueSet raises ActionResumed immediately before allocating the new ID.
+                    ["new_action_id"] = GetUInt(actionQueueSet, "NextActionId")
                 };
                 _session?.RecordEvent(
                     eventKind: "action_resumed_in_queue",
@@ -403,7 +418,7 @@ public static class RecorderMod
             SubscribeEvent(choiceSync, "PlayerChoiceReceived", args =>
             {
                 object? player = args.Length > 0 ? args[0] : null;
-                uint choiceId = args.Length > 1 && args[1] is uint u ? u : 0u;
+                uint choiceId = (uint)args[1]!;
                 object? netResult = args.Length > 2 ? args[2] : null;
 
                 JsonObject payload = StateSnapshotExtractor.ExtractPlayerChoiceResult(player, choiceId, netResult);
@@ -547,6 +562,26 @@ public static class RecorderMod
                     includeCanonicalSave: true);
             });
         }
+
+        object? treasure = GetMember(runMgr, "TreasureRoomRelicSynchronizer");
+        if (TryMarkObjectBound(treasure))
+        {
+            SubscribeEvent(treasure, "VotesChanged", _ =>
+                _session?.RecordEvent("treasure_votes_changed", new JsonObject
+                {
+                    ["round_index"] = GetInt(treasure, "_currentRound"),
+                    ["relic_ids"] = ModelIds(GetMember(treasure, "CurrentRelics")),
+                    ["votes"] = ConvertArbitraryValueToJson(GetMember(treasure, "_votes")),
+                    ["predicted_vote"] = ConvertArbitraryValueToJson(GetMember(treasure, "_predictedVote"))
+                }));
+            SubscribeEvent(treasure, "RelicsAwarded", args =>
+                _session?.RecordEvent("treasure_relics_awarded", new JsonObject
+                {
+                    ["round_index"] = GetInt(treasure, "_currentRound"),
+                    ["results"] = ConvertArbitraryValueToJson(args[0], 4),
+                    ["is_last_round"] = args[1] as bool?
+                }));
+        }
     }
 
     private static void BindIndividualGameActionEvents(object? action)
@@ -555,19 +590,6 @@ public static class RecorderMod
         {
             return;
         }
-
-        SubscribeEvent(action, "BeforePausedForPlayerChoice", args =>
-        {
-            object? act = args.Length > 0 ? args[0] : action;
-            JsonObject payload = new()
-            {
-                ["action"] = StateSnapshotExtractor.ExtractGameAction(act)
-            };
-            _session?.RecordEvent(
-                eventKind: "action_paused_for_player_choice",
-                payload: payload,
-                includeFullState: true);
-        });
 
         SubscribeEvent(action, "BeforeReadyToResumeAfterPlayerChoice", args =>
         {
@@ -611,76 +633,92 @@ public static class RecorderMod
     }
 
     // ========================================================================
-    // Non-Intrusive Harmony Postfix Patches (Lifecycle + Out-of-Combat Actions)
+    // Read-only Harmony observers. Prefixes capture inputs that the game consumes or replaces.
     // ========================================================================
 
     private static void ApplyHarmonyPatches(Harmony harmony)
     {
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "InitializeShared", nameof(Postfix_RunManager_InitializeShared));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "InitializeRunLobby", nameof(Postfix_RunManager_InitializeRunLobby));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "InitializeNewRun", nameof(Postfix_RunManager_InitializeNewRun));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "InitializeSavedRun", nameof(Postfix_RunManager_InitializeSavedRun));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Runs.RunManager", "CleanUp", nameof(Postfix_RunManager_CleanUp));
+        const string run = "MegaCrit.Sts2.Core.Runs.RunManager";
+        const string sync = "MegaCrit.Sts2.Core.Multiplayer.Game.";
+        const string actions = "MegaCrit.Sts2.Core.GameActions.Multiplayer.";
+        TryPatch(harmony, run, "InitializeShared", nameof(Postfix_RunManager_InitializeShared));
+        TryPatch(harmony, run, "InitializeRunLobby", nameof(Postfix_RunManager_InitializeRunLobby));
+        TryPatch(harmony, run, "InitializeNewRun", nameof(Postfix_RunManager_InitializeNewRun));
+        TryPatch(harmony, run, "InitializeSavedRun", nameof(Postfix_RunManager_InitializeSavedRun));
+        TryPatch(harmony, run, "OnEnded", nameof(Postfix_RunManager_OnEnded));
+        TryPatch(harmony, run, "CleanUp", prefix: nameof(Prefix_RunManager_CleanUp));
 
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer", "BeginEvent", nameof(Postfix_EventSynchronizer_BeginEvent));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer", "ChooseOptionForEvent", nameof(Postfix_EventSynchronizer_ChooseOptionForEvent));
+        TryPatch(harmony, actions + "PlayerChoiceSynchronizer", "ReserveChoiceId", nameof(Postfix_ReserveChoiceId));
+        TryPatch(harmony, actions + "ActionQueueSet", "PauseActionForPlayerChoice", prefix: nameof(Prefix_PauseAction));
+        TryPatch(harmony, sync + "EventSynchronizer", "BeginEvent", nameof(Postfix_EventSynchronizer_BeginEvent));
+        TryPatch(harmony, sync + "EventSynchronizer", "GetChosenOption", nameof(Postfix_GetChosenOption));
+        TryPatch(harmony, sync + "MerchantSynchronizer", "OnMerchantEntered", nameof(Postfix_MerchantSynchronizer_OnMerchantEntered));
+        TryPatch(harmony, "MegaCrit.Sts2.Core.Entities.Merchant.MerchantEntry", "OnTryPurchaseUnsynchronized",
+            nameof(Postfix_Purchase), nameof(Prefix_Purchase));
+        TryPatch(harmony, sync + "MerchantSynchronizer", "OnMerchantExited", nameof(Postfix_MerchantSynchronizer_OnMerchantExited));
+        TryPatch(harmony, sync + "RestSiteSynchronizer", "BeginRestSite", nameof(Postfix_RestSiteSynchronizer_BeginRestSite));
 
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer", "OnMerchantEntered", nameof(Postfix_MerchantSynchronizer_OnMerchantEntered));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer", "PurchaseEntry", nameof(Postfix_MerchantSynchronizer_PurchaseEntry));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer", "OnMerchantExited", nameof(Postfix_MerchantSynchronizer_OnMerchantExited));
-
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.RestSiteSynchronizer", "BeginRestSite", nameof(Postfix_RestSiteSynchronizer_BeginRestSite));
-
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.RewardsSetSynchronizer", "BeginRewardsSet", nameof(Postfix_RewardsSetSynchronizer_BeginRewardsSet));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.RewardsSetSynchronizer", "SelectRewardForPlayer", nameof(Postfix_RewardsSetSynchronizer_SelectRewardForPlayer));
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Multiplayer.Game.RewardsSetSynchronizer", "SkipRewardsSetOnStackTopForPlayer", nameof(Postfix_RewardsSetSynchronizer_SkipRewardsSet));
-
-        TryPatchPostfix(harmony, "MegaCrit.Sts2.Core.Commands.CardSelectCmd", "LogChoice", nameof(Postfix_CardSelectCmd_LogChoice));
+        const string rewards = sync + "RewardsSetSynchronizer";
+        TryPatch(harmony, rewards, "BeginRewardsSet", prefix: nameof(Prefix_BeginRewardsSet));
+        // The remote (Player, int) overload delegates to (RewardsSetState, Reward). Record once.
+        TryPatch(harmony, rewards, "SelectRewardForPlayer", nameof(Postfix_SelectReward),
+            nameof(Prefix_SelectReward), typeof(Task<bool>));
+        TryPatch(harmony, rewards, "SkipRewardsSet", prefix: nameof(Prefix_SkipRewardsSet));
+        TryPatch(harmony, "MegaCrit.Sts2.Core.Rewards.CardReward", "Reroll", nameof(Postfix_Reroll));
+        TryPatch(harmony, "MegaCrit.Sts2.Core.Commands.CardSelectCmd", "LogChoice", nameof(Postfix_CardSelectCmd_LogChoice));
     }
 
-    private static void TryPatchPostfix(Harmony harmony, string targetTypeFullName, string methodName, string postfixMethodName)
+    private static void TryPatch(Harmony harmony, string typeName, string methodName,
+        string? postfix = null, string? prefix = null, Type? returnType = null)
     {
+        static HarmonyMethod? Observer(string? name) => name == null ? null : new HarmonyMethod(
+            typeof(RecorderMod).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!);
+
         try
         {
-            Type? targetType = FindType(targetTypeFullName);
-            if (targetType == null)
+            Type target = FindType(typeName) ?? throw new TypeLoadException(typeName);
+            int count = 0;
+            foreach (MethodInfo method in target.GetMethods(BindingFlags.Instance | BindingFlags.Static |
+                         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
-                return;
-            }
-            MethodInfo? postfixInfo = typeof(RecorderMod).GetMethod(
-                postfixMethodName,
-                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-            if (postfixInfo == null)
-            {
-                return;
-            }
-
-            int patchedCount = 0;
-            foreach (MethodInfo method in targetType.GetMethods(
-                         BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-            {
-                if (method.Name == methodName && !method.IsAbstract && !method.IsGenericMethodDefinition)
+                if (method.Name != methodName || method.IsAbstract || method.IsGenericMethodDefinition ||
+                    (returnType != null && method.ReturnType != returnType))
                 {
-                    try
-                    {
-                        harmony.Patch(method, postfix: new HarmonyMethod(postfixInfo));
-                        patchedCount++;
-                    }
-                    catch (Exception innerEx)
-                    {
-                        Log.Warn($"[Sts2StateRecorder] Skipping overload {targetType.Name}.{method}: {innerEx.Message}");
-                    }
+                    continue;
                 }
+                harmony.Patch(method, prefix: Observer(prefix), postfix: Observer(postfix));
+                count++;
             }
-            if (patchedCount > 0)
+            if (count == 0)
             {
-                Log.Debug($"[Sts2StateRecorder] Patched {targetType.Name}.{methodName} ({patchedCount} overload(s))");
+                Log.Warn($"[Sts2StateRecorder] Missing recording hook: {typeName}.{methodName}");
             }
         }
         catch (Exception ex)
         {
-            Log.Warn($"[Sts2StateRecorder] Could not patch {targetTypeFullName}.{methodName}: {ex.Message}");
+            Log.Warn($"[Sts2StateRecorder] Could not patch {typeName}.{methodName}: {ex.Message}");
         }
+    }
+
+    private static void Postfix_ReserveChoiceId(object player, uint __result)
+    {
+        _session?.RecordEvent("player_choice_reserved", new JsonObject
+        {
+            ["player_net_id"] = NetIdOf(player),
+            ["choice_id"] = __result
+        });
+    }
+
+    private static void Prefix_PauseAction(object action, object options)
+    {
+        Enum flags = (Enum)options;
+        _session?.RecordEvent("action_paused_for_player_choice", new JsonObject
+        {
+            ["action"] = StateSnapshotExtractor.ExtractGameAction(action),
+            ["options"] = flags.ToString(),
+            ["cancel_play_card_actions"] = flags.HasFlag((Enum)Enum.Parse(flags.GetType(), "CancelPlayCardActions"))
+        });
+        _session?.SetActiveAction(null);
     }
 
     private static void Postfix_RunManager_InitializeShared(object? __instance)
@@ -720,12 +758,16 @@ public static class RecorderMod
             drainHistoryFirst: false);
     }
 
-    private static void Postfix_RunManager_CleanUp()
+    private static void Postfix_RunManager_OnEnded(bool isVictory)
     {
-        _session?.RecordEvent(
-            eventKind: "run_cleanup",
-            includeFullState: true,
-            includeCanonicalSave: false);
+        _session?.RecordEvent("run_ended", new JsonObject { ["is_victory"] = isVictory }, includeCanonicalSave: true);
+    }
+
+    private static void Prefix_RunManager_CleanUp()
+    {
+        // CleanUp clears State. Capture it before teardown and ignore late callbacks.
+        _session?.RecordEvent("run_cleanup", includeCanonicalSave: true);
+        _session?.Dispose();
     }
 
     private static void Postfix_EventSynchronizer_BeginEvent(object? __instance)
@@ -756,6 +798,7 @@ public static class RecorderMod
                                 {
                                     ["index"] = optIdx++,
                                     ["text_key"] = GetString(opt, "TextKey"),
+                                    ["relic_id"] = FormatModelId(GetMember(opt, "Relic")),
                                     ["is_locked"] = GetBool(opt, "IsLocked"),
                                     ["was_chosen"] = GetBool(opt, "WasChosen")
                                 });
@@ -781,12 +824,14 @@ public static class RecorderMod
             includeCanonicalSave: false);
     }
 
-    private static void Postfix_EventSynchronizer_ChooseOptionForEvent(object? __instance, int optionIndex)
+    private static void Postfix_GetChosenOption(object __instance, object player, object eventModel, int optionIndex, object __result)
     {
-        object? canonicalEvent = GetMember(__instance, "_canonicalEvent");
         JsonObject payload = new()
         {
-            ["event_id"] = FormatModelId(canonicalEvent),
+            ["event_id"] = FormatModelId(eventModel),
+            ["player_net_id"] = NetIdOf(player),
+            ["text_key"] = GetString(__result, "TextKey"),
+            ["relic_id"] = FormatModelId(GetMember(__result, "Relic")),
             ["chosen_option_index"] = optionIndex,
             ["page_index"] = GetUInt(__instance, "_pageIndex")
         };
@@ -801,7 +846,7 @@ public static class RecorderMod
     {
         JsonObject payload = new()
         {
-            ["inventories"] = ConvertArbitraryValueToJson(GetMember(__instance, "_inventories"), 3)
+            ["inventories"] = RunDecisionExtractor.Inventories(__instance)
         };
         _session?.RecordEvent(
             eventKind: "merchant_entered",
@@ -810,17 +855,26 @@ public static class RecorderMod
             includeCanonicalSave: false);
     }
 
-    private static void Postfix_MerchantSynchronizer_PurchaseEntry(uint entryId)
+    private static void Prefix_Purchase(object __instance, bool ignoreCost, out JsonObject __state)
     {
-        JsonObject payload = new()
+        __state = new JsonObject
         {
-            ["purchased_entry_id"] = entryId
+            ["player_net_id"] = NetIdOf(GetMember(__instance, "Player")),
+            ["purchased_entry_id"] = GetUInt(__instance, "Id"),
+            ["ignore_cost"] = ignoreCost,
+            ["entry_before"] = RunDecisionExtractor.MerchantEntry(__instance)
         };
-        _session?.RecordEvent(
-            eventKind: "merchant_entry_purchased",
-            payload: payload,
-            includeFullState: true,
-            includeCanonicalSave: true);
+    }
+
+    private static void Postfix_Purchase(object __instance, JsonObject __state, Task<bool> __result)
+    {
+        _ = ObserveResult(__result, success =>
+        {
+            __state["success"] = success;
+            __state["entry_after"] = RunDecisionExtractor.MerchantEntry(__instance);
+            _session?.RecordEvent(success ? "merchant_entry_purchased" : "merchant_purchase_failed",
+                __state, includeCanonicalSave: success);
+        });
     }
 
     private static void Postfix_MerchantSynchronizer_OnMerchantExited()
@@ -835,7 +889,7 @@ public static class RecorderMod
     {
         JsonObject payload = new()
         {
-            ["rest_sites"] = ConvertArbitraryValueToJson(GetMember(__instance, "_restSites"), 3)
+            ["rest_sites"] = RunDecisionExtractor.RestSites(__instance)
         };
         _session?.RecordEvent(
             eventKind: "rest_site_began",
@@ -843,40 +897,88 @@ public static class RecorderMod
             includeFullState: true);
     }
 
-    private static void Postfix_RewardsSetSynchronizer_BeginRewardsSet(object? __instance)
+    private static void Prefix_BeginRewardsSet(object __instance, object set)
     {
-        JsonObject payload = new()
-        {
-            ["reward_states"] = ConvertArbitraryValueToJson(GetMember(__instance, "_rewardStates"), 3)
-        };
-        _session?.RecordEvent(
-            eventKind: "rewards_set_began",
-            payload: payload,
-            includeFullState: true);
+        // BeginRewardsSet assigns nextId and then replays buffered remote choices synchronously.
+        // Capture before any of those choices can remove cards or pop the entire set.
+        JsonObject payload = RunDecisionExtractor.RewardSet(set);
+        object? collection = GetMember(__instance, "_playerCollection");
+        object? player = GetMember(set, "Player");
+        int? slot = (GetMember(collection, "Players") as IList)?.IndexOf(player);
+        payload["set_id"] = slot is >= 0 && GetMember(__instance, "_rewardStates") is IList states &&
+            slot < states.Count ? GetInt(states[slot.Value], "nextId") : null;
+        payload["reward_states"] = RunDecisionExtractor.RewardStates(__instance);
+        _session?.RecordEvent("rewards_set_began", payload);
     }
 
-    private static void Postfix_RewardsSetSynchronizer_SelectRewardForPlayer(object? __instance)
+    private static void Prefix_SelectReward(object __instance, object setState, object reward)
     {
-        JsonObject payload = new()
+        object? set = GetMember(setState, "set");
+        _session?.RecordEvent("reward_selected", new JsonObject
         {
-            ["reward_states"] = ConvertArbitraryValueToJson(GetMember(__instance, "_rewardStates"), 3)
-        };
-        _session?.RecordEvent(
-            eventKind: "reward_selected",
-            payload: payload,
-            includeFullState: true,
+            ["player_net_id"] = NetIdOf(GetMember(reward, "Player")),
+            ["set_id"] = GetInt(set, "Id"),
+            ["set_instance_id"] = InstanceIdOf(set),
+            ["reward_index"] = (GetMember(set, "Rewards") as IList)?.IndexOf(reward),
+            ["reward_states"] = RunDecisionExtractor.RewardStates(__instance),
+            ["reward"] = RunDecisionExtractor.Reward(reward)
+        });
+    }
+
+    private static void Postfix_SelectReward(object __instance, object setState, object reward, Task<bool> __result)
+    {
+        _ = ObserveResult(__result, success =>
+        {
+            object? set = GetMember(setState, "set");
+            _session?.RecordEvent("reward_resolved", new JsonObject
+            {
+                ["player_net_id"] = NetIdOf(GetMember(reward, "Player")),
+                ["set_id"] = GetInt(set, "Id"),
+                ["set_instance_id"] = InstanceIdOf(set),
+                ["success"] = success,
+                ["reward"] = RunDecisionExtractor.Reward(reward),
+                ["reward_states"] = RunDecisionExtractor.RewardStates(__instance)
+            }, includeCanonicalSave: true);
+        });
+    }
+
+    // A Harmony postfix sees the Task, not the purchase/selection outcome. Observe the original
+    // task on the game's context without replacing it or making the game await the recorder.
+    private static async Task ObserveResult(Task<bool> task, Action<bool> record)
+    {
+        string? path = _session?.CurrentFilePath;
+        if (path == null)
+        {
+            return;
+        }
+        try
+        {
+            bool success = await task;
+            if (_session?.CurrentFilePath == path)
+            {
+                record(success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[Sts2StateRecorder] Could not observe decision result: {ex.Message}");
+        }
+    }
+
+    private static void Prefix_SkipRewardsSet(object setState)
+    {
+        _session?.RecordEvent("rewards_set_skipped", RunDecisionExtractor.RewardSet(GetMember(setState, "set")),
             includeCanonicalSave: true);
     }
 
-    private static void Postfix_RewardsSetSynchronizer_SkipRewardsSet()
+    private static void Postfix_Reroll(object __instance)
     {
-        _session?.RecordEvent(
-            eventKind: "rewards_set_skipped",
-            includeFullState: true,
-            includeCanonicalSave: true);
+        JsonObject payload = RunDecisionExtractor.Reward(__instance);
+        payload["player_net_id"] = NetIdOf(GetMember(__instance, "Player"));
+        _session?.RecordEvent("card_reward_rerolled", payload);
     }
 
-    private static void Postfix_CardSelectCmd_LogChoice(IEnumerable? cards)
+    private static void Postfix_CardSelectCmd_LogChoice(object player, IEnumerable? cards)
     {
         JsonArray chosenArr = new();
         if (cards != null)
@@ -892,6 +994,7 @@ public static class RecorderMod
         }
         JsonObject payload = new()
         {
+            ["player_net_id"] = NetIdOf(player),
             ["chosen_cards"] = chosenArr
         };
         _session?.RecordEvent(
