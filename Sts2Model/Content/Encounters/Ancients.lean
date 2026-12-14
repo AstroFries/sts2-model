@@ -1,5 +1,5 @@
 /-
-  Standard solo Ancient visits. Native draws and externally resolved displays
+  Ancient visits in slot order. Native draws and externally resolved displays
   share the same candidate pools and pickup path.
 -/
 import Sts2Model.Run.Expedition
@@ -73,8 +73,8 @@ theorem scrollBoxes_basePools_sufficient :
       rows.countP (·.2.2 == .common) ≥ 4 && rows.countP (·.2.2 == .uncommon) ≥ 2) = true := by
   decide
 
-private def neowBasePool (p : Player) (curse : String) : List String :=
-  soloNeowPositives.filter fun entry =>
+private def neowBasePool (p : Player) (curse : String) (multi : Bool) : List String :=
+  (neowPositives multi).filter fun entry =>
     match entry with
     | "ARCANE_SCROLL" => curse != "HEFTY_TABLET"
     | "GOLDEN_PEARL" => curse != "CURSED_PEARL"
@@ -90,17 +90,19 @@ private def neowPairs (curse : String) : List (String × String) :=
   let fixed := [("NUTRITIOUS_OYSTER", "STONE_HUMIDIFIER"), ("NEOWS_TALISMAN", "POMANDER")]
   if curse == "LARGE_CAPSULE" then fixed else ("LAVA_ROCK", "SMALL_CAPSULE") :: fixed
 
-def validNeowOffers (p : Player) (offers : List ModelId) : Bool :=
+private def validNeow (multi : Bool) (p : Player) (offers : List ModelId) : Bool :=
   match offers with
   | [a, b, curse] =>
-    let base := neowBasePool p curse.entry
+    let base := neowBasePool p curse.entry multi
     let pairs := neowPairs curse.entry
     let allowed := fun (mid : ModelId) => mid.category == ModelCategory.relic.slug &&
       (base.contains mid.entry || pairs.any fun (x, y) => mid.entry == x || mid.entry == y)
-    a != b && curse.category == ModelCategory.relic.slug && soloNeowCurses.contains curse.entry &&
+    a != b && curse.category == ModelCategory.relic.slug && (neowCurses multi).contains curse.entry &&
       allowed a && allowed b && !pairs.any fun (x, y) =>
         (a.entry == x && b.entry == y) || (a.entry == y && b.entry == x)
   | _ => false
+
+def validNeowOffers := validNeow false
 
 def neowAncient : AncientSpec :=
   { id := "NEOW", actIndex := 0, resetHpBeforeHeal := true
@@ -226,15 +228,15 @@ private def drawThree (pools : ThreePools) (rng : Rng) : Except String (List Mod
   let (some c, _) := rng.nextItem zs | throw "empty third ancient pool"
   return [a, b, c]
 
-private def drawNeow (p : Player) (rng : Rng) : Except String (List ModelId) := do
-  let (some curse, rng) := rng.nextItem soloNeowCurses | throw "empty Neow curse pool"
+private def drawNeow (p : Player) (rng : Rng) (multi : Bool) : Except String (List ModelId) := do
+  let (some curse, rng) := rng.nextItem (neowCurses multi) | throw "empty Neow curse pool"
   let mut stream := rng
   let mut extras := []
   for (x, y) in neowPairs curse do
     let (heads, next) := stream.nextBool
     extras := (if heads then x else y) :: extras
     stream := next
-  let pool := neowBasePool p curse ++ extras.reverse
+  let pool := neowBasePool p curse multi ++ extras.reverse
   return relicIds ((Rng.takeRandom pool 2 stream).1 ++ [curse])
 
 private def drawDarv (actIndex : Nat) (rng : Rng) : List ModelId :=
@@ -256,11 +258,11 @@ private def drawOrobas (p : Player) (rng : Rng) : Except String (List ModelId ×
     some (character.getD p.characterId) else none
   return (offers, payload)
 
-private def drawAncient (p : Player) (act : Nat) (id : String) (rng : Rng) :
+private def drawAncient (multi : Bool) (p : Player) (act : Nat) (id : String) (rng : Rng) :
     Except String (List ModelId × Option ModelId) := do
   if id == "OROBAS" then return ← drawOrobas p rng
   let offers ← match id with
-    | "NEOW" => drawNeow p rng
+    | "NEOW" => drawNeow p rng multi
     | "DARV" => pure (drawDarv act rng)
     | "PAEL" => drawThree (paelPools p) rng
     | "TEZCATARA" => drawThree (tezcataraPools p) rng
@@ -284,17 +286,21 @@ def Sts2Model.Run.Expedition.enterResolvedAncient (s : Sts2Model.Run.Expedition)
     let allowed := if others.isEmpty then [p.characterId] else others
     unless seaGlassCharacter.any allowed.contains do throw "missing or invalid Sea Glass character"
   else if seaGlassCharacter.isSome then throw "unexpected Sea Glass character"
+  let spec := if id == "NEOW" && !s.companions.isEmpty then
+      { spec with validOffers := Sts2Model.Content.validNeow true
+                  supportedPickups := Sts2Model.Core.ModelId.mkRelic "MASSIVE_SCROLL" :: spec.supportedPickups }
+    else spec
   s.enterAncient spec offers Sts2Model.Content.vanillaRunRelicRegistry seaGlassCharacter
 
 /-- Draw the three display slots for the ancient already selected by `generateActRooms`.
-    EventModel.cs:241 uses the solo slot (zero), not the player ID or floor number. -/
+    EventModel.cs:241 uses the native zero-based player slot. -/
 def Sts2Model.Run.Expedition.enterNativeAncient (s : Sts2Model.Run.Expedition)
     (rooms : Sts2Model.Run.ActRoomSet) : Except String Sts2Model.Run.Expedition := do
   let some id := rooms.ancient | throw "act has no ancient"
   let run := s.nav.runState
   let [p] := run.players | throw "expected one player"
-  let rng := Sts2Model.Run.ActRoomSet.eventRng run.runSeed false 0 id
-  let (offers, character) ← Sts2Model.Content.drawAncient p run.currentActIndex id rng
+  let rng := Sts2Model.Run.ActRoomSet.eventRng run.runSeed false s.playerSlot id
+  let (offers, character) ← Sts2Model.Content.drawAncient (!s.companions.isEmpty) p run.currentActIndex id rng
   s.enterResolvedAncient id offers character
 
 def Sts2Model.Run.Expedition.enterPael (s : Sts2Model.Run.Expedition) (offers : List Sts2Model.Core.ModelId) :

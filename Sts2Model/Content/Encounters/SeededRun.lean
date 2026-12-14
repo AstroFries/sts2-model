@@ -4,6 +4,8 @@ import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
 import Sts2Model.Content.Encounters.Glory
 import Sts2Model.Content.Encounters.StandardMaps
+import Sts2Model.Run.Party
+import Sts2Model.Content.Encounters.Ancients
 
 namespace Sts2Model.Content
 
@@ -158,5 +160,81 @@ def SeededRun.generateMap (run : SeededRun) (index : Nat) : Except String Seeded
     { runState := state, actMap := m, currentCoord := m.startPoint, grabBag := run.sharedBag, playerRngs }
   let (nav, spoilsRng) ← nav.applyGeneratedMapHooks vanillaRunRelicRegistry spec moreElites
   return { act, nav, mapRng, spoilsRng }
+
+/-- EncounterModel.GetDominion overrides. Two of the native encounter IDs
+    have a THE_ prefix absent from their associated dominion IDs. -/
+def bossDominion (boss : String) : Except String ModelId := do
+  let id ← match boss with
+    | "THE_KIN_BOSS" => pure "KIN_DOMINION"
+    | "THE_INSATIABLE_BOSS" => pure "INSATIABLE_DOMINION"
+    | "AEONGLASS_BOSS" | "CEREMONIAL_BEAST_BOSS" | "KAISER_CRAB_BOSS"
+    | "KNOWLEDGE_DEMON_BOSS" | "LAGAVULIN_MATRIARCH_BOSS" | "QUEEN_BOSS"
+    | "SOUL_FYSH_BOSS" | "TEST_SUBJECT_BOSS" | "VANTOM_BOSS" | "WATERFALL_GIANT_BOSS" =>
+      pure ((boss.dropEnd 5).toString ++ "_DOMINION")
+    | _ => throw s!"missing dominion for boss: {boss}"
+  return ModelId.mkDominion id
+
+theorem allActBosses_haveDominions :
+    [overgrowthActSpec,underdocksActSpec,hiveActSpec,gloryActSpec].all (fun act =>
+      act.bossEncounters.all fun e => (bossDominion e.id).toOption.isSome) = true := by decide
+
+private def afterActEntered (run : PartyRun) : Except String PartyRun := do
+  let rs := run.nav.runState
+  if !rs.isDread then return run
+  let some boss := run.rooms.boss | throw "act has no boss"
+  let dominion ← bossDominion (run.rooms.secondBoss.getD boss)
+  let cfg : Mechanics.DreadActConfig :=
+    ⟨rs.currentActIndex, ModelId.mkEncounter boss, run.rooms.secondBoss.map ModelId.mkEncounter, dominion⟩
+  let (state, next) := Mechanics.dreadAfterActEntered rs cfg run.nextInstanceId
+  return { run with nav.runState := state, nextInstanceId := next }
+
+/-- RunManager.EnterAct enters Neow before AfterActEntered. Later acts open
+    on the map and the party must vote to enter the ancient. -/
+def SeededRun.begin (run : SeededRun) : Except String PartyRun := do
+  let map ← run.generateMap 0
+  let seats ← run.party.mapM fun seat => do
+    let id := seat.player.characterId.entry
+    let some data := lookupCharacterPoolData id | throw s!"unknown character: {id}"
+    let pools ← data.poolSpec fullUnlocks
+    let progress : ExpeditionProgress :=
+      { currentHp := seat.startingHp, maxHp := seat.startingHp, personalRelicBag := some seat.personalBag
+        nativeCharacterPools := some pools, standardRewardPools := some pools.combatRewardPools }
+    pure ({ progress } : PartySeat)
+  let stream := fun label => Rng.ofSeed (run.rngSet.seed + xxh64String label)
+  let party : PartyRun :=
+    { nav := map.nav, seats, rooms := run.first.rooms, actId := run.first.id
+      remainingActs := [(run.second.id,run.second.rooms),(run.third.id,run.third.rooms)]
+      nextInstanceId := run.nextInstanceId, mapSelection := stream "map_point_selection"
+      eventSelection := stream "event_synchronizer" }
+  afterActEntered (← party.enter vanillaEffectEnv map.nav.actMap.startPoint Expedition.enterNativeAncient)
+
+/-- Consume the already allocated next act without drawing new room queues or bags. -/
+def advancePartyAct (run : PartyRun) : Except String PartyRun := do
+  unless run.allAt .nextAct do throw "party has not finished the current act"
+  let (id, rooms) :: rest := run.remainingActs | throw "no further acts"
+  let rs := run.nav.runState
+  let index := rs.currentActIndex + 1
+  let spec ← standardMapSpec id index
+  let elites := rs.ascensionLevel == 10
+  let raw ← StandardMap.generateRaw rs.rngSet.seed index spec (rs.players.length > 1) elites rooms.secondBoss.isSome
+  let (m,_) ← StandardMap.finish raw false
+  let nav := { run.nav with
+    actMap := m, currentCoord := m.startPoint, visited := [], markedCombats := []
+    runState.currentActIndex := index, runState.currentActAncient := none, runState.currentRoom := .map
+    unknownOdds := run.nav.unknownOdds.resetToBase }
+  let (nav,_) ← nav.applyGeneratedMapHooks vanillaRunRelicRegistry spec elites
+  let seats := run.seats.map fun seat => { seat with progress.phase := .map }
+  afterActEntered { run with nav, seats, rooms, actId := id, remainingActs := rest
+                             previousRoom := none, encounter := none }
+
+def travelParty (run : PartyRun) (votes : List MapCoord) : Except String PartyRun := do
+  let (coord, next) ← run.resolveMapVote vanillaRunRelicRegistry votes
+  let entered ← next.enter vanillaEffectEnv coord Expedition.enterNativeAncient
+  if let some id := entered.encounter then
+    let some act := [overgrowthActSpec,underdocksActSpec,hiveActSpec,gloryActSpec].find? (·.actId == run.actId)
+      | throw s!"unknown act: {run.actId}"
+    unless act.encounters.any (fun e => e.id == id && e.roomType == entered.nav.runState.currentRoom) do
+      throw s!"invalid encounter for {run.actId}: {id}"
+  return entered
 
 end Sts2Model.Content
