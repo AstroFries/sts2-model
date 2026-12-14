@@ -9,7 +9,7 @@
 
 ## 1. Wave 2C 验收基线
 
-**Wave 7 已完成：8/8 位古神支持标准单人原生选项抽签**，详见 Track C。此前 Wave 4B-11 已覆盖 `316/316` 遗物与单人古神 `101/101`，Wave 5A–5G 已覆盖 `717/717` 卡牌、`114` 怪物与 `62/62` 普通/共享事件，Wave 6A–6D 已覆盖 `304/304` 能力。`lake test` 累计 `763` 项单元/见证与 `2,461` 条黄金向量，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+**Wave 7 已完成：8/8 位古神支持标准单人原生选项抽签**，详见 Track C。此前 Wave 4B-11 已覆盖 `316/316` 遗物与单人古神 `101/101`，Wave 5A–5G 已覆盖 `717/717` 卡牌、`114` 怪物与 `62/62` 普通/共享事件，Wave 6A–6D 已覆盖 `304/304` 能力。`lake test` 累计 `772` 项单元/见证与 `2,461` 条黄金向量，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -91,6 +91,12 @@
 - **Wave 5F 已收官（Shared Pool Part 1 全部 `9` 事件，累计 `54 / 62` 事件）**：将 `EventEffect.offerSpecificPotion` 泛化为支持同屏数量 `count`（对齐 `PotionCourier.cs:38–43` 单屏 3× `FOUL_POTION`），补齐 [Events/SharedA.lean](../Sts2Model/Content/Events/SharedA.lean) 全部 9 个共享事件（`BRAIN_LEECH`、`DOLL_ROOM`、`MUSEUM_OF_TORTURE`、`POTION_COURIER`、`ROOM_FULL_OF_CHEESE`、`SELF_HELP_BOOK`、`SYMBIOTE`、`TEA_MASTER`、`THIS_OR_THAT`）；[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 累计 `54` 事件经 `vanillaEventEntries_nodup` 核证；并由 [EventSharedWave5FTests.lean](../Sts2Tests/EventSharedWave5FTests.lean) 10 项端到端回归覆盖。
 - **Wave 5G 已收官（Shared Pool Part 2 最终 `8` 事件 → `19/19` Shared = 100%，全量 `62/62` = 100% 原版普通与共享事件全面收官）**：补齐 `FAKE_MERCHANT_MONSTER`（`allMonsterDefs_length = 114`，含 `ENRAGE_MOVE` 3 回合冷却）与 [Events/SharedB.lean](../Sts2Model/Content/Events/SharedB.lean) 最终 8 个共享事件（`CRYSTAL_SPHERE`、`FAKE_MERCHANT`、`RANWID_THE_ELDER`、`RELIC_TRADER`、`SLIPPERY_BRIDGE`、`STONE_OF_ALL_TIME`、`THE_FUTURE_OF_POTIONS`、`WELCOME_TO_WONGOS`）；[Encounters/Overgrowth.lean](../Sts2Model/Content/Encounters/Overgrowth.lean) 经 `allSharedEvents_modeled` 纯内核核证全部 19 个共享事件完备，[Content/Registry.lean](../Sts2Model/Content/Registry.lean) 经 `vanillaEventEntries_length = 62` 与 `vanillaEventEntries_nodup` 核证全量 62 事件互异完备；并由 [EventSharedWave5GTests.lean](../Sts2Tests/EventSharedWave5GTests.lean) 11 项端到端回归覆盖（累计 **697/697** 单元/见证 + **2,461/2,461** 黄金向量）。
 
+### Wave 9 — 从种子推进标准单人 A0
+
+- **9A**：`--seeded-start` 生成六角色开局、遗物袋和三幕房间队列。固定全解锁、全部幕与首领已发现；`05MF1ERX5VEU FOOL` 为实机见证。
+- **9B**：生成原版地图，核对点、边和可选路径；以 `SeededRun.toExpedition` 接入，不重抽房间。
+- **9C**：按玩家选择串联进房、战斗、奖励与跨幕推进。9A 尚不生成地图或执行路线。
+
 ### Track E — 形式化证明补充与游戏版本追赶
 - **Wave 8（单步差分工具）**：见 [运行与结果说明](../contrib/README.md#wave-8单步出牌差分)。以本地标准单人 `full_recorder.v1` 的普通出牌为单位，独立执行动作并报告字段差异。大规模采样、整局连续回放与自动游戏不在本波范围。工具不计入 `lake test` 的覆盖统计。
 - **证明补充**：为新增引擎原语、状态转换不变量或队列/回放约束在 `Sts2Proofs/` 补齐定理，并用 `#print axioms` 核验仅依赖标准公理。
@@ -115,7 +121,7 @@
 lake build
 lake build sts2test
 
-# 2. 运行 763 项单元/见证测试 + 5 域 2,461 条黄金回归向量
+# 2. 运行 772 项单元/见证测试 + 5 域 2,461 条黄金回归向量
 lake test
 
 # 3. 核验零 sorry / axiom / native_decide（不应有实际代码命中）

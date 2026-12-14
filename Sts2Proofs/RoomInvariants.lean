@@ -5,6 +5,7 @@
 import Sts2Model.Run.Rooms
 import Sts2Model.Content.Relics.Run
 import Sts2Proofs.CardPiles
+import Sts2Model.Content.Encounters.SeededRun
 
 namespace Sts2Proofs
 
@@ -1309,5 +1310,24 @@ theorem crystalSphere_click_decrements_divinations (g g' : CrystalSphereState) (
       omega
     · contradiction
   · contradiction
+
+/-- The two acts use consecutive slices, never skipping a shuffled candidate. -/
+theorem sharedAncients_prefix (pool : List String) (rng : Rng) :
+    let result := allocateSharedAncients pool rng
+    List.IsPrefix (result.1 ++ result.2.1) (Rng.unstableShuffle pool rng).1 := by
+  let shuffled := Rng.unstableShuffle pool rng
+  let xs := shuffled.1
+  let draw := shuffled.2.nextInt (xs.length + 1)
+  let n := draw.1
+  let m := (draw.2.nextInt ((xs.drop n).length + 1)).1
+  change List.IsPrefix (xs.take n ++ (xs.drop n).take m) xs
+  exact ⟨(xs.drop n).drop m, by rw [List.append_assoc, List.take_append_drop, List.take_append_drop]⟩
+
+/-- A unique shared candidate cannot be offered in both later acts. -/
+theorem sharedAncients_nodup (pool : List String) (rng : Rng) (h : pool.Nodup) :
+    let result := allocateSharedAncients pool rng
+    (result.1 ++ result.2.1).Nodup := by
+  have hs := (Rng.unstableShuffle_perm pool rng).nodup_iff.mpr h
+  exact hs.sublist (sharedAncients_prefix pool rng).sublist
 
 end Sts2Proofs
