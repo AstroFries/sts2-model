@@ -397,14 +397,25 @@ def CharacterPoolData.unlockedRelics (d : CharacterPoolData) (u : CharacterRelic
     List RelicPoolRow × List RelicPoolRow :=
   (filterUnlockedRelics u sharedRelicPoolRows, filterUnlockedRelics u d.relicPoolRows)
 
+private def startupRelicIds (rows : List RelicPoolRow) :=
+  rows.map fun (id, rarity, _, _, _) => (rarity, ModelId.mkRelic id)
+
+/-- RunManager.InitializeNewRun populates this just once, even in multiplayer. -/
+def initializeSharedRelicBag (u : CharacterRelicUnlocks) (upfront : Rng) :=
+  RelicGrabBag.fromOrderedStartupPool (startupRelicIds (filterUnlockedRelics u sharedRelicPoolRows)) upfront
+
+/-- RelicGrabBag.cs:69–92. Each seat gets a new shuffle of shared then class relics. -/
+def CharacterPoolData.initializePersonalRelicBag (d : CharacterPoolData) (u : CharacterRelicUnlocks)
+    (upfront : Rng) :=
+  let (shared, character) := d.unlockedRelics u
+  let personal := (shared ++ character).filter fun (row : RelicPoolRow) => RelicGrabBag.isPersonalRarity row.2.1
+  RelicGrabBag.fromOrderedStartupPool (startupRelicIds personal) upfront
+
 def CharacterPoolData.initializeRelicBags (d : CharacterPoolData) (u : CharacterRelicUnlocks) (upfront : Rng) :
     Except String CharacterStartupBags := do
-  let (shared, character) := d.unlockedRelics u
-  let ids := fun rows : List RelicPoolRow => rows.map fun (id, rarity, _, _, _) => (rarity, ModelId.mkRelic id)
-  let (sharedBag, upfront) ← RelicGrabBag.fromOrderedStartupPool (ids shared) upfront
-  let personal := (ids (shared ++ character)).filter (fun (rarity, _) => RelicGrabBag.isPersonalRarity rarity)
-  let (personalBag, upfront) ← RelicGrabBag.fromOrderedStartupPool personal upfront
-  return { shared := sharedBag, personal := personalBag, upfront }
+  let (shared, upfront) ← initializeSharedRelicBag u upfront
+  let (personal, upfront) ← d.initializePersonalRelicBag u upfront
+  return { shared, personal, upfront }
 
 def CharacterPoolData.orderedCards (d : CharacterPoolData) (unlocks : CharacterRewardUnlocks)
     (templates : List CardInstance := []) : List (RewardCardCandidate × CardType) :=

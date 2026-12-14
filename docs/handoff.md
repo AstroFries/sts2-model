@@ -14,7 +14,8 @@
 | 阶段 | 已有能力与交付边界 |
 |---|---|
 | [9A 基线（PR #33）](https://github.com/EricTianC/sts2-model/pull/33) | `--seeded-start 05MF1ERX5VEU FOOL`：标准单人 A0，六角色、两种遗物袋、三幕队列；这是保留的实机回归，不是 A10 或地图见证。 |
-| 9B 开局与地图 | 先完成 9B-1 四类开局，再核对原版地图的坐标、点型、边与可达路径，最后接导航。不可把房间队列当地图。 |
+| 9B-1 开局 | `--seeded-start FJCF0ZF4J1M1 --dread SILENT FOOL IRONCLAD`；换 `--a10` 可比较标准模式。输出截至三幕队列和末幕双首领抽取，未执行入幕钩子。 |
+| 9B-2 至 9B-4 地图 | 下一张卡为原始路径生成；再核对点型、修图结果与可达路径，最后接导航。不可把房间队列当地图。 |
 | 9C 行进与结算 | 接上古神、事件、战斗、奖励和跨幕，验证多人选择与同步、恐惧领域、终幕双首领、胜败终局。单人通过不能代替多人验收。 |
 
 **接手顺序**：先看 [任务卡与依赖](./collaboration.md#wave-9) 和 [未合并 PR](https://github.com/EricTianC/sts2-model/pulls)，按依赖认领第一张未完成卡。`SeededRun.toExpedition`、`Run/Expedition.lean` 多处仍有单人或 A0 前提；`Mechanics/Dread.lean`、`Multiplayer/` 有独立原语，不代表种子到终局已接通。保留这些边界，逐项用原版依据替换，禁止只删守卫。下方 Tracks A–E 是历史和专题索引，不是当前优先级。
@@ -23,7 +24,7 @@
 
 ## 1. Wave 2C 验收基线
 
-**Wave 7 已完成：8/8 位古神支持标准单人原生选项抽签**，详见 Track C。此前 Wave 4B-11 已覆盖 `316/316` 遗物与单人古神 `101/101`，Wave 5A–5G 已覆盖 `717/717` 卡牌、`114` 怪物与 `62/62` 普通/共享事件，Wave 6A–6D 已覆盖 `304/304` 能力。`lake test` 累计 `772` 项单元/见证与 `2,461` 条黄金向量，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
+**Wave 7 已完成：8/8 位古神支持标准单人原生选项抽签**，详见 Track C。此前 Wave 4B-11 已覆盖 `316/316` 遗物与单人古神 `101/101`，Wave 5A–5G 已覆盖 `717/717` 卡牌、`114` 怪物与 `62/62` 普通/共享事件，Wave 6A–6D 已覆盖 `304/304` 能力。`lake test` 累计 `780` 项单元/见证与 `2,461` 条黄金向量，范围见 [collaboration.md](./collaboration.md)。以下里程碑和统计表记录 Wave 2C 截止时的基线。
 
 已完成里程碑：
 1. **五阶段架构重构**：四库单向分层（`Sts2Model` / `Sts2Proofs` / `Sts2Tests` / `Sts2Sim`）、Engine 与 Content 彻底分离、`EffectM` 一等续体单子、统一 `CardDef` + `InternalData` + `HashMap` O(1) `Registry`、`Run/` 收敛为 7 个通用模块、全量 2,459 条黄金回归向量纯 Lean 化。
@@ -129,7 +130,7 @@
 lake build
 lake build sts2test
 
-# 2. 运行 772 项单元/见证测试 + 5 域 2,461 条黄金回归向量
+# 2. 运行 780 项单元/见证测试 + 5 域 2,461 条黄金回归向量
 lake test
 
 # 3. 核验零 sorry / axiom / native_decide（不应有实际代码命中）

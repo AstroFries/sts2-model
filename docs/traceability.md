@@ -857,6 +857,12 @@ Lean 的暂停态同时保存外层剩余程序和内层选择；例如 `Survivo
 
 `SeedHelper.cs:36–43`、`StartRunLobby.cs:544–548,877`、`RunRngSet.cs:104–118`、`ActModel.cs:564–590` → `prepareSeededRun` 的输入规范化、哈希和首幕选择。`RunManager.cs:578–582,808–830`、`ActModel.cs:339–395` → 遗物袋、共享古神分配和三幕房间。`Sts2Proofs.sharedAncients_prefix` 与 `sharedAncients_nodup` 证明两幕连续取样且不重复分配。`SeededRunTests` 使用 `05MF1ERX5VEU` 的 FOOL 实机录制核对三幕队列、遗物袋摘要和 `UpFront` 状态，不以录制覆盖账户规则。
 
+### Wave 9B-1：全解锁标准 A10 和恐惧 A10 开局
+
+`NDreadScreen.cs:584,632` 固定 A10；`RunState.cs:351–356,385–388`、`Player.cs:328` 与 `RunManager.cs:576–595` 决定模式、槽位流和初始化顺序。`RelicGrabBag.cs:69–114` 一次共享袋、每人独立个人袋；`AscensionManager.cs:80–92` 每人少一药槽并追加进阶诅咒。`ActModel.cs:261–268,331–336` 按多人缩短队列，`RunManager.cs:826–830` 只在末幕抽第二首领。`Sts2Proofs.doubleBoss_distinct`、`doubleBoss_draw` 核证不重复与非空候选恰好一次抽取。
+
+`05MF1ERX5VEU` 的 1–4 人 A10 预期由独立随机流按原版遭遇顺序计算。`FJCF0ZF4J1M1` 是三人 **A5** 开局实机样本，仅比较共同字段，不把部分解锁的第三人遗物袋或 A10 双首领当成录制见证。
+
 ### Wave 6A–6D：全量原版能力 304/304 (100%) 收官
 
 - **Wave 6A（核心引擎原语 + 38 项能力 → `244/304`）**：在核心层（零 `Content` 导入）补齐 `pendingPowerReactions` / `drainPowerReactions` 能力反应队列、战后奖励累积字段 `extraGoldRewards` / `extraCardRemovalCount` 与 [Run/Expedition.lean](../Sts2Model/Run/Expedition.lean) 战后金币/删牌结算、`HookBehavior` 缺失回调（`afterBlockGained`、`afterOrbChanneled`、`afterShuffle`、`beforeCardGenerated`、`afterCardGenerated`、`afterCardAutoPlayed`、`modifyWeakMultiplier` 等）、`BeforeHandDrawEffect.generate(..., noCreator)` 与 `CardPileHookStep.generateDistinctFromList(..., withReplacement)`；在 [Sts2Proofs/PowerSystem.lean](../Sts2Proofs/PowerSystem.lean) 新增 `drainPowerReactionsFuel_clears_pending`、`drainPowerReactions_clears_pending`、`extraGoldRewards_record_and_isolate`、`extraCardRemovalCount_record_and_isolate`，在 [Sts2Proofs/DamagePipeline.lean](../Sts2Proofs/DamagePipeline.lean) 新增 `cruelty_and_debilitate_scale_vulnerable_and_weak`。实现 [Content/Powers/Wave6Core.lean](../Sts2Model/Content/Powers/Wave6Core.lean) 38 项能力并在 [Content/Powers/Core.lean](../Sts2Model/Content/Powers/Core.lean) 接入 `CRUELTY_POWER` / `DEBILITATE_POWER`；同步校验 [cards.tsv](../Sts2Tests/Data/cards.tsv) 第 74 行 `SLITHERING_STRANGLER` 2 回合真实 `ConstrictPower.cs:344–350` 扣血（`58 → 55`）；见 [14 项回归](../Sts2Tests/PowerWave6ATests.lean)。
