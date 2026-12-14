@@ -27,7 +27,7 @@
 | **9C-2 队伍战斗** ← 9C-1 | `Combat/`、`Multiplayer/` 与遭遇接入处 | `MultiplayerScalingModel.cs`、`ActionQueueSet.cs`、`PlayerChoiceSynchronizer.cs`：核对人数缩放、行动顺序、选牌等待/恢复、目标与倒地；单人不走多人替身。 |
 | **9C-3 结算与终局** ← 9C-2 | `Run/Expedition.lean`、`Run/Rewards.lean`、`Run/Merchant.lean` 与 CLI | 逐人结算战斗奖励、共享资源、商店与休息，衔接下一幕和连续双首领；四组均以固定种子和显式选择重放至胜/败，比较账目、队伍状态和最终 RNG。 |
 
-**9B-1 验收入口**：`lake exe sts2sim --seeded-start 05MF1ERX5VEU --a10 FOOL SILENT REGENT DEFECT`；同样的席位换 `--dread`。此处为入幕前状态，不要求出现领域。9B-2 可独立接手原始地图。
+**9B-1 验收入口**：`lake exe sts2sim --seeded-start 05MF1ERX5VEU --a10 FOOL SILENT REGENT DEFECT`；同样的席位换 `--dread`。此处为入幕前状态，不要求出现领域。9B-2 原始路径已接入 `StandardMap.generateRaw`，下一张卡为 9B-3。
 
 **接力约定**：上表是所有权范围，不是整目录改写授权。核心变更遵守 §1，先列依据；各卡独占对应测试，汇聚文件由集成者追加。9B-1 和 9B-2 只交换幕 ID、幕索引、人数、种子及第二首领信息，不共享可变随机流。若一张卡需拆分，先更新依赖和负责人。
 
