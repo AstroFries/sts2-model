@@ -1,3 +1,4 @@
+import Sts2Model.Mechanics.Dread
 import Sts2Model.Content.Registry
 import Sts2Model.Content.Encounters.Underdocks
 import Sts2Model.Content.Encounters.Hive
@@ -7,22 +8,36 @@ namespace Sts2Model.Content
 
 open Sts2Model.Core Sts2Model.Model Sts2Model.Run
 
-/-- A standard solo A0 run after RunManager.GenerateRooms, before GenerateMap.
-    All epochs, acts and bosses are already discovered. -/
+/-- Dread is a separate mode with mandatory ascension 10 (NDreadScreen.cs:584,632). -/
+inductive SeededProfile where
+  | soloA0 | standardA10 | dreadA10
+  deriving Repr, DecidableEq
+
+def SeededProfile.ascension : SeededProfile → Nat
+  | .soloA0 => 0
+  | .standardA10 | .dreadA10 => 10
+
 structure SeededAct where
   id : String
   rooms : ActRoomSet
   deriving Repr, DecidableEq
 
-structure SeededRun where
-  stringSeed : String
-  rngSet : RunRngSet
+structure SeededPlayer where
   player : Player
   startingHp : Nat
-  nextInstanceId : Nat
-  pools : CharacterPoolSpec
-  sharedBag : RelicGrabBag
+  rngs : PlayerRngSet
   personalBag : RelicGrabBag
+  deriving Repr, DecidableEq
+
+/-- After RunManager.GenerateRooms, before AfterActEntered or map generation.
+    Party order is the native RNG slot order. All epochs, acts and bosses are discovered. -/
+structure SeededRun where
+  stringSeed : String
+  profile : SeededProfile
+  rngSet : RunRngSet
+  party : List SeededPlayer
+  nextInstanceId : CardInstanceId
+  sharedBag : RelicGrabBag
   first : SeededAct
   second : SeededAct
   third : SeededAct
@@ -46,46 +61,75 @@ def allocateSharedAncients (shared : List String) (rng : Rng) : List String × L
   let (m, rng) := rng.nextInt (remaining.length + 1)
   (shuffled.take n, remaining.take m, rng)
 
-private def drawAct (act : ActRosterSpec) (shared : List String) (rng : Rng) : SeededAct × Rng :=
+private def drawAct (multiplayer : Bool) (act : ActRosterSpec) (shared : List String) (rng : Rng)
+    (doubleBoss : Bool) : SeededAct × Rng :=
   let unlock := { actUnlocks with seenEncounters := act.bossDiscoveryOrder, sharedAncientSubset := shared }
-  let (rooms, rng) := generateActRooms act unlock rng
+  let (rooms, rng) := generateActRooms act unlock rng multiplayer (isDoubleBoss := doubleBoss)
   (⟨act.actId, rooms⟩, rng)
 
 /-- StartRunLobby.cs:544–548,877 and SeedHelper.cs:36–43. The lobby's act_selection
     stream is independent of UpFront. The two later acts have no alternatives. -/
-def prepareSeededRun (seed character : String) : Except String SeededRun := do
+def prepareSeededRun (seed : String) (profile : SeededProfile) (characters : List String) :
+    Except String SeededRun := do
+  let count := characters.length
+  unless 1 ≤ count && count ≤ 4 do throw "expected 1–4 characters in slot order"
+  let multiplayer : Bool := count > 1
+  if multiplayer && profile == .soloA0 then throw "A0 startup supports one player only"
   let text := seed.trimAscii.toString
   if text.isEmpty || !text.toList.all (·.toNat < 128) then throw "expected a nonempty ASCII seed"
   let stringSeed := text.toUpper.replace "O" "0" |>.replace "I" "1"
-  let some data := lookupCharacterPoolData character.toUpper | throw s!"unknown character: {character}"
-  let some (player, nextInstanceId) := data.toTemplate.mkStarterPlayer vanillaEffectEnv
-    | throw s!"cannot instantiate {data.label} starter deck"
-  let pools ← data.poolSpec fullUnlocks
   let seed64 := xxh64String stringSeed
   let selection := Rng.ofSeed (seed64 + xxh64String "act_selection")
-  let (firstSpec, _) := selectFirstAct actUnlocks [overgrowthActSpec.actId, underdocksActSpec.actId] selection
+  let (firstSpec, _) := selectFirstAct actUnlocks [overgrowthActSpec.actId, underdocksActSpec.actId]
+    selection multiplayer
   let streams := RunRngSet.fromNativeSeed seed64
-  let bags ← data.initializeRelicBags fullUnlocks.relics streams.upfront
-  let (secondShared, thirdShared, rng) := allocateSharedAncients ["DARV"] bags.upfront
-  let (first, rng) := drawAct firstSpec [] rng
-  let (second, rng) := drawAct hiveActSpec secondShared rng
-  let (third, upfront) := drawAct gloryActSpec thirdShared rng
-  return { stringSeed, rngSet := { streams with upfront }, player, startingHp := data.startingHp
-           nextInstanceId, pools, sharedBag := bags.shared, personalBag := bags.personal
-           first, second, third }
+  let (sharedBag, initial) ← initializeSharedRelicBag fullUnlocks.relics streams.upfront
+  let mut upfront := initial
+  let mut nextInstanceId := 1
+  let mut seats : Array SeededPlayer := #[]
+  for character in characters do
+    let some data := lookupCharacterPoolData character.toUpper | throw s!"unknown character: {character}"
+    let slot := seats.size
+    let some (player, nextId) := data.toTemplate.mkStarterPlayer vanillaEffectEnv (slot + 1) (slot + 101) nextInstanceId
+      | throw s!"cannot instantiate {data.label} starter deck"
+    let (personalBag, next) ← data.initializePersonalRelicBag fullUnlocks.relics upfront
+    seats := seats.push ({ player, startingHp := data.startingHp, personalBag
+                           rngs := PlayerRngSet.fromNativeSeed seed64 slot } : SeededPlayer)
+    upfront := next
+    nextInstanceId := nextId
+  -- RunManager.cs:592–595: after creating all starter decks, in player order.
+  if profile.ascension == 10 then
+    seats := seats.mapIdx fun i seat =>
+      let p := seat.player
+      let curse := Sts2Model.Mechanics.mkAscendersBane (nextInstanceId + i) p.playerId
+      { seat with player := { p with potions := p.potions.drop 1, deck := p.deck ++ [curse] } }
+    nextInstanceId := nextInstanceId + seats.size
+  let (secondShared, thirdShared, rng) := allocateSharedAncients ["DARV"] upfront
+  let draw := drawAct multiplayer
+  let (first, rng) := draw firstSpec [] rng false
+  let (second, rng) := draw hiveActSpec secondShared rng false
+  let (third, rng) := draw gloryActSpec thirdShared rng (profile.ascension == 10)
+  return { stringSeed, profile, rngSet := { streams with upfront := rng }, party := seats.toList
+           nextInstanceId, sharedBag, first, second, third }
 
-/-- Attach a separately supplied first map without rolling either bag or any room again. -/
-def SeededRun.toExpedition (run : SeededRun) (map : ActMap) : Expedition :=
-  let seeded := PlayerRngSet.fromNativeSeed run.rngSet.seed
+/-- The existing expedition driver handles solo A0 only. Never drop additional seats
+    or silently run a high-ascension profile with its solo A0 reward rules. -/
+def SeededRun.toExpedition (run : SeededRun) (map : ActMap) : Except String Expedition := do
+  unless run.profile == .soloA0 do throw "expedition requires standard solo A0"
+  let [seat] := run.party | throw "expedition requires a single player"
+  let p := seat.player
+  let some data := lookupCharacterPoolData p.characterId.entry | throw s!"unknown character: {p.characterId.entry}"
+  let pools ← data.poolSpec fullUnlocks
+  let seeded := seat.rngs
   let streams : PlayerRunRngs :=
     { rewards := some seeded.rewards, shops := some seeded.shops, transformations := some seeded.transformations
       nonCombatGeneration := some seeded.nonCombatGeneration }
   let state : RunState :=
-    { runSeed := run.rngSet.seed, rngSet := run.rngSet, players := [run.player], gold := run.player.gold }
-  { nav := { runState := state, actMap := map, currentCoord := map.startPoint, grabBag := run.sharedBag
-             playerRngs := [(run.player.playerId, streams)] }
-    currentHp := run.startingHp, maxHp := run.startingHp, actCount := 3, nextInstanceId := run.nextInstanceId
-    nativeCharacterPools := some run.pools, standardRewardPools := some run.pools.combatRewardPools
-    personalRelicBag := some run.personalBag }
+    { runSeed := run.rngSet.seed, rngSet := run.rngSet, players := [p], gold := p.gold }
+  return { nav := { runState := state, actMap := map, currentCoord := map.startPoint, grabBag := run.sharedBag
+                    playerRngs := [(p.playerId, streams)] }
+           currentHp := seat.startingHp, maxHp := seat.startingHp, actCount := 3, nextInstanceId := run.nextInstanceId
+           nativeCharacterPools := some pools, standardRewardPools := some pools.combatRewardPools
+           personalRelicBag := some seat.personalBag }
 
 end Sts2Model.Content

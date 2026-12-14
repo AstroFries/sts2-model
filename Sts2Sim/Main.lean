@@ -101,20 +101,41 @@ private def seededStartJson (run : SeededRun) : Json :=
                 ("shop", ids b.shop), ("event", ids b.event), ("ancient", ids b.ancient)]
   let act := fun (a : SeededAct) =>
     Json.mkObj [("id", toJson a.id), ("ancient", toJson a.rooms.ancient), ("boss", toJson a.rooms.boss),
+                ("second_boss", toJson a.rooms.secondBoss),
                 ("normal", toJson a.rooms.normalEncounters), ("elite", toJson a.rooms.eliteEncounters),
                 ("events", toJson a.rooms.events)]
-  Json.mkObj [("profile", "solo-a0-all-unlocked-discovered"), ("seed", toJson run.stringSeed),
-              ("seed_u64", toJson (toString run.rngSet.seed)), ("upfront_counter", toJson run.rngSet.upfront.counter),
-              ("character", toJson run.player.characterId.entry), ("hp", toJson run.startingHp),
-              ("gold", toJson run.player.gold), ("deck", ids (run.player.deck.map (·.modelId))),
-              ("relics", ids (run.player.relics.map (·.modelId))), ("shared_bag", bag run.sharedBag),
-              ("personal_bag", bag run.personalBag), ("acts", toJson [act run.first, act run.second, act run.third])]
+  let fields := fun (seat : SeededPlayer) =>
+    let p := seat.player
+    [("character", toJson p.characterId.entry), ("hp", toJson seat.startingHp),
+     ("gold", toJson p.gold), ("deck", ids (p.deck.map (·.modelId))),
+     ("relics", ids (p.relics.map (·.modelId))), ("personal_bag", bag seat.personalBag),
+     ("potion_slots", toJson p.potions.length), ("player_seed_u64", toJson (toString seat.rngs.seed))]
+  let profile : String := match run.profile with
+    | .soloA0 => "solo-a0-all-unlocked-discovered"
+    | .standardA10 => "standard-a10-all-unlocked-discovered"
+    | .dreadA10 => "dread-a10-all-unlocked-discovered"
+  let party := match run.profile, run.party with
+    | .soloA0, [seat] => fields seat
+    | _, seats => [("players", toJson (seats.map fun seat => Json.mkObj (fields seat)))]
+  Json.mkObj ([("profile", toJson profile), ("seed", toJson run.stringSeed),
+               ("seed_u64", toJson (toString run.rngSet.seed)), ("upfront_counter", toJson run.rngSet.upfront.counter),
+               ("shared_bag", bag run.sharedBag), ("acts", toJson [act run.first, act run.second, act run.third])] ++ party)
+
+private def seededStart (seed : String) (profile : SeededProfile) (characters : List String) : IO UInt32 := do
+  match prepareSeededRun seed profile characters with
+  | .ok run =>
+      IO.println (seededStartJson run).pretty
+      return 0
+  | .error message =>
+      IO.eprintln message
+      return 2
 
 private def usage : String :=
   String.intercalate "\n"
     [ "Usage: sts2sim <command>"
     , "  --audit-card-programs"
     , "  --seeded-start <seed> <character>  (solo A0, all unlocked and discovered)"
+    , "  --seeded-start <seed> (--a10|--dread) <character>...  (1–4 in slot order, all unlocked and discovered)"
     , "  --export-sample-trace <out.json>"
     , "  --inspect <trace.json> [--verify] [--seek N] [--viewer P] [--approximate]"
     , "  --audit-run-history <history.run>"
@@ -124,14 +145,9 @@ private def usage : String :=
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["--audit-card-programs"] => auditCardPrograms
-  | ["--seeded-start", seed, character] =>
-      match prepareSeededRun seed character with
-      | .ok run =>
-          IO.println (seededStartJson run).pretty
-          return 0
-      | .error message =>
-          IO.eprintln message
-          return 2
+  | "--seeded-start" :: seed :: "--a10" :: characters => seededStart seed .standardA10 characters
+  | "--seeded-start" :: seed :: "--dread" :: characters => seededStart seed .dreadA10 characters
+  | ["--seeded-start", seed, character] => seededStart seed .soloA0 [character]
   | ["--export-sample-trace", outPath] =>
       IO.FS.writeFile outPath (serializeTraceJson Sts2Sim.SampleTrace.sampleTraceBundle true)
       IO.println s!"Exported sample trace bundle (schemaVersion={traceSchemaVersion}) to {outPath}"

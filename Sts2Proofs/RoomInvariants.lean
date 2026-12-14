@@ -1330,4 +1330,43 @@ theorem sharedAncients_nodup (pool : List String) (rng : Rng) (h : pool.Nodup) :
   have hs := (Rng.unstableShuffle_perm pool rng).nodup_iff.mpr h
   exact hs.sublist (sharedAncients_prefix pool rng).sublist
 
+/-- Double Boss excludes the first ID even if multiple entries share that ID. -/
+theorem doubleBoss_distinct (spec : ActRosterSpec) (rooms : ActRoomSet) (rng : Rng) (id : String)
+    (h : (applyDoubleBoss spec rooms rng).1.secondBoss = some id) :
+    rooms.boss ≠ some id := by
+  let eligible := spec.bossEncounters.filter (fun e => some e.id != rooms.boss)
+  change ((Rng.nextItem eligible rng).1.map (·.id)) = some id at h
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hm : e ∈ eligible := by
+    generalize eligible = pool at he ⊢
+    cases pool with
+    | nil => simp [Rng.nextItem] at he
+    | cons x xs =>
+      have hlt := Rng.nextInt_lt rng (n := (x :: xs).length) (by simp)
+      change (x :: xs)[(rng.nextInt (x :: xs).length).1]? = some e at he
+      rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at he
+      exact he ▸ List.getElem_mem hlt
+  apply Ne.symm
+  simpa using (List.mem_filter.mp hm).2
+
+/-- A nonempty eligible pool adds exactly one draw, even for a forced second boss. -/
+theorem doubleBoss_draw (spec : ActRosterSpec) (rooms : ActRoomSet) (rng : Rng)
+    (h : ∃ e ∈ spec.bossEncounters, some e.id ≠ rooms.boss) :
+    (applyDoubleBoss spec rooms rng).2.counter = rng.counter + 1 ∧
+    (applyDoubleBoss spec rooms rng).1.secondBoss.isSome = true := by
+  obtain ⟨e, he, hne⟩ := h
+  let eligible := spec.bossEncounters.filter (fun e => some e.id != rooms.boss)
+  have hm : e ∈ eligible := List.mem_filter.mpr ⟨he, by simp [hne]⟩
+  change (Rng.nextItem eligible rng).2.counter = _ ∧
+    ((Rng.nextItem eligible rng).1.map (·.id)).isSome = true
+  generalize eligible = pool at hm ⊢
+  cases pool with
+  | nil => simp at hm
+  | cons x xs =>
+    have hlt := Rng.nextInt_lt rng (n := (x :: xs).length) (by simp)
+    refine ⟨Rng.nextInt_counter rng (x :: xs).length, ?_⟩
+    change ((x :: xs)[(rng.nextInt (x :: xs).length).1]?.map (·.id)).isSome = true
+    rw [List.getElem?_eq_getElem hlt]
+    exact Option.isSome_some
+
 end Sts2Proofs
