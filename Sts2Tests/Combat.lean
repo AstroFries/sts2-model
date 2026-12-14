@@ -14,6 +14,7 @@ import Sts2Tests.GloryWave3C2RevivalTests
 import Sts2Tests.PowerWave6ATests
 import Sts2Tests.PowerWave6BTests
 import Sts2Tests.PowerWave6CTests
+import Sts2Tests.PowerWave6DTests
 
 namespace Sts2Tests.CombatDomain
 
@@ -31,7 +32,8 @@ def unitTests : List (String × Bool) :=
     Sts2Tests.GloryWave3C2RevivalTests.allGloryRevivalTests ++
     Sts2Tests.PowerWave6ATests.allPowerWave6ATests ++
     Sts2Tests.PowerWave6BTests.allPowerWave6BTests ++
-    Sts2Tests.PowerWave6CTests.allPowerWave6CTests
+    Sts2Tests.PowerWave6CTests.allPowerWave6CTests ++
+    Sts2Tests.PowerWave6DTests.allPowerWave6DTests
 
 def corpus : Sts2Tests.Corpus.CorpusSpec := Sts2Tests.Corpus.combatCorpus
 

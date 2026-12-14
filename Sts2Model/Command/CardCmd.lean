@@ -273,12 +273,11 @@ inductive ReplacementUpgrade where
   deriving Repr, DecidableEq
 
 private def unsupportedReplacementHook (cs : CombatState) (owner : CreatureId)
-    (card : CardInstance) : Option String :=
+    (_card : CardInstance) : Option String :=
   cs.allCreatures.findSome? fun c => c.powers.findSome? fun power =>
     let entry := power.modelId.entry
     let triggers : Bool := match entry with
       | "HEX_POWER" | "RINGING_POWER" => c.id == owner
-      | "SOULBOUND_POWER" => card.modelId == ModelId.mkCard "SOUL" && power.applierId.all (· == owner)
       | _ => false
     if triggers then some entry else none
 

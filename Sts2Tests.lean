@@ -64,3 +64,4 @@ import Sts2Tests.EventSharedWave5GTests
 import Sts2Tests.PowerWave6ATests
 import Sts2Tests.PowerWave6BTests
 import Sts2Tests.PowerWave6CTests
+import Sts2Tests.PowerWave6DTests
