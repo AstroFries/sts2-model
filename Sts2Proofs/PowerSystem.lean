@@ -13,6 +13,7 @@
   - `reference/sts2/MegaCrit.Sts2.Core.Models.Powers/ArtifactPower.cs`
 -/
 import Sts2Model.Command.PowerCmd
+import Sts2Model.Command.CreatureCmd
 import Sts2Model.Content.Registry
 
 namespace Sts2Proofs
@@ -398,5 +399,58 @@ theorem possess_refund_backed (ctx : ListenerCtx) (cs : CombatState) (dead : Cre
       simp only [hval] at he <;> simp at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       exact ⟨h.1, h.2, rfl, rfl, c, hc, rfl, hval⟩
+
+/-- Bounded power-reaction draining always clears `pendingPowerReactions` upon termination. -/
+theorem drainPowerReactionsFuel_clears_pending (reg : BehaviorRegistry) (subs : List (ModId × ModelId))
+    (onDraw : Option (CombatState → PlayerId → Nat → CombatState)) (fuel : Nat) (cs : CombatState) :
+    (drainPowerReactionsFuel reg subs onDraw fuel cs).pendingPowerReactions = [] := by
+  induction fuel generalizing cs with
+  | zero => rfl
+  | succ k ih =>
+      unfold drainPowerReactionsFuel
+      split
+      · rename_i hEmpty
+        exact List.isEmpty_iff.mp hEmpty
+      · dsimp only
+        split
+        · rename_i hAfterEmpty
+          exact List.isEmpty_iff.mp hAfterEmpty
+        · exact ih _
+
+/-- `drainPowerReactions` leaves no queued `PowerAmountReaction` behind. -/
+theorem drainPowerReactions_clears_pending (cs : CombatState) (reg : BehaviorRegistry)
+    (subs : List (ModId × ModelId)) (onDraw : Option (CombatState → PlayerId → Nat → CombatState)) :
+    (drainPowerReactions cs reg subs onDraw).pendingPowerReactions = [] := by
+  unfold drainPowerReactions
+  split
+  · rename_i hEmpty
+    exact List.isEmpty_iff.mp hEmpty
+  · exact drainPowerReactionsFuel_clears_pending reg subs onDraw 16 cs
+
+/-- Recording an extra combat gold reward (`RoyaltiesPower`) appends for its recipient and isolates other players. -/
+theorem extraGoldRewards_record_and_isolate (cs : CombatState) (pid other : PlayerId) (amt : Nat)
+    (hNe : pid ≠ other) :
+    (cs.recordExtraGoldReward pid amt).extraGoldRewardsFor pid = cs.extraGoldRewardsFor pid ++ [amt] ∧
+    (cs.recordExtraGoldReward pid amt).extraGoldRewardsFor other = cs.extraGoldRewardsFor other := by
+  constructor
+  · simp [CombatState.recordExtraGoldReward, CombatState.extraGoldRewardsFor]
+  · simp [CombatState.recordExtraGoldReward, CombatState.extraGoldRewardsFor, hNe]
+
+/-- Recording extra card-removal rewards (`ForbiddenGrimoirePower`) adds `n` for its recipient and isolates other players. -/
+theorem extraCardRemovalCount_record_and_isolate (cs : CombatState) (pid other : PlayerId) (n : Nat)
+    (hNe : pid ≠ other) :
+    (cs.recordExtraCardRemovalReward pid n).extraCardRemovalCountFor pid = cs.extraCardRemovalCountFor pid + n ∧
+    (cs.recordExtraCardRemovalReward pid n).extraCardRemovalCountFor other = cs.extraCardRemovalCountFor other := by
+  have hRepEq : (List.replicate n pid).countP (· == pid) = n := by
+    induction n with
+    | zero => rfl
+    | succ k ih => simp [List.replicate_succ, ih]
+  have hRepNe : (List.replicate n pid).countP (· == other) = 0 := by
+    induction n with
+    | zero => rfl
+    | succ k _ => simp [List.replicate_succ, hNe]
+  constructor
+  · simp [CombatState.recordExtraCardRemovalReward, CombatState.extraCardRemovalCountFor, List.countP_append, hRepEq]
+  · simp [CombatState.recordExtraCardRemovalReward, CombatState.extraCardRemovalCountFor, List.countP_append, hRepNe]
 
 end Sts2Proofs

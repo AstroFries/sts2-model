@@ -151,10 +151,12 @@ def execute (cmd : AttackCommand) (cs : CombatState) (reg : BehaviorRegistry)
           | k + 1 =>
               if !(state.findCreature attacker).any Creature.isAlive then (state, groups.reverse)
               else
-                let (next, results) :=
+                let (rawNext, results) :=
                   damage state reg cmd.targetIds cmd.damagePerHit cmd.props cmd.dealerId cmd.cardSource .all modSubscribers
                     (onDraw := some (fun s pid n => (drawCards s reg pid n false modSubscribers).1))
                     (onGenerate := some (fun s pid entry pile pos n => addGeneratedCardsFull (fun _ => reg) s pid entry pile pos n modSubscribers))
+                let next := drainPowerReactions rawNext reg modSubscribers
+                  (some fun s pid n => (drawCards s reg pid n false modSubscribers).1)
                 if results.isEmpty then (next, groups.reverse)
                 else loop k next (results :: groups)
         let (started, claims) := begin cs attacker cmd.props cmd.cardSource

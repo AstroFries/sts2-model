@@ -42,10 +42,14 @@ def runDamageAdditive (listeners : List ListenerCtx) (reg : BehaviorRegistry)
 /-- Apply multiplicative phase over a list of `HookBehavior` + `ListenerCtx`. -/
 def runDamageMultiplicative (listeners : List ListenerCtx) (reg : BehaviorRegistry)
     (target : Option Creature) (startDmg : Dec) (props : ValueProp)
-    (dealer : Option Creature) (cardSource : Option CardInstance) :
+    (dealer : Option Creature) (cardSource : Option CardInstance)
+    (cardPlay : Option CardPlay := none) :
     Dec × List ListenerRef :=
   listeners.foldl (fun (acc, mods) ctx =>
-    let factor := (reg ctx.ref.modelId).modifyDamageMultiplicative ctx target acc props dealer cardSource
+    let hook := reg ctx.ref.modelId
+    let f1 := hook.modifyDamageMultiplicative ctx target acc props dealer cardSource
+    let f2 := hook.modifyDamageMultiplicativeForPlay ctx target acc props dealer cardSource cardPlay
+    let factor := if Dec.eqVal f2 Dec.one then f1 else Dec.mul f1 f2
     let acc' := Dec.mul acc factor
     let mods' := if !(Dec.eqVal factor Dec.one) then mods ++ [ctx.ref] else mods
     (acc', mods')) (startDmg, [])
@@ -97,7 +101,7 @@ def modifyDamageWithListeners (listeners : List ListenerCtx) (reg : BehaviorRegi
     else (afterEnch, [])
   let (afterMul, mods2) :=
     if hookType.multiplicative then
-      runDamageMultiplicative listeners reg target afterAdd props dealer cardSource
+      runDamageMultiplicative listeners reg target afterAdd props dealer cardSource cardPlay
     else (afterAdd, [])
   let (afterMulLate, mods3) :=
     if hookType.multiplicative then
